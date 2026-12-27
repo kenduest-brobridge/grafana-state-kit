@@ -33,8 +33,15 @@ Detailed requirements for the current dashboard staged export contract.
   as embedded dashboard JSON fields.
 - `permissionsFile` is export-root metadata for the staged tree; it does not
   turn permissions into part of the dashboard JSON contract.
-- Dashboard v2 remains a separate adapter boundary and does not participate in
-  this classic export-root contract until a dedicated lane exists.
+- Native exports add `resource-v1/` or `resource-v2/` to the backup tree.
+  Import inventories indexed variants in `dashboard/import/auto.rs`. With
+  raw and v2 present, auto mode probes the v2 collection unless a Classic-only
+  option selects raw. Only a collection 404 permits fallback after that probe.
+  Explicit v2 and v2-only inputs never convert to Classic. Native v1 is archival.
+- Single-dashboard `--dashboard-uid` writes a separate `share/` file through
+  `dashboard/export_share.rs`. External sharing prepares datasource selection.
+  Import-time `--map-datasource` changes fixed references in memory without
+  altering the backup. Diff reads the original files.
 
 ## Output-Layering Rule
 

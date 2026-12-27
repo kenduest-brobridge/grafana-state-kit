@@ -6,6 +6,10 @@ Current AI change log only.
 - Older entries moved to [ai-changes-archive-2026-10-11.md](archive/ai-changes-archive-2026-10-11.md).
 - Older entries moved to [ai-changes-archive-2026-12-26.md](archive/ai-changes-archive-2026-12-26.md).
 
+## CLI help and artifact inputs
+
+- Wired the documented `dashboard clone-folder` into unified dispatch and shared the artifact path parser between dashboard and access. Added coverage for public help, usage, expanded domain help and local imports. Updated the architecture map and bilingual examples.
+
 ## 2026-12-27 - Grafana compatibility review
 
 - Added repeatable `dashboard import --map-datasource OLD=NEW` and `dashboard diff --ignore-version`. Classic updates skip unchanged targets after ownership and identity checks. Legacy `[[ds]]` stays dynamic. Classic preview collects independent dependency issues, while v2 panel plugin warnings go to stderr.

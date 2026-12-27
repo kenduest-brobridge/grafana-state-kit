@@ -48,15 +48,21 @@ unless the task explicitly targets the Python lane.
 Treat these namespaces as the maintained public surface:
 
 - `grafana-util dashboard`
+- `grafana-util datasource` (alias `ds`)
 - `grafana-util alert`
 - `grafana-util access`
 - `grafana-util status`
 - `grafana-util workspace`
 - `grafana-util export`
 - `grafana-util config`
+- `grafana-util version` and `grafana-util completion`
 
 For command topology and help routing, start with `rust/src/cli/mod.rs`. For help
-rendering specifically, also check `rust/src/cli/help/mod.rs`.
+rendering, check `rust/src/cli/help/routing.rs` and `grouped_specs.rs`.
+Compare `--help-flat` with each parent help page and parse the examples through
+`CliArgs::try_parse_from`. Dashboard help can render domain examples before
+the public parser runs. Verify dispatch in `rust/src/cli/dispatch.rs` too.
+See the [Rust architecture map](overview-rust.md) for the complete flow.
 
 ## Choose Your Lane
 
@@ -72,8 +78,10 @@ If the task is mostly:
   - start with `rust/src/commands/alert/mod.rs`
 - access behavior:
   - start with `rust/src/commands/access/`
-- status, snapshot, resource, or workspace/change runtime behavior:
-  - start with `rust/src/commands/sync/`
+- status and inventory:
+  - start with `rust/src/commands/status/`, `commands/snapshot/` or `commands/resource/` under `rust/src/`
+- batch preview and apply:
+  - start with `rust/src/commands/sync/` for the public `workspace` commands
 - handbook or command docs:
   - start with `README.md`, `README.zh-TW.md`, `docs/user-guide/`, and `docs/commands/`
 - generated HTML or manpages:
@@ -117,8 +125,9 @@ The maintained compatibility floor is **Grafana 12.0+**. Public workflows must
 remain usable on released Grafana 12 and 13 images; do not make a feature
 Grafana-13-only without an explicitly documented replacement for Grafana 12.
 
-Optional Grafana APIs are discovered by capability. Treat an HTTP `404` as
-"capability unavailable" only. Authentication and authorization failures,
+Use a dedicated discovery probe or the first optional collection request to
+establish API availability. A missing item can mean a create candidate. A 404
+on a continuation page is a failed read. Authentication and authorization failures,
 malformed responses, and server errors are operational failures and must not be
 silently downgraded to an unavailable capability.
 
@@ -264,7 +273,7 @@ sudo dnf install "./dist/rpm/grafana-util-$(cat VERSION)-1.x86_64.rpm"
 - Keep generated docs derived from source; do not patch `docs/html/` or
   `docs/man/` as if they were canonical.
 - Keep contract detail in the dedicated internal policy/spec docs, not here.
-- Keep facades thin: `cli.rs` and domain `mod.rs` files should route and
+- Keep facades thin. `cli/mod.rs`, `cli/dispatch.rs` and domain `mod.rs` files should route and
   normalize, not absorb downstream contract logic.
 - Keep handbook/manual content and command-reference content separate.
 - Keep comments high-signal: explain ownership, invariants, and non-obvious

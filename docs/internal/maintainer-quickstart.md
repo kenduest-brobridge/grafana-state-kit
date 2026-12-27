@@ -123,8 +123,10 @@ If the task is mostly:
   - start with `rust/src/commands/alert/mod.rs`
 - access behavior:
   - start with `rust/src/commands/access/`
-- status, snapshot, resource, or workspace/change behavior:
-  - start with `rust/src/commands/sync/`
+- status, snapshot, or resource reads:
+  - under `rust/src/commands/`, start with `status/`, `snapshot/` or `resource/`
+- workspace preview and apply:
+  - start with `rust/src/commands/sync/` and check `resource/import.rs` for single-resource imports
 - handbook or command docs:
   - start with `docs/user-guide/` or `docs/commands/`, then validate command
     examples against `scripts/contracts/command-surface.json`
@@ -208,8 +210,8 @@ make test-installer-local
 - `change`, `status`, and `overview` are related surfaces, but they are not
   interchangeable
 - dashboard analysis has two current public names:
-  - live analysis: `grafana-util dashboard summary`
-  - local/export analysis: `grafana-util dashboard dependencies`
+  - tables and reports from live or local inputs: `grafana-util dashboard summary`
+  - dependency graphs from live or local inputs: `grafana-util dashboard dependencies`
   - the retired dashboard analysis wording belongs only in archive or trace
     contexts
 - when a command writes a persisted artifact, keep the on-disk output plain

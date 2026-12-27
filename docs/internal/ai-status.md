@@ -6,13 +6,17 @@ Current AI-maintained status only.
 - Older entries moved to [ai-status-archive-2026-10-11.md](archive/ai-status-archive-2026-10-11.md).
 - Older entries moved to [ai-status-archive-2026-12-26.md](archive/ai-status-archive-2026-12-26.md).
 
+## CLI help and artifact inputs
+
+- Unified help lists the public command tree and global config option. Folder cloning uses the existing dashboard runner. Access imports accept workspace selectors without an explicit directory.
+
 ## 2026-12-27 - Grafana compatibility review
 
 - Dashboard imports can explicitly map fixed datasource UIDs within one organization. Classic updates skip matching content and folder. Diff stays revision-sensitive by default. Preview groups dependency failures across Classic dashboards. Native v2 checks published panel plugin IDs on a best-effort basis.
 
 - Full alert exports require matching indexed identities. Native single-resource writes need both a matching object response and a matching readback. Classic folder matching reads the source index independently of folder creation.
 
-- Classic import and preview share panel plugin validation. Native v2 preserves plugin configuration without testing availability. Classic updates use the current target revision, including noninteractive imports.
+- Classic import and preview share panel plugin validation. Classic updates use the current target revision, including noninteractive imports.
 
 - Import and restore checks apply within one invocation. Separate dry runs do not establish a cross-command lock. Live reports keep HTTP codes and omit server error bodies.
 

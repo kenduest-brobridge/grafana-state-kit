@@ -2,6 +2,13 @@
 
 2026-12-26 · 定案。基線見 [上一輪相容性報告](2026-12-26-upstream-review.md)。保留 dev 既有提交與未提交工作。限隔離 Lab，禁止外部程式碼分享、推送和發布。
 
+## 文件與 CLI 說明同步 · 基線 cce9ba78
+
+- [x] 核對 Rust 入口、資源操作與 API 選擇，校正架構與維護文件。同步中英文手冊、命令參考、README 及產生的 man／HTML。
+- [x] 依公開命令樹檢查分組、Usage、參數說明與範例。實際 CLI 驗證根命令及 151 條公開路徑的 `-h`、`--help`，另驗證 6 條 `--help-full` 與 26 條 `--help-schema`。711 個去重範例通過解析，未逐條執行。
+- [x] 接回既有 `dashboard clone-folder`，修正四類 Access 匯入的本機來源選擇。短效 HTTP fixture 驗證未確認時零請求、資料夾預覽只有 GET、無本機備份時停止。未寫入真實 Grafana。
+- [x] Rust build、fmt、Clippy、完整測試（2265 通過、1 忽略）、文件契約、man-check、html-check、quality-ai-workflow 與 diff 檢查通過。
+
 ## 設計總綱 · 工程師選操作，工具負責 API 相容性
 
 日常操作只需要知道要處理的資源、目標和目的。例如備份 Dashboard 時，工程師選擇備份或分享、是否讓接收端重選資料來源。CLI 負責選擇能完整保留這些需求的 API。不要把版本探測、額外審核或新增旗標變成日常必經步驟。

@@ -150,8 +150,8 @@ Lint here means checking for:
 - changes that touched a contract shape without updating the contract doc
 - public docs, command pages, and docs evidence tests must keep dashboard
   analysis on the current names:
-  - `dashboard summary` for live analysis
-  - `dashboard dependencies` for local/export analysis
+  - `dashboard summary` for reports from live Grafana or local exports
+  - `dashboard dependencies` for graphs from live Grafana or local exports
   - removed legacy dashboard analysis page names only belong in archive or
     trace docs
 

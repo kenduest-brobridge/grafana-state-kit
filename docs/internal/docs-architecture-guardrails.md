@@ -42,8 +42,9 @@ Keep each docs layer doing one job:
 - when a public command path is retired, record the removed public path list in
   `scripts/contracts/command-surface.json` so docs checks can block stale
   references in public docs and evidence tests
-- public live analysis stays `grafana-util dashboard summary`; local/export
-  analysis stays `grafana-util dashboard dependencies`
+- use `grafana-util dashboard summary` for reports and
+  `grafana-util dashboard dependencies` for dependency graphs. Both support
+  live Grafana and local exports.
 - historical `analyze` wording is acceptable only in archive or trace docs
 - keep manual updates limited to user journeys, decision tables, and stable
   narrative examples
