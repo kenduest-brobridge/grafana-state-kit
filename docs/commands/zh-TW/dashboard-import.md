@@ -33,7 +33,7 @@ grafana-util dashboard import ./dashboards --profile dev --dry-run --output-form
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
 ```
 
-匯入後要核對改綁結果，請用相同對應加上 `--replace-existing` 再預覽一次。`dashboard diff` 直接比較原始備份，因此仍可能列出資料來源 UID 的差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。
+匯入後用相同對應加上 `--replace-existing` 再預覽一次，確認是否為 `no_change`。Classic 面板也可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 檢查剩餘差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。
 
 Classic 使用 `--replace-existing` 或 `--update-existing-only` 更新時，若內容與資料夾相同，會顯示 `no_change` 並略過寫入。備份的數字 ID 和版本號不同不會觸發更新。
 

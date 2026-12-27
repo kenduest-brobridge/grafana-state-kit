@@ -21,9 +21,10 @@ compare the dashboard lane from the artifact workspace instead of passing \-\-in
 .TP
 .B \-\-import\-folder\-uid
 override the destination folder UID for the comparison.
-.TP
-.B \-\-context\-lines
-unified diff context.
+.IP \(bu 2
+\-\-map\-datasource OLD=NEW applies the same fixed UID mapping as Classic import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.
+.IP \(bu 2
+\-\-context\-lines shows three unchanged lines on each side by default. Set it to 0 for changes only in text and JSON diffText.
 .TP
 .B \-\-output\-format
 choose text or json.

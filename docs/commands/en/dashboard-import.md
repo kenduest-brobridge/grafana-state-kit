@@ -33,7 +33,7 @@ If a datasource UID is missing, the export inventory can suggest a unique candid
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
 ```
 
-To check the mapped result after import, repeat the preview with the same mapping and `--replace-existing`. A plain `dashboard diff` compares the original backup, so it can still show the changed datasource UID. A Classic batch must not contain two selected files with the same non-empty dashboard UID.
+Repeat the preview with the same mapping and `--replace-existing` to check for `no_change`. For Classic dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to inspect any remaining differences. A Classic batch must not contain two selected files with the same non-empty dashboard UID.
 
 For Classic updates with `--replace-existing` or `--update-existing-only`, matching content and folder produce `no_change` without a write. The backup's numeric ID and revision do not trigger an update.
 

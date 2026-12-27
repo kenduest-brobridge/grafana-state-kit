@@ -9,6 +9,8 @@ raw 面板未內嵌資料夾資訊時，diff 會依匯出索引和資料夾清�
 grafana-util dashboard diff ./dashboards --profile dev --output-format json
 # 只略過面板頂層版本。
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version
+# 核對 Classic 匯入時的資料來源對應，只列出變動行。
+grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version --context-lines 0
 ```
 
 單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。
@@ -25,7 +27,8 @@ grafana-util dashboard diff ./dashboards --profile dev --ignore-version
 - `--input-format`：選擇 `raw` 或 `provisioning`。
 - `--local`、`--run`、`--run-id`：不傳 `--input-dir`，改拿 artifact workspace 的 dashboard lane 與 Grafana 比對。
 - `--import-folder-uid`：覆寫比對時的目的資料夾 UID。
-- `--context-lines`：統一 diff 的上下文行數。
+- `--map-datasource OLD=NEW` 在記憶體套用 Classic 匯入的固定 UID 對應，可重複指定。要確認目標資料來源是否可用，請執行匯入預覽。
+- `--context-lines` 預設顯示變動前後各三行。設為 `0` 時，文字輸出和 JSON 的 `diffText` 都只列變動行。
 - `--output-format`：選擇 `text` 或 `json`。
 
 ## 範例

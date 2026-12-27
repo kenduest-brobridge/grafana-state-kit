@@ -5,7 +5,7 @@ use std::{
     process::Command,
 };
 
-fn check_json(domain: &str, filename: &str, local: Value, remote: Value) {
+fn check_json(domain: &str, filename: &str, local: Value, remote: Value, options: &[&str]) {
     let tmp = tempfile::tempdir().unwrap();
     if domain == "datasource" {
         std::fs::write(tmp.path().join("export-metadata.json"),json!({
@@ -13,7 +13,8 @@ fn check_json(domain: &str, filename: &str, local: Value, remote: Value) {
             "variant":"root","resource":"datasource","scopeKind":"org-root","datasourcesFile":filename
         }).to_string()).unwrap();
     }
-    std::fs::write(tmp.path().join(filename), local.to_string()).unwrap();
+    let file = tmp.path().join(filename);
+    std::fs::write(&file, local.to_string()).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -42,6 +43,7 @@ fn check_json(domain: &str, filename: &str, local: Value, remote: Value) {
             "--output-format",
             "json",
         ])
+        .args(options)
         .output()
         .unwrap();
     assert!(
@@ -52,6 +54,25 @@ fn check_json(domain: &str, filename: &str, local: Value, remote: Value) {
     server.join().unwrap();
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(doc["summary"]["same"], 1);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), local.to_string());
+}
+
+#[test]
+fn dashboard_match_after_datasource_mapping() {
+    let local = json!({"uid":"cpu","title":"CPU","version":1,"panels":[
+        {"datasource":{"uid":"old","type":"prometheus"},"targets":[{"expr":"old"}]},
+        {"datasource":{"uid":"$ds","type":"prometheus"}}
+    ]});
+    let mut live = local.clone();
+    live["panels"][0]["datasource"]["uid"] = json!("new");
+    live["version"] = json!(2);
+    check_json(
+        "dashboard",
+        "cpu.json",
+        local,
+        json!({"dashboard":live,"meta":{}}),
+        &["--map-datasource", "old=new", "--ignore-version"],
+    );
 }
 
 #[test]
@@ -62,11 +83,18 @@ fn alert_match_is_one_json_document() {
         "policy.json",
         json!({"kind":"grafana-notification-policies","apiVersion":1,"spec":policy}),
         policy,
+        &[],
     );
 }
 
 #[test]
 fn datasource_match_is_one_json_document() {
     let source = json!([{"uid":"metrics","name":"Metrics","type":"prometheus","url":"http://example.invalid","access":"proxy","isDefault":false}]);
-    check_json("datasource", "datasources.json", source.clone(), source);
+    check_json(
+        "datasource",
+        "datasources.json",
+        source.clone(),
+        source,
+        &[],
+    );
 }

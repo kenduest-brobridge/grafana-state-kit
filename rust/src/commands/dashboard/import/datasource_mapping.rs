@@ -19,7 +19,7 @@ pub(super) fn validate_options(args: &ImportArgs) -> Result<()> {
             "--map-datasource requires a non-interactive single-organization import.",
         ));
     }
-    Mappings::parse(args)?;
+    Mappings::parse(&args.map_datasource)?;
     Ok(())
 }
 
@@ -30,12 +30,12 @@ struct Mappings<'a> {
 }
 
 impl<'a> Mappings<'a> {
-    fn parse(args: &'a ImportArgs) -> Result<Self> {
+    fn parse(pairs: &'a [String]) -> Result<Self> {
         let mut mappings = Self::default();
         let invalid = || {
             validation("--map-datasource expects OLD=NEW with two distinct fixed datasource UIDs.")
         };
-        for pair in &args.map_datasource {
+        for pair in pairs {
             let (old, new) = pair.split_once('=').ok_or_else(invalid)?;
             for uid in [old, new] {
                 if uid.is_empty()
@@ -165,7 +165,19 @@ impl MappedDashboards {
                 documents: None,
             });
         }
-        let mut mappings = Mappings::parse(args)?;
+        Self::prepare_classic(&args.map_datasource, files, root, metadata)
+    }
+
+    pub(crate) fn prepare_classic(
+        pairs: &[String],
+        files: &[PathBuf],
+        root: &Path,
+        metadata: Option<&ExportMetadata>,
+    ) -> Result<Self> {
+        if pairs.is_empty() {
+            return Ok(Self::default());
+        }
+        let mut mappings = Mappings::parse(pairs)?;
         let mut documents = BTreeMap::new();
         let mut inventory = None;
         let mut source_type = |uid: &str| {
@@ -255,7 +267,7 @@ pub(crate) fn map_v2(args: &ImportArgs, resources: &mut [ResourceV2ImportDocumen
     if args.map_datasource.is_empty() {
         return Ok(());
     }
-    let mut mappings = Mappings::parse(args)?;
+    let mut mappings = Mappings::parse(&args.map_datasource)?;
     for resource in resources {
         if resource.path.starts_with(&args.input_dir) {
             check_path(&args.input_dir, &resource.path)?;

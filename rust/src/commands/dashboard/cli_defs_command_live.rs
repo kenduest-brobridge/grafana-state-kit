@@ -458,6 +458,12 @@ pub struct DiffArgs {
     )]
     pub ignore_version: bool,
     #[arg(
+        long = "map-datasource",
+        value_name = "OLD=NEW",
+        help = "Map fixed local datasource UIDs as in Classic import. Repeat for multiple mappings."
+    )]
+    pub map_datasource: Vec<String>,
+    #[arg(
         long,
         default_value_t = 3,
         help = "Number of unified diff context lines."

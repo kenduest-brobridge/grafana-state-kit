@@ -954,14 +954,16 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <pre><code># 比對備份和 dev，包含版本差異。
 grafana-util dashboard diff ./dashboards --profile dev --output-format json
 # 只略過面板頂層版本。
-grafana-util dashboard diff ./dashboards --profile dev --ignore-version</code></pre>
+grafana-util dashboard diff ./dashboards --profile dev --ignore-version
+# 核對 Classic 匯入時的資料來源對應，只列出變動行。
+grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version --context-lines 0</code></pre>
 <p>單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。</p>
 <h2 id="用途">用途</h2>
 <p>比較本地儀表板檔案與線上 Grafana 儀表板的差異。</p>
 <h2 id="何時使用">何時使用</h2>
 <p>當您想在匯入或釋出儀表板 bundle 之前先看出會變更哪些內容時，使用這個指令。</p>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--input-dir</code>：拿這個匯出目錄與 Grafana 比對。</li><li><code>--input-format</code>：選擇 <code>raw</code> 或 <code>provisioning</code>。</li><li><code>--local</code>、<code>--run</code>、<code>--run-id</code>：不傳 <code>--input-dir</code>，改拿 artifact workspace 的 dashboard lane 與 Grafana 比對。</li><li><code>--import-folder-uid</code>：覆寫比對時的目的資料夾 UID。</li><li><code>--context-lines</code>：統一 diff 的上下文行數。</li><li><code>--output-format</code>：選擇 <code>text</code> 或 <code>json</code>。</li></ul>
+<ul><li><code>--input-dir</code>：拿這個匯出目錄與 Grafana 比對。</li><li><code>--input-format</code>：選擇 <code>raw</code> 或 <code>provisioning</code>。</li><li><code>--local</code>、<code>--run</code>、<code>--run-id</code>：不傳 <code>--input-dir</code>，改拿 artifact workspace 的 dashboard lane 與 Grafana 比對。</li><li><code>--import-folder-uid</code>：覆寫比對時的目的資料夾 UID。</li><li><code>--map-datasource OLD=NEW</code> 在記憶體套用 Classic 匯入的固定 UID 對應，可重複指定。要確認目標資料來源是否可用，請執行匯入預覽。</li><li><code>--context-lines</code> 預設顯示變動前後各三行。設為 <code>0</code> 時，文字輸出和 JSON 的 <code>diffText</code> 都只列變動行。</li><li><code>--output-format</code>：選擇 <code>text</code> 或 <code>json</code>。</li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 比較本地儀表板檔案與線上 Grafana 儀表板的差異。
 grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw</code></pre>

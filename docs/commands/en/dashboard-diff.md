@@ -9,6 +9,8 @@ For raw dashboards without embedded folder metadata, diff uses the exported inde
 grafana-util dashboard diff ./dashboards --profile dev --output-format json
 # Ignore only the top-level dashboard version.
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version
+# Check the Classic import after remapping and show only changed lines.
+grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version --context-lines 0
 ```
 
 Reuse the complete single-organization export directory. If the index and files disagree, check for missing or stale files. To select a subset, inspect it first and pass the resource directory explicitly.
@@ -25,7 +27,8 @@ Use this when you want to see what would change before importing or publishing a
 - `--input-format`: choose `raw` or `provisioning`.
 - `--local`, `--run`, `--run-id`: compare the dashboard lane from the artifact workspace instead of passing `--input-dir`.
 - `--import-folder-uid`: override the destination folder UID for the comparison.
-- `--context-lines`: unified diff context.
+- `--map-datasource OLD=NEW` applies the same fixed UID mapping as Classic import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.
+- `--context-lines` shows three unchanged lines on each side by default. Set it to `0` for changes only in text and JSON `diffText`.
 - `--output-format`: choose `text` or `json`.
 
 ## Examples

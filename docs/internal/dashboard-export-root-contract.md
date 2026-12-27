@@ -40,8 +40,8 @@ Detailed requirements for the current dashboard staged export contract.
   Explicit v2 and v2-only inputs never convert to Classic. Native v1 is archival.
 - Single-dashboard `--dashboard-uid` writes a separate `share/` file through
   `dashboard/export_share.rs`. External sharing prepares datasource selection.
-  Import-time `--map-datasource` changes fixed references in memory without
-  altering the backup. Diff reads the original files.
+  Import and Classic diff apply explicit `--map-datasource` mappings in memory.
+  Without mappings, diff compares the original files.
 
 ## Output-Layering Rule
 

@@ -954,14 +954,16 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <pre><code># Compare the backup with dev, including revisions.
 grafana-util dashboard diff ./dashboards --profile dev --output-format json
 # Ignore only the top-level dashboard version.
-grafana-util dashboard diff ./dashboards --profile dev --ignore-version</code></pre>
+grafana-util dashboard diff ./dashboards --profile dev --ignore-version
+# Check the Classic import after remapping and show only changed lines.
+grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version --context-lines 0</code></pre>
 <p>Reuse the complete single-organization export directory. If the index and files disagree, check for missing or stale files. To select a subset, inspect it first and pass the resource directory explicitly.</p>
 <h2 id="purpose">Purpose</h2>
 <p>Compare local dashboard files against live Grafana dashboards.</p>
 <h2 id="when-to-use">When to use</h2>
 <p>Use this when you want to see what would change before importing or publishing a dashboard bundle.</p>
 <h2 id="key-flags">Key flags</h2>
-<ul><li><code>--input-dir</code>: compare this export directory against Grafana.</li><li><code>--input-format</code>: choose <code>raw</code> or <code>provisioning</code>.</li><li><code>--local</code>, <code>--run</code>, <code>--run-id</code>: compare the dashboard lane from the artifact workspace instead of passing <code>--input-dir</code>.</li><li><code>--import-folder-uid</code>: override the destination folder UID for the comparison.</li><li><code>--context-lines</code>: unified diff context.</li><li><code>--output-format</code>: choose <code>text</code> or <code>json</code>.</li></ul>
+<ul><li><code>--input-dir</code>: compare this export directory against Grafana.</li><li><code>--input-format</code>: choose <code>raw</code> or <code>provisioning</code>.</li><li><code>--local</code>, <code>--run</code>, <code>--run-id</code>: compare the dashboard lane from the artifact workspace instead of passing <code>--input-dir</code>.</li><li><code>--import-folder-uid</code>: override the destination folder UID for the comparison.</li><li><code>--map-datasource OLD=NEW</code> applies the same fixed UID mapping as Classic import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.</li><li><code>--context-lines</code> shows three unchanged lines on each side by default. Set it to <code>0</code> for changes only in text and JSON <code>diffText</code>.</li><li><code>--output-format</code>: choose <code>text</code> or <code>json</code>.</li></ul>
 <h2 id="examples">Examples</h2>
 <pre><code># Compare local dashboard files against live Grafana dashboards.
 grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw</code></pre>

@@ -206,6 +206,9 @@ pub(crate) const DASHBOARD_DIFF_AFTER_HELP: &str = r#"Examples:
   Compare a provisioning export root against the current org:
     grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/provisioning --input-format provisioning
 
+  Check a Classic import after remapping a datasource:
+    grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version --context-lines 0
+
   Compare against the current org as structured JSON:
     grafana-util dashboard diff ./dashboards/raw --profile dev --output-format json"#;
 pub(crate) const DASHBOARD_PLAN_AFTER_HELP: &str = r#"What it does:

@@ -41,6 +41,7 @@
       "--if-match": ["fingerprint"]
     },
     "dashboard diff": {
+      "--map-datasource": ["<old=new>"],
       "--ignore-version": ["top-level version"]
     },
     "dashboard import": {

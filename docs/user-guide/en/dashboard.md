@@ -148,7 +148,7 @@ For a noninteractive move to one organization, map fixed datasource UIDs explici
 grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
 ```
 
-Repeat the same preview to check for `no_change`. Mapping only changes the in-memory copy. Plain `dashboard diff` compares the original backup. Its `--ignore-version` option ignores only the top-level revision, so folder and UID changes remain visible.
+Repeat the same preview to check for `no_change`. For Classic dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to compare the mapped copy in memory. Without it, diff uses the original backup. `--ignore-version` skips only the top-level revision. Folder and query changes remain visible.
 
 | Directory | Purpose | Selection |
 | --- | --- | --- |

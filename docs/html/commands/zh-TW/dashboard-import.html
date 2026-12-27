@@ -964,7 +964,7 @@ grafana-util dashboard import ./dashboards --profile dev --dry-run --output-form
 <p>目標缺少資料來源 UID 時，工具會依匯出清單比對名稱與類型，找到唯一候選才提示。確認目標後，用 <code>--map-datasource OLD=NEW</code> 指定對應，多組可重複指定。這會在記憶體中替換 Classic 的固定資料來源 UID 或原生 v2 DataQuery 引用，每個引用只替換一次。查詢文字、名稱、<code>$ds</code> 和 <code>[[ds]]</code> 等變數與備份原檔都保持不變。正式匯入也要帶相同對應。一次處理一個組織，不可搭配 <code>--interactive</code> 或 <code>--use-export-org</code>。</p>
 <pre><code># 預覽 stage 的固定資料來源 UID 對應。
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run</code></pre>
-<p>匯入後要核對改綁結果，請用相同對應加上 <code>--replace-existing</code> 再預覽一次。<code>dashboard diff</code> 直接比較原始備份，因此仍可能列出資料來源 UID 的差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。</p>
+<p>匯入後用相同對應加上 <code>--replace-existing</code> 再預覽一次，確認是否為 <code>no_change</code>。Classic 面板也可在 <code>dashboard diff</code> 帶入相同的 <code>--map-datasource OLD=NEW</code> 檢查剩餘差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。</p>
 <p>Classic 使用 <code>--replace-existing</code> 或 <code>--update-existing-only</code> 更新時，若內容與資料夾相同，會顯示 <code>no_change</code> 並略過寫入。備份的數字 ID 和版本號不同不會觸發更新。</p>
 <p>從 raw 匯出新增面板時，加上 <code>--ensure-folders</code> 可依 <code>index.json</code> 和 <code>folders.json</code> 還原資料夾。省略此選項時，沒有資料夾資訊的面板可能落在 General。明確指定的 <code>--import-folder-uid</code> 優先。可在 JSON 預覽中比較 <code>sourceFolderPath</code> 和 <code>folderPath</code>。</p>
 <p>索引指定的資料夾或父層與目標衝突時，請核對 UID 與路徑再重試。搬移時保留完整目錄結構。若索引能辨認原目錄，raw 與 provisioning 的相對路徑可隨匯出目錄改名。指向輸入目錄之外的絕對路徑會被拒絕。</p>

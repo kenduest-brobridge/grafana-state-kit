@@ -148,7 +148,7 @@ grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic 
 grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
 ```
 
-重跑相同預覽可確認 `no_change`。對應只在記憶體生效，`dashboard diff` 仍比對原始備份。`--ignore-version` 只略過頂層版本，仍會顯示資料夾與 UID 差異。
+重跑相同預覽可確認 `no_change`。Classic 面板可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 比對記憶體中的副本。省略時直接比對原始備份。`--ignore-version` 只略過頂層版本，仍會顯示資料夾與查詢差異。
 
 | 目錄 | 用途 | 選擇方式 |
 | --- | --- | --- |

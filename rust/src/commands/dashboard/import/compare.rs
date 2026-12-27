@@ -1,17 +1,16 @@
 //! Import orchestration for Dashboard resources, including input normalization and apply contract handling.
 
 use serde_json::{Map, Value};
-use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::common::{
-    build_shared_diff_document, message, object_field, render_json_value, string_field,
-    value_as_object, Result, SharedDiffSummary,
+    build_shared_diff_document, message, render_json_value, string_field, value_as_object, Result,
+    SharedDiffSummary,
 };
 use crate::dashboard::{
     build_import_payload, build_preserved_web_import_document,
-    fetch_dashboard_if_exists_with_request, load_export_metadata, load_json_file,
-    DashboardSourceKind, DiffArgs, DEFAULT_FOLDER_UID,
+    fetch_dashboard_if_exists_with_request, load_export_metadata, DashboardSourceKind, DiffArgs,
+    DEFAULT_FOLDER_UID,
 };
 
 pub(crate) fn build_compare_document(
@@ -56,9 +55,15 @@ fn build_remote_compare_document(payload: &Value) -> Result<Value> {
     let dashboard_object =
         value_as_object(&dashboard, "Unexpected dashboard payload from Grafana.")?;
     let payload_object = value_as_object(payload, "Unexpected dashboard payload from Grafana.")?;
-    let folder_uid = object_field(payload_object, "meta")
-        .and_then(|meta| meta.get("folderUid"))
-        .and_then(Value::as_str);
+    let meta = payload_object
+        .get("meta")
+        .map(|value| value_as_object(value, "Unexpected dashboard meta from Grafana."))
+        .transpose()?;
+    let folder_uid = match meta.and_then(|meta| meta.get("folderUid")) {
+        None | Some(Value::Null) => None,
+        Some(Value::String(uid)) => Some(uid.as_str()),
+        Some(_) => return Err(message("Unexpected dashboard meta.folderUid from Grafana.")),
+    };
     Ok(build_compare_document(dashboard_object, folder_uid))
 }
 
@@ -113,20 +118,38 @@ pub(crate) fn build_compare_diff_text_with_labels(
     new_compare: &Value,
     base_label: &str,
     new_label: &str,
-    _context_lines: usize,
+    context_lines: usize,
 ) -> Result<String> {
-    let remote_pretty = serde_json::to_string_pretty(base_compare)?;
-    let local_pretty = serde_json::to_string_pretty(new_compare)?;
-    let mut text = String::new();
-    let _ = writeln!(&mut text, "--- {base_label}");
-    let _ = writeln!(&mut text, "+++ {new_label}");
-    for line in remote_pretty.lines() {
-        let _ = writeln!(&mut text, "-{line}");
-    }
-    for line in local_pretty.lines() {
-        let _ = writeln!(&mut text, "+{line}");
-    }
-    Ok(text)
+    let remote = serde_json::to_string_pretty(base_compare)? + "\n";
+    let local = serde_json::to_string_pretty(new_compare)? + "\n";
+    let limit = remote.lines().count().max(local.lines().count());
+    Ok(similar::TextDiff::from_lines(&remote, &local)
+        .unified_diff()
+        .context_radius(context_lines.min(limit))
+        .header(base_label, new_label)
+        .to_string())
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_diff_context_limits_unchanged_lines() {
+    let old = serde_json::json!({"a":1,"b":2,"c":"old","d":4,"e":5});
+    let mut new = old.clone();
+    new["c"] = Value::from("new");
+    let diff =
+        |n| build_compare_diff_text_with_labels(&old, &new, "old.json", "new.json", n).unwrap();
+    let compact = diff(0);
+    assert!(
+        compact.starts_with("--- old.json\n+++ new.json\n@@ "),
+        "{compact}"
+    );
+    assert!(compact.contains("-  \"c\": \"old\""));
+    assert!(compact.contains("+  \"c\": \"new\""));
+    assert!(!compact.contains("\"b\""));
+    let nearby = diff(1);
+    assert!(nearby.contains("   \"b\": 2,"));
+    assert!(!nearby.contains("\"e\""));
+    assert!(diff(usize::MAX).contains("   \"e\": 5"));
 }
 
 fn build_compare_diff_text(
@@ -170,10 +193,16 @@ where
         Default::default()
     };
     let dashboard_files = super::dashboard_files_for_import(resolved.dashboard_dir())?;
+    let mapped = super::apply::datasource_mapping::MappedDashboards::prepare_classic(
+        &args.map_datasource,
+        &dashboard_files,
+        resolved.metadata_dir(),
+        metadata.as_ref(),
+    )?;
     let mut differences = 0;
     let mut rows = Vec::new();
     for dashboard_file in &dashboard_files {
-        let document = load_json_file(dashboard_file)?;
+        let document = mapped.load(dashboard_file)?;
         let payload = build_import_payload(&document, None, false, "")?;
         let payload_object =
             value_as_object(&payload, "Dashboard import payload must be a JSON object.")?;
@@ -304,6 +333,27 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn malformed_remote_folder_cannot_match_a_root_dashboard() {
+        let raw = json!({"dashboard":{"uid":"cpu","title":"CPU"}});
+        let payload = build_import_payload(&raw, None, true, "").unwrap();
+        for meta in [json!([]), json!({"folderUid":42})] {
+            let mut live = raw.clone();
+            live["meta"] = meta;
+            assert!(build_remote_compare_document(&live).is_err());
+            assert!(import_matches_live(&payload, &live).is_err());
+        }
+        for meta in [
+            json!({}),
+            json!({"folderUid":null}),
+            json!({"folderUid":""}),
+        ] {
+            let mut live = raw.clone();
+            live["meta"] = meta;
+            assert!(import_matches_live(&payload, &live).unwrap());
+        }
+    }
 
     #[test]
     fn compare_local_document_normalizes_raw_wrapper_and_provisioning_projection_equally() {
