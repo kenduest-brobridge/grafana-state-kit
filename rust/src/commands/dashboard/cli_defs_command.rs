@@ -219,21 +219,6 @@ pub enum DashboardCommand {
     ValidateExport(ValidateExportArgs),
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use clap::CommandFactory;
-
-    #[test]
-    fn dashboard_history_restore_help_mentions_same_dashboard() {
-        let command = DashboardCliArgs::command();
-        let history = command.find_subcommand("history").unwrap();
-        let restore = history.find_subcommand("restore").unwrap();
-        let about = restore.get_about().unwrap().to_string();
-        assert!(about.contains("previous live dashboard revision"));
-    }
-}
-
 #[derive(Debug, Clone, Parser)]
 #[command(
     about = "Export or import Grafana dashboards.",
@@ -251,4 +236,19 @@ pub struct DashboardCliArgs {
     pub color: CliColorChoice,
     #[command(subcommand)]
     pub command: DashboardCommand,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn dashboard_history_restore_help_mentions_same_dashboard() {
+        let command = DashboardCliArgs::command();
+        let history = command.find_subcommand("history").unwrap();
+        let restore = history.find_subcommand("restore").unwrap();
+        let about = restore.get_about().unwrap().to_string();
+        assert!(about.contains("previous live dashboard revision"));
+    }
 }
