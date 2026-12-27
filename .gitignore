@@ -15,6 +15,7 @@ test-results/
 scratch/
 notes/
 .codex/
+/.serena/
 .workspace-noise/
 .codegraph/
 .worktrees/
