@@ -178,6 +178,7 @@ pub struct ServiceAccountImportArgs {
     #[arg(
         long = "input-dir",
         default_value = "",
+        value_parser = crate::artifact_workspace::artifact_path_parser(),
         hide_default_value = true,
         help = "Import directory that contains service-accounts.json and export-metadata.json."
     )]

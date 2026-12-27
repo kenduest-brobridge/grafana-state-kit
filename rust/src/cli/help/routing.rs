@@ -11,8 +11,6 @@ use super::schema::{
     render_dashboard_history_schema_help, render_diff_schema_help, render_status_schema_help,
     render_workspace_schema_help,
 };
-use crate::access::root_command as access_root_command;
-use crate::alert::root_command as alert_root_command;
 use crate::cli::CliArgs;
 use crate::cli_help_examples::{
     colorize_dashboard_subcommand_help, colorize_help_examples, ACCESS_HELP_FULL_TEXT,
@@ -22,8 +20,6 @@ use crate::dashboard::{
     maybe_render_dashboard_help_full_from_os_args,
     maybe_render_dashboard_subcommand_help_from_os_args,
 };
-use crate::datasource::root_command as datasource_root_command;
-use crate::sync::SyncCliArgs;
 
 pub(crate) const UNIFIED_DATASOURCE_HELP_TEXT: &str = "Examples:\n\n  grafana-util datasource browse --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\"\n  grafana-util datasource list --input-dir ./datasources --json\n  grafana-util datasource list --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --json\n  grafana-util datasource plan --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./datasources --output-format table\n  grafana-util datasource import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./datasources --dry-run --json";
 pub(crate) const UNIFIED_SYNC_HELP_TEXT: &str = "Examples:\n\n  grafana-util workspace import-resource region.json --profile lab\n  grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json\n  grafana-util workspace apply --live plan.json --profile lab";
@@ -41,25 +37,18 @@ fn render_long_help_with_color_choice(command: &mut clap::Command, colorize: boo
 }
 
 fn render_domain_help_full_text(
-    mut command: clap::Command,
+    domain: &str,
     extended_examples: &str,
     colorize: bool,
-) -> String {
-    let mut help = render_long_help_with_color_choice(&mut command, colorize);
+) -> Option<String> {
+    let args = ["grafana-util", domain, "--help"].map(String::from);
+    let mut help = render_contextual_help_from_args(&args, colorize)?;
     if colorize {
         help.push_str(&colorize_help_examples(extended_examples));
     } else {
         help.push_str(extended_examples);
     }
-    ensure_trailing_blank_line(help)
-}
-
-fn render_workspace_domain_help_full_text(colorize: bool) -> String {
-    render_domain_help_full_text(
-        SyncCliArgs::command().name("grafana-util workspace"),
-        SYNC_HELP_FULL_TEXT,
-        colorize,
-    )
+    Some(ensure_trailing_blank_line(help))
 }
 
 fn render_grouped_entrypoint(path: &[String], colorize: bool) -> Option<String> {
@@ -117,7 +106,7 @@ fn should_render_path_help_before_root_match(path: &[String]) -> bool {
     match path.first().map(String::as_str) {
         None => false,
         Some("dashboard" | "db") if path.len() <= 2 => {
-            matches!(path.get(1).map(String::as_str), Some("convert"))
+            matches!(path.get(1).map(String::as_str), Some("convert" | "history"))
         }
         Some(_) => true,
     }
@@ -137,81 +126,53 @@ fn command_path_before_help_args(args: &[String]) -> Option<Vec<String>> {
     )
 }
 
+fn schema_for_path(path: &[String]) -> Option<String> {
+    let segment = |index: usize| {
+        path.get(index)
+            .map(String::as_str)
+            .filter(|s| !s.starts_with('-'))
+    };
+    match (segment(0)?, segment(1)) {
+        ("workspace", Some("ci")) => render_workspace_schema_help(segment(2)),
+        ("workspace", target) => render_workspace_schema_help(target),
+        ("dashboard", Some("history")) => render_dashboard_history_schema_help(segment(2)),
+        (domain, Some("diff")) => render_diff_schema_help(domain),
+        ("status", target) => render_status_schema_help(target),
+        _ => None,
+    }
+}
+
+fn with_schema_hint(mut help: String, path: &[String]) -> String {
+    if !help.contains("--help-schema") && schema_for_path(path).is_some() {
+        help.push_str(&format!(
+            "Schema guide:\n  grafana-util {} --help-schema\n\n",
+            path.join(" ")
+        ));
+    }
+    help
+}
+
 pub fn maybe_render_unified_help_from_os_args<I, T>(iter: I, colorize: bool) -> Option<String>
 where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
     let (args, colorize) = normalized_help_args(iter, colorize);
-    if args.len() >= 3
-        && args.get(1).map(String::as_str) == Some("workspace")
-        && args.iter().any(|value| value == "--help-schema")
-    {
-        let target = args
-            .get(if args.get(2).map(String::as_str) == Some("ci") {
-                3
-            } else {
-                2
-            })
-            .filter(|value| !value.starts_with('-'))
-            .map(String::as_str);
-        return render_workspace_schema_help(target);
-    }
-    if args.len() >= 4
-        && args.get(1).map(String::as_str) == Some("dashboard")
-        && args.get(2).map(String::as_str) == Some("history")
-        && args.iter().any(|value| value == "--help-schema")
-    {
-        let target = args
-            .get(3)
-            .filter(|value| !value.starts_with('-'))
-            .map(String::as_str);
-        return render_dashboard_history_schema_help(target);
-    }
-    if args.len() >= 4
-        && args.get(1).map(String::as_str) == Some("dashboard")
-        && args.get(2).map(String::as_str) == Some("diff")
-        && args.iter().any(|value| value == "--help-schema")
-    {
-        return render_diff_schema_help("dashboard");
-    }
-    if args.len() >= 4
-        && args.get(1).map(String::as_str) == Some("alert")
-        && args.get(2).map(String::as_str) == Some("diff")
-        && args.iter().any(|value| value == "--help-schema")
-    {
-        return render_diff_schema_help("alert");
-    }
-    if args.len() >= 4
-        && args.get(1).map(String::as_str) == Some("datasource")
-        && args.get(2).map(String::as_str) == Some("diff")
-        && args.iter().any(|value| value == "--help-schema")
-    {
-        return render_diff_schema_help("datasource");
-    }
-    if args.len() >= 3
-        && args.get(1).map(String::as_str) == Some("status")
-        && args.iter().any(|value| value == "--help-schema")
-    {
-        let target = args
-            .get(2)
-            .filter(|value| !value.starts_with('-'))
-            .map(String::as_str);
-        return render_status_schema_help(target);
+    if args.iter().any(|value| value == "--help-schema") {
+        return schema_for_path(args.get(1..)?);
     }
     if let Some(path) = command_path_before_help_args(&args) {
         if should_render_path_help_before_root_match(&path) {
-            if let Some(help) = render_contextual_help_from_args(&args, colorize) {
-                return Some(help);
-            }
-            if let Some(help) = render_unified_subcommand_help(&path, colorize) {
-                return Some(help);
+            if let Some(help) = render_contextual_help_from_args(&args, colorize)
+                .or_else(|| render_unified_subcommand_help(&path, colorize))
+            {
+                return Some(with_schema_hint(help, &path));
             }
         }
         if let Some(help) =
             maybe_render_dashboard_subcommand_help_from_os_args(args.clone(), colorize)
         {
-            return Some(help);
+            return Some(with_schema_hint(help, &path));
         }
     }
     if args.iter().any(|value| value == "--help-full") {
@@ -229,21 +190,15 @@ where
         [_binary, command, flag] if command == "dashboard" && flag == "--help-full" => {
             maybe_render_dashboard_help_full_from_os_args(args.clone())
         }
-        [_binary, command, flag] if command == "alert" && flag == "--help-full" => Some(
-            render_domain_help_full_text(alert_root_command(), ALERT_HELP_FULL_TEXT, colorize),
-        ),
-        [_binary, command, flag] if command == "datasource" && flag == "--help-full" => {
-            Some(render_domain_help_full_text(
-                datasource_root_command(),
-                DATASOURCE_HELP_FULL_TEXT,
-                colorize,
-            ))
-        }
-        [_binary, command, flag] if command == "access" && flag == "--help-full" => Some(
-            render_domain_help_full_text(access_root_command(), ACCESS_HELP_FULL_TEXT, colorize),
-        ),
-        [_binary, command, flag] if command == "workspace" && flag == "--help-full" => {
-            Some(render_workspace_domain_help_full_text(colorize))
+        [_binary, command, flag] if flag == "--help-full" => {
+            let examples = match command.as_str() {
+                "alert" => ALERT_HELP_FULL_TEXT,
+                "datasource" => DATASOURCE_HELP_FULL_TEXT,
+                "access" => ACCESS_HELP_FULL_TEXT,
+                "workspace" => SYNC_HELP_FULL_TEXT,
+                _ => return None,
+            };
+            render_domain_help_full_text(command, examples, colorize)
         }
         [_binary, ..] => {
             let path = args[1..]

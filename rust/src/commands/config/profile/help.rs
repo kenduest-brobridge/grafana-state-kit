@@ -17,7 +17,7 @@ pub(crate) const PROFILE_LIST_AFTER_HELP: &str = r#"Prints one discovered profil
 Examples:
 
   grafana-util config profile list
-  grafana-util config profile list --color never"#;
+  grafana-util config profile --color never list"#;
 pub(crate) const PROFILE_SHOW_AFTER_HELP: &str = r#"Use --profile NAME to show a specific profile instead of the default-selection rules.
 
 Examples:
@@ -53,4 +53,4 @@ pub(crate) const PROFILE_EXAMPLE_AFTER_HELP: &str = r#"Use this when you want a 
 Examples:
 
   grafana-util config profile example --mode basic
-  grafana-util config profile example --mode full --output-format yaml"#;
+  grafana-util config profile example --mode full"#;

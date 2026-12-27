@@ -15,6 +15,43 @@ use clap::Parser;
 use std::path::Path;
 
 #[test]
+fn access_import_can_select_an_artifact_run_without_an_input_directory() {
+    for resource in ["user", "org", "team", "service-account"] {
+        let args = ["grafana-util", "access", resource, "import", "--dry-run"];
+        for selector in [&["--local"][..], &["--run", "latest"], &["--run-id", "lab"]] {
+            CliArgs::try_parse_from(args.into_iter().chain(selector.iter().copied())).unwrap();
+        }
+        assert!(
+            CliArgs::try_parse_from(args.into_iter().chain(["--local", "--input-dir", "dir"]))
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn unified_dashboard_clone_folder_accepts_the_documented_preview() {
+    let parsed = CliArgs::try_parse_from([
+        "grafana-util",
+        "dashboard",
+        "clone-folder",
+        "--source-folder-uid",
+        "infra",
+        "--target-folder-uid",
+        "stage",
+        "--dry-run",
+        "--table",
+    ])
+    .unwrap();
+    let UnifiedCommand::Dashboard {
+        command: DashboardRootCommand::CloneFolder(args),
+    } = parsed.command
+    else {
+        panic!("expected clone-folder");
+    };
+    assert!(args.dry_run && args.table && !args.yes);
+}
+
+#[test]
 fn status_capabilities_accepts_namespace_and_json_format() {
     let args = parse_cli_from([
         "grafana-util",

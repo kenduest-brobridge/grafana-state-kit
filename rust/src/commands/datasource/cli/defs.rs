@@ -1,6 +1,6 @@
 //! CLI definitions for Core command surface and option compatibility behavior.
 
-use clap::{Args, CommandFactory, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 #[cfg(test)]
 use crate::common::set_json_color_choice;
@@ -89,14 +89,11 @@ pub struct DatasourceCliArgs {
     pub command: DatasourceGroupCommand,
 }
 
-pub fn root_command() -> clap::Command {
-    DatasourceCliRoot::command()
-}
-
 #[cfg(test)]
 impl DatasourceCliArgs {
     pub(crate) fn command() -> clap::Command {
-        root_command()
+        use clap::CommandFactory;
+        DatasourceCliRoot::command()
     }
 
     pub(crate) fn parse_from<I, T>(iter: I) -> Self

@@ -258,7 +258,11 @@ pub struct ResourceExportArgs {
     pub kind: ResourceKind,
     #[arg(long, value_enum, default_value_t = ResourceApiMode::Auto, help = "Use auto or v2 for variables. Rules require v1beta1.")]
     pub api_mode: ResourceApiMode,
-    #[arg(long, default_value = "default")]
+    #[arg(
+        long,
+        default_value = "default",
+        help = "App Platform namespace to export from."
+    )]
     pub namespace: String,
     #[arg(
         long,

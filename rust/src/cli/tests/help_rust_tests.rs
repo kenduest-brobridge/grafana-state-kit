@@ -203,6 +203,64 @@ fn unified_help_flat_renders_from_preparse_args() {
 }
 
 #[test]
+fn public_help_covers_commands_options_and_usage() {
+    let root = CliArgs::command();
+    let mut missing = Vec::new();
+    for path in render_unified_help_flat_text(false)
+        .lines()
+        .filter_map(|line| line.strip_prefix("grafana-util "))
+        .chain(std::iter::once(""))
+    {
+        let parts = path.split_whitespace().collect::<Vec<_>>();
+        let command = parts
+            .iter()
+            .fold(&root, |cmd, name| cmd.find_subcommand(*name).unwrap());
+        let args = std::iter::once("grafana-util")
+            .chain(parts.iter().copied())
+            .chain(["--help"]);
+        let help =
+            maybe_render_unified_help_from_os_args(args.clone(), false).unwrap_or_else(|| {
+                let error = CliArgs::try_parse_from(args).unwrap_err();
+                assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp, "{path}");
+                error.to_string()
+            });
+        if !help.contains("--config <FILE>") {
+            missing.push(format!("{path} --config"));
+        }
+        let schema_args = std::iter::once("grafana-util")
+            .chain(parts.iter().copied())
+            .chain(["--help-schema"]);
+        if maybe_render_unified_help_from_os_args(schema_args, false).is_some()
+            && !help.contains("--help-schema")
+        {
+            missing.push(format!("{path} --help-schema"));
+        }
+        let usage = format!("Usage: grafana-util {path}");
+        if !help.lines().any(|line| line.starts_with(&usage)) {
+            missing.push(usage);
+        }
+        for child in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
+            if !help.lines().any(|line| {
+                line.starts_with("  ") && line.split_whitespace().next() == Some(child.get_name())
+            }) {
+                missing.push(format!("{path} {}", child.get_name()));
+            }
+        }
+        for arg in command.get_arguments().filter(|arg| !arg.is_hide_set()) {
+            if arg.get_help().is_none() && arg.get_long_help().is_none() {
+                missing.push(format!("{path} description for {}", arg.get_id()));
+            }
+            if let Some(flag) = arg.get_long() {
+                if !help.contains(&format!("--{flag}")) {
+                    missing.push(format!("{path} --{flag}"));
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "Missing help: {missing:#?}");
+}
+
+#[test]
 fn root_command_entrypoints_use_grouped_help_for_bare_and_help_forms() {
     for entrypoint in GROUPED_HELP_ENTRYPOINTS {
         let first_heading = entrypoint.spec.sections[0].heading;
@@ -345,6 +403,22 @@ fn ambiguous_root_subcommand_prefix_stays_on_clap_error_path() {
     assert!(rendered.contains("da"));
     assert!(rendered.contains("dashboard"));
     assert!(rendered.contains("datasource"));
+}
+
+#[test]
+fn expanded_domain_help_uses_the_unified_parser() {
+    for domain in ["alert", "datasource", "access", "workspace"] {
+        let help =
+            maybe_render_unified_help_from_os_args(["grafana-util", domain, "--help-full"], false)
+                .unwrap();
+        let usage = help
+            .lines()
+            .find(|line| line.starts_with("Usage:"))
+            .unwrap();
+        assert!(usage.starts_with(&format!("Usage: grafana-util {domain} ")));
+        assert!(usage.ends_with("<COMMAND>"), "{usage}");
+        assert!(help.contains("--config <FILE>"));
+    }
 }
 
 #[test]

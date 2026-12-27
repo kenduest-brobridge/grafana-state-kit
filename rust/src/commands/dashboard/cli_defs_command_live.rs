@@ -414,7 +414,7 @@ pub struct DiffArgs {
     #[arg(
         long = "input-dir",
         default_value = "",
-        value_parser = super::super::cli_defs_shared::artifact_path_parser(),
+        value_parser = crate::artifact_workspace::artifact_path_parser(),
         hide_default_value = true,
         help = "Compare dashboards from this directory against Grafana. Point this to the raw/ export directory explicitly, or use with --input-format provisioning for a provisioning root or its dashboards/ subdirectory."
     )]

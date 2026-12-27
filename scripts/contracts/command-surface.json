@@ -122,6 +122,10 @@
       ]
     },
     "dashboard clone-folder": {
+      "--source-folder-uid": ["<uid>"],
+      "--target-folder-uid": ["<uid>"],
+      "--dry-run": [],
+      "--yes": [],
       "--output-format": [
         "text",
         "table",

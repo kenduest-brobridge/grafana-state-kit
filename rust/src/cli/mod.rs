@@ -24,10 +24,11 @@ use crate::cli_help::{
 use crate::cli_help_examples::UNIFIED_HELP_TEXT;
 use crate::common::{set_json_color_choice, CliColorChoice, Result};
 use crate::dashboard::{
-    BrowseArgs, CloneLiveArgs, DashboardHistoryArgs, DeleteArgs, DiffArgs, EditLiveArgs,
-    ExportArgs as DashboardExportArgs, ExportLayoutArgs, GetArgs, GovernanceGateArgs, ImpactArgs,
-    ImportArgs, InspectVarsArgs, ListArgs, PatchFileArgs, PlanArgs as DashboardPlanArgs,
-    PublishArgs, RawToPromptArgs, ReviewArgs, ServeArgs, SummaryArgs, TopologyArgs,
+    BrowseArgs, CloneFolderArgs, CloneLiveArgs, DashboardHistoryArgs, DeleteArgs, DiffArgs,
+    EditLiveArgs, ExportArgs as DashboardExportArgs, ExportLayoutArgs, GetArgs, GovernanceGateArgs,
+    ImpactArgs, ImportArgs, InspectVarsArgs, ListArgs, PatchFileArgs,
+    PlanArgs as DashboardPlanArgs, PublishArgs, RawToPromptArgs, ReviewArgs, ServeArgs,
+    SummaryArgs, TopologyArgs,
 };
 use crate::datasource::{DatasourceExportArgs, DatasourceGroupCommand};
 use crate::overview::{OverviewArgs, OverviewCommand};
@@ -51,7 +52,7 @@ const EXPORT_ALERT_HELP_TEXT: &str = "Examples:\n\n  Export alerting resources f
 const EXPORT_DATASOURCE_HELP_TEXT: &str = "Examples:\n\n  Export datasource inventory into a local artifact tree:\n    grafana-util export datasource --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./datasources --overwrite";
 const VERSION_HELP_TEXT: &str =
     "Examples:\n\n  Print the human-readable version:\n    grafana-util version\n\n  Print machine-readable version details:\n    grafana-util version --json";
-const DASHBOARD_RAW_TO_PROMPT_HELP_TEXT: &str = "Examples:\n\n  Convert one raw dashboard JSON file into a prompt artifact:\n    grafana-util dashboard convert raw-to-prompt --input ./dashboards/raw/cpu-main.json --output ./dashboards/prompt/cpu-main.prompt.json\n\n  Convert a raw export tree into the prompt lane:\n    grafana-util dashboard convert raw-to-prompt --input-dir ./dashboards/raw --output-dir ./dashboards/prompt --output-format table";
+const DASHBOARD_RAW_TO_PROMPT_HELP_TEXT: &str = "Examples:\n\n  Convert one raw dashboard JSON file into a prompt artifact:\n    grafana-util dashboard convert raw-to-prompt --input-file ./dashboards/raw/cpu-main.json --output-file ./dashboards/prompt/cpu-main.prompt.json\n\n  Convert a raw export tree into the prompt lane:\n    grafana-util dashboard convert raw-to-prompt --input-dir ./dashboards/raw --output-dir ./dashboards/prompt --output-format table";
 const DASHBOARD_EXPORT_LAYOUT_HELP_TEXT: &str = "Examples:\n\n  Preview layout repairs for an older dashboard export:\n    grafana-util dashboard convert export-layout --input-dir ./dashboards --output-dir ./dashboards.fixed --dry-run --output-format table\n\n  Write a repaired copy without touching the original export:\n    grafana-util dashboard convert export-layout --input-dir ./dashboards --output-dir ./dashboards.fixed --overwrite\n\n  Repair an export in place after backing up changed files:\n    grafana-util dashboard convert export-layout --input-dir ./dashboards --in-place --backup-dir ./dashboards.layout-backup --overwrite";
 #[derive(Debug, Clone, Subcommand)]
 #[allow(clippy::large_enum_variant)]
@@ -194,6 +195,8 @@ pub enum DashboardRootCommand {
         about = "Clone one live dashboard into a local draft with optional overrides."
     )]
     Clone(CloneLiveArgs),
+    #[command(about = "Duplicate dashboards from one live Grafana folder into another.")]
+    CloneFolder(CloneFolderArgs),
     #[command(
         name = "edit-live",
         about = "Edit one live dashboard through an external editor."
@@ -309,9 +312,7 @@ pub enum UnifiedCommand {
         #[command(subcommand)]
         command: ExportCommand,
     },
-    #[command(
-        about = "Canonical dashboard root for browse, list, authoring, export, import, summary, dependency, and capture workflows."
-    )]
+    #[command(about = "Browse, export, import, compare and edit dashboards.")]
     Dashboard {
         #[command(subcommand)]
         command: DashboardRootCommand,

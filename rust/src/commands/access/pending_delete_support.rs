@@ -21,15 +21,35 @@ use super::super::{CommonCliArgs, TeamAddArgs, TeamListArgs, TeamModifyArgs};
 pub struct TeamDeleteArgs {
     #[command(flatten)]
     pub common: CommonCliArgs,
-    #[arg(long, conflicts_with = "name")]
+    #[arg(
+        long,
+        conflicts_with = "name",
+        help = "Select the team by ID instead of name."
+    )]
     pub team_id: Option<String>,
-    #[arg(long, conflicts_with = "team_id")]
+    #[arg(
+        long,
+        conflicts_with = "team_id",
+        help = "Select the team by name instead of ID."
+    )]
     pub name: Option<String>,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Select and confirm in a terminal. Cannot be combined with --json."
+    )]
     pub prompt: bool,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Confirm deletion without a prompt. Required unless using --prompt."
+    )]
     pub yes: bool,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Print the deletion result as JSON."
+    )]
     pub json: bool,
 }
 
@@ -38,15 +58,35 @@ pub struct TeamDeleteArgs {
 pub struct ServiceAccountDeleteArgs {
     #[command(flatten)]
     pub common: CommonCliArgs,
-    #[arg(long = "service-account-id", conflicts_with = "name")]
+    #[arg(
+        long = "service-account-id",
+        conflicts_with = "name",
+        help = "Select the service account by ID instead of name."
+    )]
     pub service_account_id: Option<String>,
-    #[arg(long, conflicts_with = "service_account_id")]
+    #[arg(
+        long,
+        conflicts_with = "service_account_id",
+        help = "Select the service account by name instead of ID."
+    )]
     pub name: Option<String>,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Select and confirm in a terminal. Cannot be combined with --json."
+    )]
     pub prompt: bool,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Confirm deletion without a prompt. Required unless using --prompt."
+    )]
     pub yes: bool,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Print the deletion result as JSON."
+    )]
     pub json: bool,
 }
 
@@ -55,19 +95,47 @@ pub struct ServiceAccountDeleteArgs {
 pub struct ServiceAccountTokenDeleteArgs {
     #[command(flatten)]
     pub common: CommonCliArgs,
-    #[arg(long = "service-account-id", conflicts_with = "name")]
+    #[arg(
+        long = "service-account-id",
+        conflicts_with = "name",
+        help = "Select the service account by ID instead of name."
+    )]
     pub service_account_id: Option<String>,
-    #[arg(long, conflicts_with = "service_account_id")]
+    #[arg(
+        long,
+        conflicts_with = "service_account_id",
+        help = "Select the service account by name instead of ID."
+    )]
     pub name: Option<String>,
-    #[arg(long = "token-id", conflicts_with = "token_name")]
+    #[arg(
+        long = "token-id",
+        conflicts_with = "token_name",
+        help = "Select the token by ID within the service account."
+    )]
     pub token_id: Option<String>,
-    #[arg(long = "token-name", conflicts_with = "token_id")]
+    #[arg(
+        long = "token-name",
+        conflicts_with = "token_id",
+        help = "Select the token by name within the service account."
+    )]
     pub token_name: Option<String>,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Select and confirm in a terminal. Cannot be combined with --json."
+    )]
     pub prompt: bool,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Confirm deletion without a prompt. Required unless using --prompt."
+    )]
     pub yes: bool,
-    #[arg(long, default_value_t = false)]
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "Print the deletion result as JSON."
+    )]
     pub json: bool,
 }
 

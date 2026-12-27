@@ -31,15 +31,18 @@ fn render_dashboard_subcommand_help_text(subcommand_name: &str, colorize: bool) 
         });
     command = configured;
     let subcommand = command.find_subcommand_mut(canonical_name)?;
-    // Keep dashboard examples, but use the public parser for positional inputs.
+    // Keep dashboard examples and inherit the unified CLI's global options.
+    let unified = CliArgs::command();
     if matches!(canonical_name, "import" | "diff") {
-        let unified = CliArgs::command();
         let public = unified
             .find_subcommand("dashboard")?
             .find_subcommand(canonical_name)?;
         *subcommand = public
             .clone()
             .after_help(subcommand.get_after_help()?.clone());
+    }
+    for arg in unified.get_arguments().filter(|arg| arg.is_global_set()) {
+        *subcommand = std::mem::take(subcommand).arg(arg.clone());
     }
     let mut output = Vec::new();
     subcommand.write_long_help(&mut output).ok()?;

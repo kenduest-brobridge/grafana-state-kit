@@ -18,6 +18,15 @@ macro_rules! section {
     };
 }
 
+const HELP: GroupedHelpRow = row!("-h, --help", "Print help.");
+const CONFIG: GroupedHelpRow = row!(
+    "--config <FILE>",
+    "Override the profile and artifact configuration file."
+);
+const COLOR: GroupedHelpRow = row!("--color <COLOR>", "Output color: auto, always, or never.");
+const GROUP_OPTIONS: GroupedHelpSection = section!("Options", [HELP, CONFIG]);
+const COLOR_GROUP_OPTIONS: GroupedHelpSection = section!("Options", [HELP, CONFIG, COLOR]);
+
 pub(crate) struct GroupedHelpEntrypoint {
     pub(crate) path: &'static [&'static str],
     pub(crate) aliases: &'static [&'static [&'static str]],
@@ -45,7 +54,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 ),
                 row!(
                     "dashboard",
-                    "Browse, list, export, import, inspect, and capture dashboards."
+                    "Browse, export, import, compare and edit dashboards."
                 ),
                 row!(
                     "datasource",
@@ -65,14 +74,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 "Preview a batch or write a saved plan with apply --live. CI is optional."
             )]
         ),
-        section!(
-            "Options",
-            [
-                row!("-h, --help", "Print help."),
-                row!("-V, --version", "Print version."),
-                row!("--color", "Colorize JSON output: auto, always, or never."),
-            ]
-        ),
+        section!("Options", [HELP, row!("-V, --version", "Print version."), CONFIG, COLOR]),
     ],
     footer: &[
         "Suggested flow:",
@@ -90,7 +92,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util dashboard <COMMAND>",
+    usage: "grafana-util dashboard [OPTIONS] <COMMAND>",
     sections: &[
         section!(
             "Browse & Inspect",
@@ -107,7 +109,7 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             [
                 row!(
                     "export",
-                    "Back up dashboards into raw/, prompt/, and provisioning/."
+                    "Back up dashboards or share one JSON file with --dashboard-uid."
                 ),
                 row!(
                     "import",
@@ -120,6 +122,7 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             "Review & Diff",
             [
                 row!("diff", "Compare local raw dashboards against Grafana."),
+                row!("plan", "Preview dashboard changes against live Grafana."),
                 row!("review", "Check one local dashboard JSON draft."),
                 row!("summary", "Summarize live or exported dashboards."),
                 row!(
@@ -133,6 +136,10 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             "Edit & Publish",
             [
                 row!("clone", "Clone one dashboard into a local draft."),
+                row!(
+                    "clone-folder",
+                    "Copy dashboards between live folders. Preview with --dry-run."
+                ),
                 row!("patch", "Modify one local dashboard JSON draft."),
                 row!("serve", "Preview local dashboard drafts."),
                 row!(
@@ -150,6 +157,7 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 "Check dashboard summary JSON against a policy."
             )]
         ),
+        GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",
@@ -159,7 +167,7 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const STATUS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util status <COMMAND>",
+    usage: "grafana-util status [OPTIONS] <COMMAND>",
     sections: &[
         section!(
             "Live Read-Only",
@@ -187,6 +195,7 @@ pub(crate) const STATUS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("overview", "Open a staged overview with `overview staged`."),
             ]
         ),
+        GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",
@@ -196,28 +205,31 @@ pub(crate) const STATUS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const EXPORT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util export <COMMAND>",
-    sections: &[section!(
-        "Export by Resource",
-        [
-            row!(
-                "dashboard",
-                "Use raw/ for restore. Use prompt/ or share/ for Grafana import."
-            ),
-            row!(
-                "alert",
-                "Reuse the export directory for diff and import. Check contact point secrets."
-            ),
-            row!(
-                "datasource",
-                "Export inventory or provisioning files. Supply missing secrets separately."
-            ),
-            row!(
-                "access",
-                "Inventory users, orgs, teams or service accounts. No token values."
-            ),
-        ]
-    )],
+    usage: "grafana-util export [OPTIONS] <COMMAND>",
+    sections: &[
+        section!(
+            "Export by Resource",
+            [
+                row!(
+                    "dashboard",
+                    "Use raw/ for restore. Use prompt/ or share/ for Grafana import."
+                ),
+                row!(
+                    "alert",
+                    "Reuse the export directory for diff and import. Check contact point secrets."
+                ),
+                row!(
+                    "datasource",
+                    "Export inventory or provisioning files. Supply missing secrets separately."
+                ),
+                row!(
+                    "access",
+                    "Inventory users, orgs, teams or service accounts. No token values."
+                ),
+            ]
+        ),
+        GROUP_OPTIONS,
+    ],
     footer: &[
         "Read-only inventories:",
         "  status resource summary files cannot be restored.",
@@ -228,7 +240,7 @@ pub(crate) const EXPORT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const DATASOURCE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util datasource <COMMAND>",
+    usage: "grafana-util datasource [OPTIONS] <COMMAND>",
     sections: &[
         section!(
             "Browse & Inspect",
@@ -258,8 +270,10 @@ pub(crate) const DATASOURCE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "Import from PATH. Add --dry-run to preview without writing."
                 ),
                 row!("diff", "Compare local datasource exports against Grafana."),
+                row!("plan", "Preview datasource changes against live Grafana."),
             ]
         ),
+        COLOR_GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",
@@ -269,8 +283,15 @@ pub(crate) const DATASOURCE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const ACCESS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util access <COMMAND>",
+    usage: "grafana-util access [OPTIONS] <COMMAND>",
     sections: &[
+        section!(
+            "Inventory",
+            [
+                row!("browse", "Browse users, teams, orgs and service accounts."),
+                row!("plan", "Preview changes from access exports."),
+            ]
+        ),
         section!(
             "People & Teams",
             [
@@ -294,6 +315,7 @@ pub(crate) const ACCESS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("service-account", "Manage service accounts and tokens."),
             ]
         ),
+        GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",
@@ -303,7 +325,7 @@ pub(crate) const ACCESS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const WORKSPACE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util workspace <COMMAND>",
+    usage: "grafana-util workspace [OPTIONS] <COMMAND>",
     sections: &[
         section!(
             "Beginner Path",
@@ -337,6 +359,7 @@ pub(crate) const WORKSPACE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 ),
             ]
         ),
+        GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",
@@ -349,7 +372,7 @@ pub(crate) const WORKSPACE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util alert <COMMAND>",
+    usage: "grafana-util alert [OPTIONS] <COMMAND>",
     sections: &[
         section!(
             "Inventory",
@@ -402,6 +425,7 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 ),
             ]
         ),
+        COLOR_GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",
@@ -411,19 +435,22 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 };
 
 pub(crate) const CONFIG_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util config <COMMAND>",
-    sections: &[section!(
-        "Connection Setup",
-        [row!(
-            "profile",
-            "Add, list, show, validate, and initialize Grafana connection profiles."
-        )]
-    )],
+    usage: "grafana-util config [OPTIONS] <COMMAND>",
+    sections: &[
+        section!(
+            "Connection Setup",
+            [row!(
+                "profile",
+                "Add, list, show, validate, and initialize Grafana connection profiles."
+            )]
+        ),
+        GROUP_OPTIONS,
+    ],
     footer: &["More help:", "  grafana-util config profile --help"],
 };
 
 pub(crate) const PROFILE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
-    usage: "grafana-util config profile <COMMAND>",
+    usage: "grafana-util config profile [OPTIONS] <COMMAND>",
     sections: &[
         section!(
             "Daily Use",
@@ -445,6 +472,7 @@ pub(crate) const PROFILE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("example", "Render an annotated config example."),
             ]
         ),
+        COLOR_GROUP_OPTIONS,
     ],
     footer: &[
         "More help:",

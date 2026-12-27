@@ -77,7 +77,7 @@ pub(crate) use datasource_browse_support::datasource_browser_detail_lines_from_d
 pub(crate) use datasource_browse_support_review::is_safe_changed_field;
 #[cfg(any(feature = "tui", test))]
 pub(crate) use datasource_browse_support_review::review_lines_from_datasource_details;
-pub(crate) use datasource_cli_defs::{normalize_datasource_group_command, root_command};
+pub(crate) use datasource_cli_defs::normalize_datasource_group_command;
 pub use datasource_cli_defs::{
     ArtifactRunMode, DatasourceAddArgs, DatasourceBrowseArgs, DatasourceCliArgs,
     DatasourceDeleteArgs, DatasourceDiffArgs, DatasourceExportArgs, DatasourceGroupCommand,

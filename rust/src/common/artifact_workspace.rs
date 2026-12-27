@@ -11,6 +11,12 @@ use std::path::{Path, PathBuf};
 
 use crate::common::{validation, Result};
 
+// The empty default defers input selection to the artifact workspace resolver.
+pub(crate) fn artifact_path_parser() -> impl clap::builder::TypedValueParser<Value = PathBuf> {
+    use clap::builder::{OsStringValueParser, TypedValueParser};
+    OsStringValueParser::new().map(PathBuf::from)
+}
+
 pub const DEFAULT_PROFILE_SCOPE_NAME: &str = "default";
 pub const LATEST_RUN_POINTER_FILENAME: &str = "latest-run.json";
 pub const LATEST_RUN_POINTER_SCHEMA_VERSION: i64 = 1;

@@ -65,6 +65,7 @@ fn wrap_dashboard_root(command: DashboardRootCommand) -> DashboardCommand {
         DashboardRootCommand::Get(inner) => DashboardCommand::Get(inner),
         DashboardRootCommand::History(inner) => DashboardCommand::History(inner),
         DashboardRootCommand::Clone(inner) => DashboardCommand::CloneLive(inner),
+        DashboardRootCommand::CloneFolder(inner) => DashboardCommand::CloneFolder(inner),
         DashboardRootCommand::EditLive(inner) => DashboardCommand::EditLive(inner),
         DashboardRootCommand::Delete(inner) => DashboardCommand::Delete(inner),
         DashboardRootCommand::Export(inner) => DashboardCommand::Export(inner),

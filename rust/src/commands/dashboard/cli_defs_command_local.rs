@@ -59,7 +59,7 @@ pub struct ImportArgs {
     #[arg(
         long = "input-dir",
         default_value = "",
-        value_parser = super::super::cli_defs_shared::artifact_path_parser(),
+        value_parser = crate::artifact_workspace::artifact_path_parser(),
         hide_default_value = true,
         help = "Import dashboards from this directory. Auto detects Classic raw, Grafana file-provisioning, or resource-v2 artifacts. Use the raw/ export directory for single-org import, or the combined export root when --use-export-org is enabled.",
         help_heading = "Input Options"

@@ -206,8 +206,8 @@ pub(crate) const DASHBOARD_DIFF_AFTER_HELP: &str = r#"Examples:
   Compare a provisioning export root against the current org:
     grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/provisioning --input-format provisioning
 
-  Compare against one explicit org as structured JSON:
-    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 2 --input-dir ./dashboards/raw --json"#;
+  Compare against the current org as structured JSON:
+    grafana-util dashboard diff ./dashboards/raw --profile dev --output-format json"#;
 pub(crate) const DASHBOARD_PLAN_AFTER_HELP: &str = r#"What it does:
   Build a review-first reconcile plan from a local dashboard export tree and live Grafana without mutating anything.
 
