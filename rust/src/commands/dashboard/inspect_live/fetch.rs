@@ -4,8 +4,6 @@ use rayon::ThreadPoolBuilder;
 use serde_json::{Map, Value};
 use std::fs;
 use std::path::Path;
-use std::thread;
-use std::time::Duration;
 
 use crate::common::{message, string_field, GrafanaCliError, Result};
 
@@ -13,8 +11,6 @@ use super::super::export::build_output_path;
 use super::super::files::write_dashboard;
 
 const MAX_LIVE_INSPECT_CONCURRENCY: usize = 16;
-const LIVE_INSPECT_RETRY_LIMIT: usize = 3;
-const LIVE_INSPECT_RETRY_BACKOFF_MS: u64 = 200;
 
 fn build_live_scan_progress_bar(total: usize) -> ProgressBar {
     let bar = ProgressBar::new(total as u64);
@@ -28,35 +24,6 @@ fn build_live_scan_progress_bar(total: usize) -> ProgressBar {
 
 fn bounded_live_inspect_concurrency(requested: usize) -> usize {
     requested.clamp(1, MAX_LIVE_INSPECT_CONCURRENCY)
-}
-
-fn is_retryable_live_fetch_error(error: &GrafanaCliError) -> bool {
-    matches!(error.status_code(), Some(429 | 502 | 503 | 504))
-}
-
-fn fetch_live_dashboard_with_retries<F>(uid: &str, fetch_dashboard: &F) -> Result<Value>
-where
-    F: Fn(&str) -> Result<Value> + Sync,
-{
-    let mut attempt = 0usize;
-    loop {
-        attempt += 1;
-        match fetch_dashboard(uid) {
-            Ok(payload) => return Ok(payload),
-            Err(error)
-                if is_retryable_live_fetch_error(&error) && attempt < LIVE_INSPECT_RETRY_LIMIT =>
-            {
-                thread::sleep(Duration::from_millis(
-                    LIVE_INSPECT_RETRY_BACKOFF_MS * attempt as u64,
-                ));
-            }
-            Err(error) => {
-                return Err(error.with_context(format!(
-                    "Failed to fetch live dashboard uid={uid} during summary-live"
-                )))
-            }
-        }
-    }
 }
 
 pub(crate) fn snapshot_live_dashboard_export_with_fetcher<F>(
@@ -92,7 +59,11 @@ where
             .map(|summary| {
                 let uid = string_field(summary, "uid", "");
                 let output_path = build_output_path(raw_dir, summary, false);
-                let payload = fetch_live_dashboard_with_retries(&uid, &fetch_dashboard)?;
+                let payload = fetch_dashboard(&uid).map_err(|error| {
+                    error.with_context(format!(
+                        "Failed to fetch live dashboard uid={uid} during summary-live"
+                    ))
+                })?;
                 write_dashboard(&payload, &output_path, false).map_err(|error| {
                     error.with_context(format!(
                         "Failed to stage live dashboard uid={uid} into {}",

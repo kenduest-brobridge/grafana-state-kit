@@ -19,7 +19,7 @@ Before running the command, choose the organization or export directory. Afterwa
 dashboard search page size.
 .TP
 .B \-\-concurrency
-maximum parallel fetch workers.
+maximum parallel fetch workers. In a parallel single\-org scan, each dashboard GET gets at most three attempts across HTTP 429 and 502–504 combined. If Grafana denies access to the current organization, the scan stops.
 .TP
 .B \-\-org\-id
 summarize one explicit Grafana org.

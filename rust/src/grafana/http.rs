@@ -3,7 +3,7 @@
 use std::fs;
 
 use reqwest::blocking::Client;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE};
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue, ACCEPT, CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Certificate, Method, StatusCode, Url};
 use serde_json::Value;
 
@@ -25,6 +25,14 @@ pub struct JsonHttpClientConfig {
 pub struct JsonHttpClient {
     base_url: String,
     client: Client,
+    read_retries: ReadRetries,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ReadRetries {
+    Never,
+    RateLimit,
+    RateLimitAndGateway,
 }
 
 impl JsonHttpClient {
@@ -36,7 +44,12 @@ impl JsonHttpClient {
         config: JsonHttpClientConfig,
         ca_cert: Option<&std::path::Path>,
     ) -> Result<Self> {
-        Self::build(config, ca_cert, Client::builder())
+        Self::build(
+            config,
+            ca_cert,
+            Client::builder().retry(reqwest::retry::never()),
+            ReadRetries::RateLimit,
+        )
     }
 
     pub(crate) fn single_attempt(
@@ -46,13 +59,22 @@ impl JsonHttpClient {
         let builder = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never());
-        Self::build(config, ca_cert, builder)
+        Self::build(config, ca_cert, builder, ReadRetries::Never)
+    }
+
+    pub(crate) fn with_gateway_retries(&self) -> Self {
+        let mut client = self.clone();
+        if client.read_retries != ReadRetries::Never {
+            client.read_retries = ReadRetries::RateLimitAndGateway;
+        }
+        client
     }
 
     fn build(
         config: JsonHttpClientConfig,
         ca_cert: Option<&std::path::Path>,
         builder: reqwest::blocking::ClientBuilder,
+        read_retries: ReadRetries,
     ) -> Result<Self> {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
@@ -79,6 +101,7 @@ impl JsonHttpClient {
         Ok(Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
             client,
+            read_retries,
         })
     }
 
@@ -92,15 +115,42 @@ impl JsonHttpClient {
         payload: Option<&Value>,
     ) -> Result<Option<Value>> {
         let url = self.build_url(path, params)?;
-        let mut request = self.client.request(method, url.clone());
-        if payload.is_some() {
-            request = request.header(CONTENT_TYPE, "application/json");
-        }
-        if let Some(payload) = payload {
-            request = request.json(payload);
-        }
-
-        let response = request.send()?;
+        let mut attempt = 0;
+        let response = loop {
+            let mut request = self.client.request(method.clone(), url.clone());
+            if let Some(payload) = payload {
+                request = request
+                    .header(CONTENT_TYPE, "application/json")
+                    .json(payload);
+            }
+            let response = request.send()?;
+            attempt += 1;
+            let retryable = response.status() == StatusCode::TOO_MANY_REQUESTS
+                || (self.read_retries == ReadRetries::RateLimitAndGateway
+                    && matches!(response.status().as_u16(), 502..=504));
+            if self.read_retries != ReadRetries::Never
+                && method == Method::GET
+                && payload.is_none()
+                && retryable
+                && attempt < 3
+            {
+                let delay = match response.headers().get(RETRY_AFTER) {
+                    None => Some(std::time::Duration::from_millis(200 * attempt)),
+                    Some(value) => value
+                        .to_str()
+                        .ok()
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .filter(|seconds| *seconds <= 2)
+                        .map(std::time::Duration::from_secs),
+                };
+                if let Some(delay) = delay {
+                    drop(response);
+                    std::thread::sleep(delay);
+                    continue;
+                }
+            }
+            break response;
+        };
         let status = response.status();
         // This client never requests ranges. A partial body can still be valid JSON.
         if status == StatusCode::PARTIAL_CONTENT {

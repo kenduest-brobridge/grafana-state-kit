@@ -220,52 +220,6 @@ fn core_family_inspect_live_request_fixture(
 }
 
 #[test]
-fn snapshot_live_dashboard_export_with_fetcher_retries_rate_limited_dashboard_fetch() {
-    let temp = tempdir().unwrap();
-    let attempts = AtomicUsize::new(0);
-    let summaries = vec![serde_json::Map::from_iter([
-        (
-            "folderTitle".to_string(),
-            Value::String("General".to_string()),
-        ),
-        ("uid".to_string(), Value::String("cpu-main".to_string())),
-        ("title".to_string(), Value::String("CPU Main".to_string())),
-    ])];
-
-    let count = test_support::snapshot_live_dashboard_export_with_fetcher(
-        temp.path(),
-        &summaries,
-        4,
-        false,
-        |uid| {
-            let attempt = attempts.fetch_add(1, Ordering::SeqCst);
-            if attempt < 2 {
-                return Err(crate::common::api_response(
-                    429,
-                    format!("https://grafana.example.com/api/dashboards/uid/{uid}"),
-                    "rate limited",
-                ));
-            }
-            Ok(serde_json::json!({
-                "dashboard": {
-                    "id": 11,
-                    "uid": uid,
-                    "title": "CPU Main",
-                    "panels": []
-                },
-                "meta": {}
-            }))
-        },
-    )
-    .unwrap();
-
-    assert_eq!(count, 1);
-    assert_eq!(attempts.load(Ordering::SeqCst), 3);
-    let staged = fs::read_to_string(temp.path().join("General").join("cpu-main.json")).unwrap();
-    assert!(staged.contains("\"uid\": \"cpu-main\""));
-}
-
-#[test]
 fn snapshot_live_dashboard_export_with_fetcher_caps_worker_parallelism() {
     let temp = tempdir().unwrap();
     let current = AtomicUsize::new(0);

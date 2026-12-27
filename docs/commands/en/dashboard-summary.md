@@ -18,7 +18,7 @@ Before running the command, choose the organization or export directory. Afterwa
 ## Key flags
 - `--input-dir` selects a local export directory.
 - `--page-size`: dashboard search page size.
-- `--concurrency`: maximum parallel fetch workers.
+- `--concurrency`: maximum parallel fetch workers. In a parallel single-org scan, each dashboard GET gets at most three attempts across HTTP 429 and 502–504 combined. If Grafana denies access to the current organization, the scan stops.
 - `--org-id`: summarize one explicit Grafana org.
 - `--all-orgs`: summarize across visible orgs.
 - `--output-format`, `--output-file`, `--interactive`, `--no-header`: output controls.

@@ -19,7 +19,7 @@ grafana-util dashboard summary --input-dir ./dashboards/raw --output-format gove
 ## 重點旗標
 - `--input-dir` 指定本機匯出目錄。
 - `--page-size`：儀表板搜尋的每頁筆數。
-- `--concurrency`：最大平行抓取工作數。
+- `--concurrency`：最大平行抓取工作數。單一組織平行掃描時，每張面板遇到 HTTP 429 或 502–504，含首次請求合計最多三次。若無權讀取目前組織，掃描會停止。
 - `--org-id`：分析指定的 Grafana org。
 - `--all-orgs`：跨所有可見 org 分析。
 - `--output-format`、`--output-file`、`--interactive`、`--no-header`：輸出控制。

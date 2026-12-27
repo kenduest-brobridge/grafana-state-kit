@@ -7,7 +7,7 @@ use reqwest::Method;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-use crate::common::{value_as_object, Result};
+use crate::common::Result;
 use crate::grafana_api::{DashboardResourceClient, DatasourceResourceClient};
 use crate::http::JsonHttpClient;
 
@@ -139,21 +139,19 @@ pub(crate) fn inspect_live_dashboards_with_client(
     let datasource = DatasourceResourceClient::new(client);
     let summaries = dashboard.list_dashboard_summaries(args.page_size)?;
     let datasource_items = datasource.list_datasources()?;
-    let org_value = dashboard
-        .fetch_current_org()
-        .map(Value::Object)
-        .unwrap_or_else(|_| serde_json::json!({"id": 1, "name": "Main Org."}));
-    let org = value_as_object(&org_value, "Unexpected current org payload from Grafana.")?;
+    let org = dashboard.fetch_current_org()?;
     let datasource_inventory = datasource_items
         .iter()
-        .map(|item| build_datasource_inventory_record(item, org))
+        .map(|item| build_datasource_inventory_record(item, &org))
         .collect::<Vec<_>>();
+    let fetch_client = client.with_gateway_retries();
+    let fetcher = DashboardResourceClient::new(&fetch_client);
     snapshot_live_dashboard_export_with_fetcher(
         &raw_dir,
         &summaries,
         args.concurrency,
         args.progress,
-        |uid| dashboard.fetch_dashboard(uid),
+        |uid| fetcher.fetch_dashboard(uid),
     )?;
     write_json_document(
         &datasource_inventory,

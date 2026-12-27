@@ -11,6 +11,115 @@ use std::net::TcpListener;
 use std::thread;
 use std::time::Duration;
 
+fn rate_limit_requests(
+    method: Method,
+    statuses: &[u16],
+    retry_after: &str,
+    single: bool,
+) -> (usize, Option<u16>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let statuses = statuses.to_vec();
+    let retry_after = retry_after.to_string();
+    let (done, finished) = std::sync::mpsc::channel();
+    let server = thread::spawn(move || {
+        let mut count = 0;
+        loop {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    let mut request = std::io::BufReader::new(&stream);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if std::io::BufRead::read_line(&mut request, &mut line).unwrap() == 0
+                            || line == "\r\n"
+                        {
+                            break;
+                        }
+                    }
+                    let status = statuses[count.min(statuses.len() - 1)];
+                    count += 1;
+                    write!(stream, "HTTP/1.1 {status} response\r\nRetry-After: {retry_after}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}").unwrap();
+                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                    if !matches!(
+                        finished.recv_timeout(Duration::from_millis(5)),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    ) {
+                        break;
+                    }
+                }
+                Err(error) => panic!("accept: {error}"),
+            }
+        }
+        count
+    });
+    let config = JsonHttpClientConfig {
+        base_url: format!("http://{address}"),
+        headers: vec![],
+        timeout_secs: 3,
+        verify_ssl: false,
+    };
+    let client = if single {
+        JsonHttpClient::single_attempt(config, None)
+    } else {
+        JsonHttpClient::new(config)
+    }
+    .unwrap();
+    let result = client.request_json(method, "/api/search", &[], None);
+    done.send(()).unwrap();
+    let status = match result {
+        Ok(body) => {
+            assert_eq!(body, Some(json!({})));
+            None
+        }
+        Err(error) => Some(error.status_code().expect("expected HTTP error")),
+    };
+    (server.join().unwrap(), status)
+}
+
+#[test]
+fn rate_limit_get_retries_are_bounded_and_writes_are_not_retried() {
+    match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => drop(listener),
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return,
+        Err(error) => panic!("failed to bind test listener: {error}"),
+    }
+    assert_eq!(
+        rate_limit_requests(Method::GET, &[429, 200], "0", false),
+        (2, None)
+    );
+    assert_eq!(
+        rate_limit_requests(Method::GET, &[429], "0", false),
+        (3, Some(429))
+    );
+    assert_eq!(
+        rate_limit_requests(Method::GET, &[429], "30", false),
+        (1, Some(429))
+    );
+    assert_eq!(
+        rate_limit_requests(Method::GET, &[429], "Wed, 21 Oct 2037 07:28:00 GMT", false),
+        (1, Some(429))
+    );
+    assert_eq!(
+        rate_limit_requests(Method::GET, &[429, 200], "0", true),
+        (1, Some(429))
+    );
+    for method in [Method::POST, Method::PUT, Method::DELETE] {
+        assert_eq!(
+            rate_limit_requests(method, &[429, 200], "0", false),
+            (1, Some(429))
+        );
+    }
+    for status in [401, 403, 500, 503] {
+        assert_eq!(
+            rate_limit_requests(Method::GET, &[status, 200], "0", false),
+            (1, Some(status))
+        );
+    }
+}
+
 #[test]
 fn transport_failure_does_not_display_query_parameters() {
     let listener = match TcpListener::bind("127.0.0.1:0") {
