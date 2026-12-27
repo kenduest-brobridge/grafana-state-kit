@@ -13,6 +13,33 @@ use std::path::Path;
 use tempfile::tempdir;
 
 #[test]
+fn review_guard_http_error_hides_echoed_auth_schemes() {
+    for body in [
+        r#"{"message":"Rejected Basic SENTINEL"}"#,
+        "Bearer\tSENTINEL",
+        "invalid key glsa_SENTINEL",
+    ] {
+        let error = super::api_response(403, "https://host/api/search", body);
+        assert!(!error.to_string().contains("SENTINEL"));
+    }
+    let error = super::api_response(401, "https://u:SENTINEL@host:bad/api", "denied");
+    assert!(!error.to_string().contains("SENTINEL"));
+}
+
+#[test]
+fn upstream_guard_http_error_keeps_context_without_echoing_credentials() {
+    let error = super::api_response(
+        403,
+        "https://u:SENTINEL@host/api/search?token=SENTINEL",
+        r#"{"message":"Access denied","token":"SENTINEL","request":{"password":"SENTINEL"}}"#,
+    );
+    assert_eq!(error.status_code(), Some(403));
+    let diagnostic = error.to_string();
+    assert!(diagnostic.contains("Access denied"));
+    assert!(!diagnostic.contains("SENTINEL"));
+}
+
+#[test]
 fn sanitize_path_component_normalizes_symbols_and_spaces() {
     assert_eq!(sanitize_path_component(" Ops / CPU % "), "Ops_CPU");
     assert_eq!(sanitize_path_component("..."), "untitled");

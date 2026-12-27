@@ -37,14 +37,8 @@ const ALERT_MISSING_CONTACT_POINTS_ACTIONS: &[&str] = &[
 ];
 const ALERT_MISSING_POLICIES_ACTIONS: &[&str] =
     &["capture at least one notification policy before promotion handoff so routing drift stays reviewable"];
-const ALERT_MISSING_MUTE_TIMINGS_ACTIONS: &[&str] =
-    &["capture at least one mute timing before promotion handoff"];
-const ALERT_MISSING_TEMPLATES_ACTIONS: &[&str] =
-    &["capture at least one notification template before promotion handoff"];
 const ALERT_WARNING_MISSING_CONTACT_POINTS: &str = "missing-contact-points";
 const ALERT_WARNING_MISSING_POLICIES: &str = "missing-policies";
-const ALERT_WARNING_MISSING_MUTE_TIMINGS: &str = "missing-mute-timings";
-const ALERT_WARNING_MISSING_TEMPLATES: &str = "missing-templates";
 
 #[derive(Debug, Clone, Copy)]
 struct AlertDomainStatusInputs<'a> {
@@ -134,25 +128,6 @@ impl<'a> StatusProducer for AlertDomainStatusInputs<'a> {
             "summary.policyCount",
             ALERT_MISSING_POLICIES_ACTIONS,
         );
-        add_missing_supporting_surface_signal(
-            &mut warnings,
-            &mut next_actions,
-            primary_count,
-            summary_number(document, "muteTimingCount"),
-            ALERT_WARNING_MISSING_MUTE_TIMINGS,
-            "summary.muteTimingCount",
-            ALERT_MISSING_MUTE_TIMINGS_ACTIONS,
-        );
-        add_missing_supporting_surface_signal(
-            &mut warnings,
-            &mut next_actions,
-            primary_count,
-            summary_number(document, "templateCount"),
-            ALERT_WARNING_MISSING_TEMPLATES,
-            "summary.templateCount",
-            ALERT_MISSING_TEMPLATES_ACTIONS,
-        );
-
         Some(StatusReading {
             id: ALERT_DOMAIN_ID.to_string(),
             scope: ALERT_SCOPE.to_string(),
@@ -248,7 +223,7 @@ mod alert_project_status_rust_tests {
         assert_eq!(value["status"], json!(PROJECT_STATUS_READY));
         assert_eq!(value["reasonCode"], json!(PROJECT_STATUS_READY));
         assert_eq!(value["primaryCount"], json!(2));
-        assert_eq!(value["warningCount"], json!(4));
+        assert_eq!(value["warningCount"], json!(2));
         assert_eq!(
             value["warnings"],
             json!([
@@ -261,16 +236,6 @@ mod alert_project_status_rust_tests {
                     "kind": "missing-policies",
                     "count": 1,
                     "source": "summary.policyCount"
-                },
-                {
-                    "kind": "missing-mute-timings",
-                    "count": 1,
-                    "source": "summary.muteTimingCount"
-                },
-                {
-                    "kind": "missing-templates",
-                    "count": 1,
-                    "source": "summary.templateCount"
                 }
             ])
         );
@@ -280,8 +245,6 @@ mod alert_project_status_rust_tests {
                 "re-run alert export after alerting changes",
                 "capture at least one contact point before promotion handoff so rule routing stays reviewable",
                 "capture at least one notification policy before promotion handoff so routing drift stays reviewable",
-                "capture at least one mute timing before promotion handoff",
-                "capture at least one notification template before promotion handoff"
             ])
         );
     }

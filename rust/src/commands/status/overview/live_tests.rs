@@ -213,6 +213,48 @@ fn sample_project_status_live_args(base_url: String) -> ProjectStatusLiveArgs {
 }
 
 #[test]
+fn live_workflow_scope_follows_supplied_files() {
+    let _guard = LIVE_PROJECT_STATUS_TEST_LOCK.lock().unwrap();
+    let (url, _, stop, handle) = spawn_live_project_status_test_server();
+    if url.is_empty() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("summary.json");
+    std::fs::write(&path, "{}").unwrap();
+    for index in 0..7 {
+        let mut args = sample_project_status_live_args(url.clone());
+        match index {
+            1 => args.sync_summary_file = Some(path.clone()),
+            2 => args.bundle_preflight_file = Some(path.clone()),
+            3 => args.promotion_summary_file = Some(path.clone()),
+            4 => args.mapping_file = Some(path.clone()),
+            5 => args.availability_file = Some(path.clone()),
+            6 => {
+                args.sync_summary_file = Some(path.clone());
+                args.mapping_file = Some(path.clone());
+            }
+            _ => {}
+        }
+        let status = execute_project_status_live(&args).unwrap();
+        let mut expected = vec!["dashboard", "datasource", "alert", "access"];
+        if matches!(index, 1 | 2 | 6) {
+            expected.push("sync");
+        }
+        if index >= 3 {
+            expected.push("promotion");
+        }
+        assert_eq!(status.overall.domain_count, expected.len());
+        assert_eq!(status.overall.present_count, expected.len());
+        let ids: Vec<_> = status.domains.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, expected);
+        assert_ne!(status.overall.status, "ready");
+    }
+    stop.send(()).unwrap();
+    handle.join().unwrap();
+}
+
+#[test]
 fn project_status_live_org_id_scopes_live_reads() {
     let _guard = LIVE_PROJECT_STATUS_TEST_LOCK.lock().unwrap();
     let (base_url, requests, stop_tx, handle) = spawn_live_project_status_test_server();

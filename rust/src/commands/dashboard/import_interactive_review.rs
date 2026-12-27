@@ -103,14 +103,16 @@ where
         &folders_by_uid,
         prefer_live_folder_path,
     )?;
-    let (destination, action_label) = match action {
-        "would-create" => ("missing", "create"),
-        "would-update" => ("exists", "update"),
-        "would-skip-missing" => ("missing", "skip-missing"),
-        "would-skip-folder-mismatch" => ("exists", "skip-folder-mismatch"),
-        "would-fail-existing" => ("exists", "blocked-existing"),
-        _ => ("unknown", action),
-    };
+    let (action, target_reason) = super::import_compare::reviewed_import_action(
+        action,
+        &payload,
+        lookup_cache
+            .dashboards_by_uid
+            .get(uid)
+            .and_then(Option::as_ref),
+        uid,
+    )?;
+    let (destination, action_label) = super::import_render::describe_import_action(action);
     let (diff_status, diff_summary_lines, diff_structural_lines, diff_raw_lines, diff_model) =
         build_interactive_import_diff_summary_with_request(
             request_json,
@@ -127,7 +129,11 @@ where
         folder_path,
         source_folder_path: normalized_source_folder_path,
         destination_folder_path: normalized_destination_folder_path.unwrap_or_default(),
-        reason: reason.to_string(),
+        reason: if target_reason.starts_with("target=") {
+            target_reason
+        } else {
+            reason.to_string()
+        },
         diff_status,
         diff_summary_lines,
         diff_structural_lines,
@@ -216,14 +222,16 @@ pub(crate) fn build_interactive_import_review_with_client(
         &folders_by_uid,
         prefer_live_folder_path,
     )?;
-    let (destination, action_label) = match action {
-        "would-create" => ("missing", "create"),
-        "would-update" => ("exists", "update"),
-        "would-skip-missing" => ("missing", "skip-missing"),
-        "would-skip-folder-mismatch" => ("exists", "skip-folder-mismatch"),
-        "would-fail-existing" => ("exists", "blocked-existing"),
-        _ => ("unknown", action),
-    };
+    let (action, target_reason) = super::import_compare::reviewed_import_action(
+        action,
+        &payload,
+        lookup_cache
+            .dashboards_by_uid
+            .get(uid)
+            .and_then(Option::as_ref),
+        uid,
+    )?;
+    let (destination, action_label) = super::import_render::describe_import_action(action);
     let (diff_status, diff_summary_lines, diff_structural_lines, diff_raw_lines, diff_model) =
         build_interactive_import_diff_summary_with_client(
             client,
@@ -240,7 +248,11 @@ pub(crate) fn build_interactive_import_review_with_client(
         folder_path,
         source_folder_path: normalized_source_folder_path,
         destination_folder_path: normalized_destination_folder_path.unwrap_or_default(),
-        reason: reason.to_string(),
+        reason: if target_reason.starts_with("target=") {
+            target_reason
+        } else {
+            reason.to_string()
+        },
         diff_status,
         diff_summary_lines,
         diff_structural_lines,
@@ -369,7 +381,13 @@ where
         },
     )?);
 
-    if summary_lines.is_empty() {
+    if action == "would-update" && summary_lines.is_empty() {
+        summary_lines.push("Dashboard content differs. See the raw diff.".to_string());
+        if structural_lines.is_empty() {
+            structural_lines.clone_from(&summary_lines);
+        }
+    }
+    if action == "no_change" || summary_lines.is_empty() {
         Ok((
             "matches live".to_string(),
             vec!["Import payload already matches the live dashboard shape.".to_string()],
@@ -508,7 +526,13 @@ fn build_interactive_import_diff_summary_with_client(
         },
     )?);
 
-    if summary_lines.is_empty() {
+    if action == "would-update" && summary_lines.is_empty() {
+        summary_lines.push("Dashboard content differs. See the raw diff.".to_string());
+        if structural_lines.is_empty() {
+            structural_lines.clone_from(&summary_lines);
+        }
+    }
+    if action == "no_change" || summary_lines.is_empty() {
         Ok((
             "matches live".to_string(),
             vec!["Import payload already matches the live dashboard shape.".to_string()],
@@ -676,6 +700,39 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn classic_no_change_interactive_distinguishes_nested_edits() {
+        let temp = tempdir().unwrap();
+        let file = temp.path().join("cpu.json");
+        let source = json!({"uid":"cpu","title":"CPU","version":1,"panels":[{"id":1,"version":2}]});
+        std::fs::write(&file, source.to_string()).unwrap();
+        let mut args = make_import_args(temp.path().into());
+        args.replace_existing = true;
+        for (version, action, status) in
+            [(2, "no_change", "matches live"), (3, "update", "changed")]
+        {
+            let mut cache = crate::dashboard::import_lookup::ImportLookupCache::default();
+            let mut live = json!({"dashboard":source,"meta":{}});
+            live["dashboard"]["id"] = json!(7);
+            live["dashboard"]["version"] = json!(9);
+            live["dashboard"]["panels"][0]["version"] = json!(version);
+            let review = super::build_interactive_import_review_with_request(
+                &mut |_, path, _, _| {
+                    assert_eq!(path, "/api/dashboards/uid/cpu");
+                    Ok(Some(live.clone()))
+                },
+                &mut cache,
+                &args,
+                &file,
+                "cpu",
+                "General",
+            )
+            .unwrap();
+            assert_eq!(review.action_label, action);
+            assert_eq!(review.diff_status, status);
+        }
+    }
+
+    #[test]
     fn interactive_import_review_diff_model_uses_shared_changed_field_projection() {
         let model = super::build_interactive_import_review_diff_model(
             super::InteractiveImportReviewDiffInput {
@@ -801,7 +858,9 @@ mod tests {
 
         state.resolve_focused_review_with_request(
             &mut |method, path, _params, _payload| match (method.clone(), path) {
-                (Method::GET, "/api/search") => Ok(Some(json!([]))),
+                (Method::GET, "/api/dashboards/uid/cpu-main") => {
+                    Err(crate::common::api_response(404, path, "missing"))
+                }
                 _ => Err(message(format!("unexpected request {method} {path}"))),
             },
             &mut cache,

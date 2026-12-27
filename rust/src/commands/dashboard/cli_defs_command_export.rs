@@ -32,9 +32,40 @@ pub enum DashboardResourceFormat {
     All,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
+pub enum DashboardExportModel {
+    #[default]
+    Classic,
+    V2,
+}
+
+#[derive(Debug, Clone, Default, Args)]
+pub struct SingleDashboardExport {
+    #[arg(long, conflicts_with_all = [
+        "all_orgs", "include_history", "native", "portable_v2", "resource_format",
+        "without_dashboard_raw", "without_dashboard_prompt", "without_dashboard_provisioning",
+        "run", "run_id", "flat", "provisioning_provider_name", "provisioning_provider_org_id",
+        "provisioning_provider_path", "provisioning_provider_disable_deletion",
+        "provisioning_provider_allow_ui_updates", "provisioning_provider_update_interval_seconds",
+    ], help = "Export one dashboard as a JSON file under share/ instead of a backup tree.", help_heading = "Single Dashboard Options")]
+    pub dashboard_uid: Option<String>,
+    #[arg(long, value_enum, requires = "dashboard_uid", default_value_t = DashboardExportModel::Classic,
+        help = "Choose the Grafana export model for --dashboard-uid.", help_heading = "Single Dashboard Options")]
+    pub model: DashboardExportModel,
+    #[arg(
+        long,
+        requires = "dashboard_uid",
+        help = "Prepare datasource selection during Grafana import. Requires --dashboard-uid.",
+        help_heading = "Single Dashboard Options"
+    )]
+    pub share_externally: bool,
+}
+
 /// Arguments for exporting dashboards into raw, prompt, and provisioning variants.
 #[derive(Debug, Clone, Args)]
 pub struct ExportArgs {
+    #[command(flatten)]
+    pub single: SingleDashboardExport,
     #[command(flatten)]
     pub common: CommonCliArgs,
     #[arg(

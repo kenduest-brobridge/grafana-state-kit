@@ -48,6 +48,7 @@ const DASHBOARD_LIST_OUTPUT_COLUMNS: &[&str] = &[
     "org_id",
     "sources",
     "source_uids",
+    "ownership",
 ];
 
 const DASHBOARD_IMPORT_OUTPUT_COLUMNS: &[&str] = &[

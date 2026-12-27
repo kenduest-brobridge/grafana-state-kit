@@ -15,6 +15,38 @@ fn load_apply_operations(items: Vec<serde_json::Value>) -> Vec<super::live::Sync
 }
 
 #[test]
+fn workspace_guard_checks_entire_batch_before_requests() {
+    for invalid in [
+        json!({"kind":"folder","identity":"f","action":"would-delete"}),
+        json!({"kind":"alert-policy","identity":"root","action":"would-delete"}),
+        json!({"kind":"dashboard","identity":"b","action":"would-update","ownership":"git-sync-managed"}),
+        json!({"kind":"alert","identity":"x","action":"would-update","desired":{"condition":"A"}}),
+        json!({"kind":"alert","identity":"x","action":"would-update","desired":{
+            "uid":"y","title":"T","folderUID":"f","ruleGroup":"G","condition":"A","data":[]}}),
+        json!({"kind":"alert-template","identity":"x","action":"would-update","desired":{"name":"y","template":"hi"}}),
+        json!({"kind":"alert-mute-timing","identity":"x","action":"would-update","desired":{"name":"y","time_intervals":[]}}),
+        json!({"kind":"alert-contact-point","identity":"x","action":"would-update","desired":{"uid":"y","type":"email","name":"t","settings":{}}}),
+    ] {
+        let operations = load_apply_operations(vec![
+            json!({"kind":"dashboard","identity":"a","action":"would-create","desired":{"title":"A"}}),
+            invalid.clone(),
+        ]);
+        let mut calls = 0;
+        let result = execute_live_apply_with_request(
+            |_, _, _, _| {
+                calls += 1;
+                Ok(None)
+            },
+            &operations,
+            false,
+            false,
+        );
+        assert_eq!(calls, 0, "{invalid}");
+        assert!(result.is_err(), "{invalid}");
+    }
+}
+
+#[test]
 fn load_apply_intent_operations_requires_operations_array() {
     let error = load_apply_intent_operations(&json!({
         "kind": "grafana-utils-sync-apply-intent"

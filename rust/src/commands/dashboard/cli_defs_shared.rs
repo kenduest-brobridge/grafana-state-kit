@@ -5,6 +5,13 @@ use clap::{Args, ValueEnum};
 
 use super::super::DEFAULT_TIMEOUT;
 
+// The empty default defers input selection to the artifact workspace resolver.
+pub(crate) fn artifact_path_parser(
+) -> impl clap::builder::TypedValueParser<Value = std::path::PathBuf> {
+    use clap::builder::{OsStringValueParser, TypedValueParser};
+    OsStringValueParser::new().map(std::path::PathBuf::from)
+}
+
 /// Shared tabular/list output selectors for dashboard commands.
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
 pub enum SimpleOutputFormat {

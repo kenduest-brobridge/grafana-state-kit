@@ -141,6 +141,7 @@ pub(super) fn build_external_edit_import_args(args: &BrowseArgs, input_dir: Path
         strict_schema: false,
         target_schema_version: None,
         import_message: "Preview raw JSON edit from dashboard browse".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: true,

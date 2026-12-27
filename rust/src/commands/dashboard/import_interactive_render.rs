@@ -75,11 +75,12 @@ where
                         state.items.len()
                     )),
                     Line::from(format!(
-                        "Review={} pending={} create={} update={} skip-missing={} skip-folder={} blocked={} selected={}",
+                        "Review={} pending={} create={} update={} no_change={} skip-missing={} skip-folder={} blocked={} selected={}",
                         summary.reviewed,
                         summary.pending,
                         summary.create,
                         summary.update,
+                        summary.no_change,
                         summary.skip_missing,
                         summary.skip_folder,
                         summary.blocked,
@@ -279,11 +280,12 @@ pub(crate) fn run_import_selector_with_client(
                         state.items.len()
                     )),
                     Line::from(format!(
-                        "Review={} pending={} create={} update={} skip-missing={} skip-folder={} blocked={} selected={}",
+                        "Review={} pending={} create={} update={} no_change={} skip-missing={} skip-folder={} blocked={} selected={}",
                         summary.reviewed,
                         summary.pending,
                         summary.create,
                         summary.update,
+                        summary.no_change,
                         summary.skip_missing,
                         summary.skip_folder,
                         summary.blocked,
@@ -564,6 +566,7 @@ fn review_badge(item: &InteractiveImportItem) -> &'static str {
         InteractiveImportReviewState::Resolved(review) => match review.action_label.as_str() {
             "create" => "CREATE",
             "update" => "UPDATE",
+            "no_change" => "NO CHANGE",
             "skip-missing" => "SKIP-MISSING",
             "skip-folder-mismatch" => "SKIP-FOLDER",
             "blocked-existing" => "BLOCKED",

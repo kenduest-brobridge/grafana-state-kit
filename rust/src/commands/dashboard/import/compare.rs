@@ -37,8 +37,12 @@ fn build_local_compare_document(
     folder_uid_override: Option<&str>,
 ) -> Result<Value> {
     let payload = build_import_payload(document, folder_uid_override, false, "")?;
+    build_payload_compare_document(&payload)
+}
+
+fn build_payload_compare_document(payload: &Value) -> Result<Value> {
     let payload_object =
-        value_as_object(&payload, "Dashboard import payload must be a JSON object.")?;
+        value_as_object(payload, "Dashboard import payload must be a JSON object.")?;
     let dashboard = payload_object
         .get("dashboard")
         .and_then(Value::as_object)
@@ -47,20 +51,57 @@ fn build_local_compare_document(
     Ok(build_compare_document(dashboard, folder_uid))
 }
 
-fn build_remote_compare_document(
-    payload: &Value,
-    folder_uid_override: Option<&str>,
-) -> Result<Value> {
+fn build_remote_compare_document(payload: &Value) -> Result<Value> {
     let dashboard = build_preserved_web_import_document(payload)?;
     let dashboard_object =
         value_as_object(&dashboard, "Unexpected dashboard payload from Grafana.")?;
     let payload_object = value_as_object(payload, "Unexpected dashboard payload from Grafana.")?;
-    let folder_uid = folder_uid_override.or_else(|| {
-        object_field(payload_object, "meta")
-            .and_then(|meta| meta.get("folderUid"))
-            .and_then(Value::as_str)
-    });
+    let folder_uid = object_field(payload_object, "meta")
+        .and_then(|meta| meta.get("folderUid"))
+        .and_then(Value::as_str);
     Ok(build_compare_document(dashboard_object, folder_uid))
+}
+
+fn without_revision(mut document: Value) -> Value {
+    if let Some(dashboard) = document["dashboard"].as_object_mut() {
+        dashboard.remove("version");
+    }
+    document
+}
+
+pub(super) fn import_matches_live(payload: &Value, existing: &Value) -> Result<bool> {
+    let local = without_revision(build_payload_compare_document(payload)?);
+    let remote = without_revision(build_remote_compare_document(existing)?);
+    Ok(local == remote)
+}
+
+pub(crate) fn reviewed_import_action(
+    action: &'static str,
+    payload: &Value,
+    existing: Option<&Value>,
+    uid: &str,
+) -> Result<(&'static str, String)> {
+    let Some(existing) = existing else {
+        if action == "would-update" {
+            return Err(message(format!(
+                "Missing live dashboard for update uid={uid}."
+            )));
+        }
+        return Ok((action, String::new()));
+    };
+    let review = super::target::build_dashboard_target_review(existing)?;
+    let reason = super::target::build_dashboard_target_review_reason(&review);
+    if action != "would-update" {
+        return Ok((action, reason));
+    }
+    if super::target::dashboard_target_review_is_blocked(&review) {
+        return Ok(("would-fail-existing", reason));
+    }
+    super::target::target_version(&existing["dashboard"], uid)?;
+    if import_matches_live(payload, existing)? {
+        return Ok(("no_change", reason));
+    }
+    Ok((action, reason))
 }
 
 pub(crate) fn serialize_compare_document(document: &Value) -> Result<String> {
@@ -112,7 +153,22 @@ where
     let expected_variant = DashboardSourceKind::from_import_input_format(args.input_format)
         .expected_variant()
         .ok_or_else(|| message("Dashboard diff local mode requires an export-backed source."))?;
-    let _ = load_export_metadata(resolved.metadata_dir(), Some(expected_variant))?;
+    let metadata = load_export_metadata(resolved.metadata_dir(), Some(expected_variant))?;
+    let indexed = if expected_variant == "raw" && args.import_folder_uid.is_none() {
+        let folders =
+            crate::dashboard::load_folder_inventory(resolved.metadata_dir(), metadata.as_ref())?;
+        if folders.is_empty() {
+            Default::default()
+        } else {
+            let folders = folders
+                .into_iter()
+                .map(|folder| (folder.uid.clone(), folder))
+                .collect();
+            super::lookup::read_indexed_folders(resolved.metadata_dir(), &folders)?
+        }
+    } else {
+        Default::default()
+    };
     let dashboard_files = super::dashboard_files_for_import(resolved.dashboard_dir())?;
     let mut differences = 0;
     let mut rows = Vec::new();
@@ -126,8 +182,13 @@ where
             .and_then(Value::as_object)
             .ok_or_else(|| message("Dashboard import payload is missing dashboard."))?;
         let uid = string_field(dashboard, "uid", "");
-        let local_compare =
-            build_local_compare_document(&document, args.import_folder_uid.as_deref())?;
+        let local_folder = args.import_folder_uid.as_deref().or_else(|| {
+            indexed
+                .get(&uid)
+                .filter(|_| document.pointer("/meta/folderUid").is_none())
+                .map(String::as_str)
+        });
+        let local_compare = build_local_compare_document(&document, local_folder)?;
         let Some(remote_payload) = fetch_dashboard_if_exists_with_request(&mut request_json, &uid)?
         else {
             if matches!(args.output_format, crate::common::DiffOutputFormat::Text) {
@@ -150,11 +211,16 @@ where
             differences += 1;
             continue;
         };
-        let remote_compare =
-            build_remote_compare_document(&remote_payload, args.import_folder_uid.as_deref())?;
-        if serialize_compare_document(&local_compare)?
-            != serialize_compare_document(&remote_compare)?
-        {
+        let remote_compare = build_remote_compare_document(&remote_payload)?;
+        let (local_compare, remote_compare) = if args.ignore_version {
+            (
+                without_revision(local_compare),
+                without_revision(remote_compare),
+            )
+        } else {
+            (local_compare, remote_compare)
+        };
+        if local_compare != remote_compare {
             let diff_text = build_compare_diff_text(
                 &remote_compare,
                 &local_compare,

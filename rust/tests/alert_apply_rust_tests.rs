@@ -84,6 +84,8 @@ fn alert_apply_binary_reports_write_failures_and_exits_nonzero() {
                     }
                     Err(error) => panic!("{error}"),
                 };
+                // Accepted sockets can inherit the listener's nonblocking mode on macOS.
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();

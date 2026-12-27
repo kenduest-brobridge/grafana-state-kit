@@ -19,6 +19,7 @@ enum DashboardListColumn {
     OrgId,
     Sources,
     SourceUids,
+    Ownership,
 }
 
 impl DashboardListColumn {
@@ -33,6 +34,7 @@ impl DashboardListColumn {
             DashboardListColumn::OrgId => "ORG_ID",
             DashboardListColumn::Sources => "SOURCES",
             DashboardListColumn::SourceUids => "SOURCE_UIDS",
+            DashboardListColumn::Ownership => "OWNERSHIP",
         }
     }
 
@@ -47,6 +49,7 @@ impl DashboardListColumn {
             DashboardListColumn::OrgId => "orgId",
             DashboardListColumn::Sources => "sources",
             DashboardListColumn::SourceUids => "sourceUids",
+            DashboardListColumn::Ownership => "ownership",
         }
     }
 }
@@ -70,6 +73,7 @@ fn parse_dashboard_list_column(column: &str) -> Option<DashboardListColumn> {
         "org_id" => Some(DashboardListColumn::OrgId),
         "sources" => Some(DashboardListColumn::Sources),
         "source_uids" => Some(DashboardListColumn::SourceUids),
+        "ownership" => Some(DashboardListColumn::Ownership),
         _ => None,
     }
 }
@@ -153,7 +157,7 @@ fn resolve_dashboard_list_columns(
     output_columns: &[String],
 ) -> Vec<DashboardListColumn> {
     if requested_columns_include_all(output_columns) {
-        return vec![
+        let mut columns = vec![
             DashboardListColumn::Uid,
             DashboardListColumn::Name,
             DashboardListColumn::Folder,
@@ -164,6 +168,10 @@ fn resolve_dashboard_list_columns(
             DashboardListColumn::Sources,
             DashboardListColumn::SourceUids,
         ];
+        if summaries.iter().any(|row| row.contains_key("ownership")) {
+            columns.push(DashboardListColumn::Ownership);
+        }
+        return columns;
     }
     if !output_columns.is_empty() {
         return output_columns
@@ -205,6 +213,7 @@ fn dashboard_list_value(summary: &Map<String, Value>, column: DashboardListColum
         ),
         DashboardListColumn::Org => string_field(summary, "orgName", ""),
         DashboardListColumn::OrgId => org_id_cell(summary).unwrap_or_default(),
+        DashboardListColumn::Ownership => dashboard_ownership(summary).unwrap_or_default(),
         DashboardListColumn::Sources => dashboard_sources_cell(summary).unwrap_or_default(),
         DashboardListColumn::SourceUids => {
             dashboard_source_uids(summary).unwrap_or_default().join(",")
@@ -252,10 +261,29 @@ pub(crate) fn format_dashboard_summary_line(summary: &Map<String, Value>) -> Str
 
 /// Purpose: implementation note.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn render_dashboard_summary_text(summaries: &[Map<String, Value>]) -> Vec<String> {
+pub(crate) fn render_dashboard_summary_text(
+    summaries: &[Map<String, Value>],
+    output_columns: &[String],
+) -> Vec<String> {
+    if output_columns.is_empty() || requested_columns_include_all(output_columns) {
+        return summaries
+            .iter()
+            .map(format_dashboard_summary_line)
+            .collect();
+    }
+    let columns = resolve_dashboard_list_columns(summaries, output_columns);
     summaries
         .iter()
-        .map(format_dashboard_summary_line)
+        .map(|row| {
+            columns
+                .iter()
+                .map(|column| {
+                    let value = dashboard_list_value(row, *column);
+                    format!("{}={value}", column.csv_key())
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .collect()
 }
 

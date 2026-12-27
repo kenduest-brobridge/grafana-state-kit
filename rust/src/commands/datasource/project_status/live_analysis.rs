@@ -40,7 +40,6 @@ pub(crate) const DATASOURCE_SIGNAL_KEYS: &[&str] = &[
     "live.readOnlyCount",
 ];
 
-const DATASOURCE_WARNING_MISSING_DEFAULT: &str = "missing-default";
 const DATASOURCE_WARNING_MULTIPLE_DEFAULTS: &str = "multiple-defaults";
 const DATASOURCE_WARNING_MISSING_UID: &str = "missing-uid";
 const DATASOURCE_WARNING_DUPLICATE_UID: &str = "duplicate-uid";
@@ -65,7 +64,6 @@ const DATASOURCE_WARNING_READ_ONLY: &str = "read-only";
 
 const DATASOURCE_CREATE_OR_SYNC_ACTIONS: &[&str] =
     &["create or sync at least one datasource in Grafana"];
-const DATASOURCE_MARK_DEFAULT_ACTIONS: &[&str] = &["mark a default datasource in Grafana"];
 const DATASOURCE_KEEP_SINGLE_DEFAULT_ACTIONS: &[&str] =
     &["keep exactly one datasource marked as the default"];
 const DATASOURCE_FIX_ORG_SCOPE_ACTIONS: &[&str] = &[
@@ -573,17 +571,6 @@ fn build_datasource_live_project_status_reading(
 
     let mut next_actions = if datasource_count == 0 {
         DATASOURCE_CREATE_OR_SYNC_ACTIONS
-            .iter()
-            .map(|item| (*item).to_string())
-            .collect()
-    } else if default_count == 0 {
-        push_warning(
-            &mut warnings,
-            DATASOURCE_WARNING_MISSING_DEFAULT,
-            1,
-            "live.defaultCount",
-        );
-        DATASOURCE_MARK_DEFAULT_ACTIONS
             .iter()
             .map(|item| (*item).to_string())
             .collect()

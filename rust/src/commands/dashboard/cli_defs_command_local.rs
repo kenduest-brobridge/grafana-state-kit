@@ -59,6 +59,7 @@ pub struct ImportArgs {
     #[arg(
         long = "input-dir",
         default_value = "",
+        value_parser = super::super::cli_defs_shared::artifact_path_parser(),
         hide_default_value = true,
         help = "Import dashboards from this directory. Auto detects Classic raw, Grafana file-provisioning, or resource-v2 artifacts. Use the raw/ export directory for single-org import, or the combined export root when --use-export-org is enabled.",
         help_heading = "Input Options"
@@ -165,6 +166,14 @@ pub struct ImportArgs {
         help_heading = "Validation Options"
     )]
     pub import_message: String,
+    #[arg(
+        long = "map-datasource",
+        value_name = "OLD=NEW",
+        conflicts_with_all = ["use_export_org", "interactive"],
+        help = "Map an explicit datasource UID to a target UID for Classic or resource-v2 dashboards. Repeat for multiple mappings. Names, variables and source files stay unchanged.",
+        help_heading = "Input Options"
+    )]
+    pub map_datasource: Vec<String>,
     #[arg(
         long,
         default_value_t = false,

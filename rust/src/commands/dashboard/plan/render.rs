@@ -164,6 +164,9 @@ pub(super) fn render_plan_text(report: &DashboardPlanReport, show_same: bool) ->
                 action.changed_fields.join(",")
             }
         ));
+        if let Some(hint) = action.target_edit_hint() {
+            lines.push(format!("  {} {hint}", action.target_evidence.join(" ")));
+        }
         if let Some(permission) = &action.permission {
             lines.push(format!(
                 "  permission subject={} name={} permission={} inherited={}",
@@ -220,7 +223,13 @@ pub(super) fn render_plan_table(
                             action.changed_fields.join(",")
                         }
                     }
-                    "blocked_reason" => action.blocked_reason.clone().unwrap_or_default(),
+                    "blocked_reason" => {
+                        let reason = action.blocked_reason.as_deref().unwrap_or_default();
+                        match action.target_edit_hint() {
+                            Some(hint) => format!("{reason}. {hint}"),
+                            None => reason.to_string(),
+                        }
+                    }
                     "subject_type" => action
                         .permission
                         .as_ref()

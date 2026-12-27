@@ -4,7 +4,10 @@ use crate::profile_cli::profile_cli_render::{
     render_profile_example, render_profile_validate_json, render_profile_validate_text,
     ProfileCurrentDocument, ProfileValidateCheck, ProfileValidateDocument,
 };
-use crate::profile_cli::profile_cli_runtime::{apply_profile_add_with_store, ProfileAddAction};
+use crate::profile_cli::profile_cli_runtime::{
+    apply_profile_add_with_store, current_profile_document, health_check_message,
+    validate_selected_profile, ProfileAddAction,
+};
 use crate::profile_cli::{ProfileAddArgs, ProfileExampleMode, ProfileSecretStorageMode};
 use crate::profile_config::{
     load_profile_config_file, resolve_connection_settings, ConnectionMergeInput, ConnectionProfile,
@@ -231,6 +234,87 @@ fn build_display_profile_masks_and_reveals_plaintext_secrets() {
 }
 
 #[test]
+fn review_guard_profile_diagnostics_omit_query_and_fragment() {
+    let selected = SelectedProfile {
+        name: "test".to_string(),
+        source_path: PathBuf::from("grafana-util.yaml"),
+        profile: ConnectionProfile {
+            url: Some("https://grafana.example.com/subpath?key=SENTINEL#SENTINEL".to_string()),
+            token: Some("fixture".to_string()),
+            ..Default::default()
+        },
+    };
+    let shown = build_display_profile(&selected, false, None).unwrap();
+    assert_eq!(
+        shown.url.as_deref(),
+        Some("https://grafana.example.com/subpath")
+    );
+    let validation = validate_selected_profile(selected, false).unwrap();
+    assert!(validation
+        .checks
+        .iter()
+        .all(|check| !check.message.contains("SENTINEL")));
+}
+
+#[test]
+fn profile_regression_current_masks_credentials_and_show_strips_url_userinfo() {
+    let selected = SelectedProfile {
+        name: "test".to_string(),
+        source_path: PathBuf::from("grafana-util.yaml"),
+        profile: ConnectionProfile {
+            url: Some("https://user:url-secret@grafana.example.com/subpath".to_string()),
+            token: Some("token-secret".to_string()),
+            password: Some("password-secret".to_string()),
+            ..Default::default()
+        },
+    };
+    let current = current_profile_document(selected.clone()).unwrap();
+    let rendered = render_profile_current_json(&current).unwrap();
+    assert!(!rendered.contains("-secret"));
+    assert!(!render_profile_current_text(&current).contains("-secret"));
+    let shown = build_display_profile(&selected, false, None).unwrap();
+    assert_eq!(
+        shown.url.as_deref(),
+        Some("https://grafana.example.com/subpath")
+    );
+    assert_eq!(current.profile.as_ref(), Some(&shown));
+}
+
+#[test]
+fn profile_regression_static_validation_rejects_invalid_auth_shape() {
+    let mut selected = SelectedProfile {
+        name: "test".to_string(),
+        source_path: PathBuf::from("grafana-util.yaml"),
+        profile: ConnectionProfile {
+            url: Some("https://grafana.example.com".to_string()),
+            username: Some("admin".to_string()),
+            ..Default::default()
+        },
+    };
+    assert!(validate_selected_profile(selected.clone(), false).is_err());
+    selected.profile.password = Some("password".to_string());
+    assert!(validate_selected_profile(selected.clone(), false).is_ok());
+    selected.profile.token = Some("token".to_string());
+    assert!(validate_selected_profile(selected, false).is_err());
+}
+
+#[test]
+fn profile_regression_health_requires_healthy_database() {
+    use serde_json::json;
+    for health in [
+        None,
+        Some(json!(null)),
+        Some(json!([])),
+        Some(json!({})),
+        Some(json!({"database": false})),
+        Some(json!({"database": "failing"})),
+    ] {
+        assert!(health_check_message(health).is_err());
+    }
+    assert!(health_check_message(Some(json!({"database": "ok"}))).is_ok());
+}
+
+#[test]
 fn render_profile_current_document_includes_selection_metadata() {
     let document = ProfileCurrentDocument {
         config_path: PathBuf::from("grafana-util.yaml"),
@@ -353,13 +437,13 @@ fn apply_profile_add_replaces_existing_profile_when_requested() {
 }
 
 #[test]
-fn apply_profile_add_writes_os_store_refs() {
+fn profile_regression_apply_profile_add_writes_os_store_refs_and_preserves_duplicates() {
     let dir = tempdir().unwrap();
     let config_path = dir.path().join("grafana-util.yaml");
     let store = MemoryOsSecretStore::default();
-    let args = ProfileAddArgs {
+    let mut args = ProfileAddArgs {
         name: "prod".to_string(),
-        url: "https://grafana.example.com".to_string(),
+        url: "https://admin:url-secret@grafana.example.com/subpath".to_string(),
         token: None,
         token_env: None,
         prompt_token: false,
@@ -381,6 +465,9 @@ fn apply_profile_add_writes_os_store_refs() {
     };
 
     apply_profile_add_with_store(&args, &config_path, &store).unwrap();
+    args.basic_password = Some("unwanted-replacement".to_string());
+    let error = apply_profile_add_with_store(&args, &config_path, &store).unwrap_err();
+    assert!(error.to_string().contains("--replace-existing"));
     let config = load_profile_config_file(&config_path).unwrap();
     let profile = &config.profiles["prod"];
 
@@ -397,6 +484,10 @@ fn apply_profile_add_writes_os_store_refs() {
             .get_secret("grafana-util/profile/prod/password")
             .unwrap(),
         "secret"
+    );
+    assert_eq!(
+        profile.url.as_deref(),
+        Some("https://grafana.example.com/subpath")
     );
 }
 

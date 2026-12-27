@@ -207,7 +207,7 @@ fn dashboard_history_restore_reimports_selected_version_payload() {
     let payloads = payloads.lock().unwrap();
     assert_eq!(payloads.len(), 1);
     let payload = payloads[0].as_object().unwrap();
-    assert_eq!(payload["overwrite"], json!(true));
+    assert_eq!(payload["overwrite"], json!(false));
     assert_eq!(payload["folderUid"], json!("infra"));
     assert_eq!(payload["dashboard"]["uid"], json!("cpu-main"));
     assert_eq!(payload["dashboard"]["id"], json!(42));

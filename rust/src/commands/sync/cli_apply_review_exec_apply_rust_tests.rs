@@ -7,6 +7,58 @@ use std::fs;
 use tempfile::tempdir;
 
 #[test]
+fn workspace_guard_reassesses_live_alerts_before_connection() {
+    let temp = tempdir().unwrap();
+    let plan_file = temp.path().join("plan.json");
+    for (fields, live) in [
+        (json!(["condition", "annotations"]), json!(null)),
+        (json!(["title"]), json!(null)),
+        (
+            json!(["condition"]),
+            json!({"annotations":{"summary":"live"}}),
+        ),
+        (
+            json!(["condition"]),
+            json!({"notification_settings":{"receiver":"live"}}),
+        ),
+        (
+            json!(["condition"]),
+            json!({"kind":"grafana-alert-rule","spec":{"annotations":{"summary":"live"}}}),
+        ),
+    ] {
+        let plan = json!({
+            "kind":"grafana-utils-sync-plan","traceId":"x","reviewed":true,"reviewRequired":true,
+            "alertAssessment":{"alerts":[{"identity":"x","liveApplyAllowed":true}]},
+            "operations":[{"kind":"alert","identity":"x","action":"would-update","managedFields":fields,
+            "live":live,
+            "desired":{"uid":"x","title":"T","folderUID":"f","ruleGroup":"G","condition":"A","data":[]}}]
+        });
+        fs::write(&plan_file, plan.to_string()).unwrap();
+        let mut common = sync_common_args();
+        common.url = "invalid url".to_string();
+        let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+            live_plan: None,
+            plan_file: Some(plan_file.clone()),
+            preflight_file: None,
+            bundle_preflight_file: None,
+            approve: true,
+            common,
+            org_id: None,
+            execute_live: true,
+            allow_folder_delete: false,
+            allow_policy_reset: false,
+            output_format: SyncOutputFormat::Json,
+            applied_by: None,
+            applied_at: None,
+            approval_reason: None,
+            apply_note: None,
+        }))
+        .unwrap_err();
+        assert!(error.to_string().contains("Refusing live alert"), "{error}");
+    }
+}
+
+#[test]
 fn run_sync_cli_apply_accepts_non_blocking_preflight_file() {
     let temp = tempdir().unwrap();
     let plan_file = temp.path().join("plan.json");
@@ -57,6 +109,7 @@ fn run_sync_cli_apply_accepts_non_blocking_preflight_file() {
     .unwrap();
 
     let result = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: Some(preflight_file),
         bundle_preflight_file: None,
@@ -121,6 +174,7 @@ fn run_sync_cli_apply_rejects_preflight_with_mismatched_trace_id() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: Some(preflight_file),
         bundle_preflight_file: None,
@@ -191,6 +245,7 @@ fn run_sync_cli_apply_rejects_blocking_preflight_file() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: Some(preflight_file),
         bundle_preflight_file: None,
@@ -259,6 +314,7 @@ fn run_sync_cli_apply_rejects_blocking_bundle_preflight_file() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: Some(bundle_preflight_file),
@@ -346,6 +402,7 @@ fn run_sync_cli_apply_rejects_bundle_preflight_with_blocked_alert_artifacts() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: Some(bundle_preflight_file),
@@ -428,6 +485,7 @@ fn run_sync_cli_apply_rejects_bundle_preflight_with_missing_secret_placeholder_a
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: Some(bundle_preflight_file),
@@ -496,6 +554,7 @@ fn run_sync_cli_apply_accepts_non_blocking_bundle_preflight_file() {
     .unwrap();
 
     let result = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: Some(bundle_preflight_file),
@@ -565,6 +624,7 @@ fn run_sync_cli_apply_rejects_lineage_aware_preflight_without_trace_id() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: Some(preflight_file),
         bundle_preflight_file: None,
@@ -638,6 +698,7 @@ fn run_sync_cli_apply_rejects_lineage_aware_bundle_preflight_with_mismatched_par
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: Some(bundle_preflight_file),
@@ -709,6 +770,7 @@ fn run_sync_cli_apply_rejects_bundle_preflight_with_mismatched_trace_id() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: Some(bundle_preflight_file),

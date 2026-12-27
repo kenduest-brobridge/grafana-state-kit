@@ -65,9 +65,10 @@ fn build_summary_context_lines(state: &InteractiveImportState) -> Vec<Line<'stat
                 counts.pending
             )));
             lines.push(Line::from(format!(
-                "create={}   update={}   skip-missing={}   skip-folder={}   blocked={}",
+                "create={}   update={}   no_change={}   skip-missing={}   skip-folder={}   blocked={}",
                 counts.create,
                 counts.update,
+                counts.no_change,
                 counts.skip_missing,
                 counts.skip_folder,
                 counts.blocked
@@ -219,6 +220,7 @@ fn summary_counts_for_scope(
             InteractiveImportReviewState::Resolved(review) => match review.action_label.as_str() {
                 "create" => counts.create += 1,
                 "update" => counts.update += 1,
+                "no_change" => counts.no_change += 1,
                 "skip-missing" => counts.skip_missing += 1,
                 "skip-folder-mismatch" => counts.skip_folder += 1,
                 "blocked-existing" => counts.blocked += 1,

@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 mod auth;
 mod diff_document;
 mod error;
+mod import_progress;
 mod io;
 mod json_output;
 mod normalize;
@@ -22,10 +23,14 @@ pub use error::{
     parse_error, tui, tui_feature_required, validation, GrafanaCliError, Result,
 };
 #[allow(unused_imports)]
+pub(crate) use import_progress::ImportProgress;
+#[allow(unused_imports)]
 pub use io::{
     emit_plain_output, load_json_object_file, should_print_stdout, write_json_file,
     write_plain_output_file,
 };
+#[allow(unused_imports)]
+pub(crate) use io::{save_new_plan, write_artifact_bytes};
 #[allow(unused_imports)]
 pub use json_output::{
     json_color_choice, json_color_enabled, render_json_value, render_json_value_with_choice,

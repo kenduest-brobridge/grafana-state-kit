@@ -24,7 +24,7 @@ fn build_datasource_domain_status_tracks_staged_summary_fields() {
     assert_eq!(domain["reasonCode"], json!("ready"));
     assert_eq!(domain["primaryCount"], json!(2));
     assert_eq!(domain["blockerCount"], json!(0));
-    assert_eq!(domain["warningCount"], json!(1));
+    assert_eq!(domain["warningCount"], json!(0));
     assert_eq!(domain["sourceKinds"], json!(["datasource-export"]));
     assert_eq!(
         domain["signalKeys"],
@@ -40,20 +40,8 @@ fn build_datasource_domain_status_tracks_staged_summary_fields() {
             "summary.wouldCreateOrgCount",
         ])
     );
-    assert_eq!(
-        domain["warnings"],
-        json!([
-            {
-                "kind": "missing-default",
-                "count": 1,
-                "source": "summary.defaultCount",
-            }
-        ])
-    );
-    assert_eq!(
-        domain["nextActions"],
-        json!(["mark a default datasource if none is set"])
-    );
+    assert_eq!(domain["warnings"], json!([]));
+    assert_eq!(domain["nextActions"], json!([]));
 }
 
 #[test]

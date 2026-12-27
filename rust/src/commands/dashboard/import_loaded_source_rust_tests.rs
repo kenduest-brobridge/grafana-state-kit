@@ -78,6 +78,7 @@ fn make_diff_args(input_dir: PathBuf, input_format: DashboardImportInputFormat) 
         run_id: None,
         input_format,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     }
@@ -273,8 +274,8 @@ fn collect_import_dry_run_report_accepts_provisioning_root_variant_metadata() {
 
     let report = collect_import_dry_run_report_with_request(
         with_dashboard_import_live_preflight(
-            json!([]),
-            json!([]),
+            json!([{"uid":"prom-main","name":"Metrics","type":"prometheus"}]),
+            json!([{"id":"timeseries"}]),
             |_method, path, _params, _payload| match path {
                 "/api/dashboards/uid/cpu-main" => Ok(None),
                 _ => Err(crate::common::message(format!("unexpected path {path}"))),

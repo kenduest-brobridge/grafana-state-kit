@@ -2,6 +2,29 @@ use super::*;
 use crate::dashboard::DashboardResourceFormat;
 
 #[test]
+fn parse_cli_supports_dashboard_ownership_queries() {
+    let args = parse_cli_from(["grafana-util", "list", "--output-columns", "uid,ownership"]);
+    let DashboardCommand::List(args) = args.command else {
+        panic!("expected list command");
+    };
+    assert_eq!(args.output_columns, ["uid", "ownership"]);
+    let args = parse_cli_from(["grafana-util", "get", "abc", "--ownership"]);
+    let DashboardCommand::Get(args) = args.command else {
+        panic!("expected get command");
+    };
+    assert!(args.ownership);
+    assert!(DashboardCliArgs::try_parse_from([
+        "grafana-util",
+        "get",
+        "abc",
+        "--ownership",
+        "--output",
+        "draft.json",
+    ])
+    .is_err());
+}
+
+#[test]
 fn parse_cli_supports_list_mode() {
     let args = parse_cli_from([
         "grafana-util",

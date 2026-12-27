@@ -19,6 +19,369 @@ use std::path::PathBuf;
 use tempfile::tempdir;
 
 #[test]
+fn classic_preview_groups_dependency_failures_without_writing() {
+    let root = tempdir().unwrap();
+    for uid in ["cpu", "ram"] {
+        fs::write(
+            root.path().join(format!("{uid}.json")),
+            json!({
+                "uid":uid,"title":uid,"schemaVersion":39,
+                "panels":[
+                    {"type":format!("{uid}-panel"),"datasource":{"uid":format!("{uid}-source")}},
+                    {"type":"other-panel","datasource":{"uid":"other-source"}}
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let mut args = make_import_args(root.path().to_owned());
+    args.dry_run = true;
+    let mut calls = Vec::new();
+    let err = import_dashboards_with_request(
+        |method, path, _, _| {
+            assert_eq!(method, reqwest::Method::GET);
+            calls.push(path.to_owned());
+            match path {
+                "/api/search" | "/api/plugins" | "/api/datasources" => Ok(Some(json!([]))),
+                _ => panic!("unexpected {path}"),
+            }
+        },
+        &args,
+    )
+    .unwrap_err()
+    .to_string();
+    for expected in [
+        "cpu-panel",
+        "ram-panel",
+        "cpu-source",
+        "ram-source",
+        "other-panel",
+        "other-source",
+    ] {
+        assert!(err.contains(expected), "{err}");
+    }
+    for path in ["/api/datasources", "/api/plugins"] {
+        assert_eq!(calls.iter().filter(|p| *p == path).count(), 1);
+    }
+}
+
+#[test]
+fn classic_import_keeps_legacy_datasource_variables() {
+    let root = tempdir().unwrap();
+    fs::write(root.path().join("cpu.json"),json!({
+        "uid":"cpu","title":"CPU","schemaVersion":39,
+        "panels":[{"datasource":"[[ds]]"},{"datasource":{"uid":"[[source]]","type":"prometheus"}}]
+    }).to_string()).unwrap();
+    for preview in [true, false] {
+        let mut args = make_import_args(root.path().to_owned());
+        args.dry_run = preview;
+        let mut writes = 0;
+        import_dashboards_with_request(
+            |_, path, _, body| match path {
+                "/api/search" | "/api/datasources" => Ok(Some(json!([]))),
+                "/api/dashboards/uid/cpu" => Err(api_response(404, path, "missing")),
+                "/api/dashboards/db" => {
+                    let panels = &body.unwrap()["dashboard"]["panels"];
+                    assert_eq!(panels[0]["datasource"], "[[ds]]");
+                    assert_eq!(panels[1]["datasource"]["uid"], "[[source]]");
+                    writes += 1;
+                    Ok(Some(json!({"status":"success"})))
+                }
+                _ => panic!("unexpected {path}"),
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(writes, usize::from(!preview));
+    }
+}
+
+#[test]
+fn classic_datasource_names_are_checked_before_preview_and_write() {
+    let root = tempdir().unwrap();
+    for reference in [json!("MissingProm"), json!({"name":"MissingProm"})] {
+        fs::write(
+            root.path().join("cpu.json"),
+            json!({"uid":"cpu","title":"CPU","schemaVersion":39,
+                "panels":[{"datasource":reference},{"datasource":"$dynamic"},{"datasource":"-- Mixed --"}]
+            }).to_string(),
+        ).unwrap();
+        for dry_run in [false, true] {
+            let mut args = make_import_args(root.path().to_owned());
+            args.dry_run = dry_run;
+            for available in [false, true] {
+                let mut writes = 0;
+                let result = import_dashboards_with_request(
+                    |_, path, _, _| match path {
+                        "/api/search" => Ok(Some(json!([]))),
+                        "/api/datasources" if available => Ok(Some(
+                            json!([{"name":"MissingProm","uid":"metrics","type":"prometheus"}]),
+                        )),
+                        "/api/datasources" => Ok(Some(json!([]))),
+                        "/api/dashboards/uid/cpu" => Err(api_response(404, path, "missing")),
+                        "/api/dashboards/db" => {
+                            writes += 1;
+                            Ok(Some(json!({"status":"success"})))
+                        }
+                        _ => panic!("unexpected {path}"),
+                    },
+                    &args,
+                );
+                assert_eq!(writes, usize::from(available && !dry_run));
+                if available {
+                    result.unwrap();
+                } else {
+                    let error = result.unwrap_err().to_string();
+                    assert!(
+                        error.contains("MissingProm") && error.contains("cpu"),
+                        "{error}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn plugin_preflight_reports_missing_or_unreadable_panels_before_writes() {
+    let root = tempdir().unwrap();
+    fs::write(
+        root.path().join("cpu.json"),
+        json!({
+            "uid":"cpu","title":"CPU","schemaVersion":39,
+            "panels":[{"type":"row","panels":[{"type":"lab-special-panel"}]}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for dry_run in [true, false] {
+        let mut args = make_import_args(root.path().to_owned());
+        args.dry_run = dry_run;
+        for (code, expected) in [
+            (200, "lab-special-panel"),
+            (201, "Unexpected plugin"),
+            (403, "403"),
+            (500, "500"),
+            (204, "Unexpected plugin"),
+        ] {
+            let error = import_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    match (path, code) {
+                        ("/api/search", _) => Ok(Some(json!([]))),
+                        ("/api/plugins", 200) => Ok(Some(json!([{"id":"row"}]))),
+                        ("/api/plugins", 201) => Ok(Some(json!([{"id":"lab-special-panel"},{}]))),
+                        ("/api/plugins", 204) => Ok(None),
+                        ("/api/plugins", _) => Err(api_response(code, path, "denied")),
+                        _ => panic!("unexpected {path}"),
+                    }
+                },
+                &args,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains(expected), "{error}");
+        }
+        let mut writes = 0;
+        import_dashboards_with_request(
+            |method, path, _, _| match path {
+                "/api/search" => Ok(Some(json!([]))),
+                "/api/plugins" => Ok(Some(json!([{"id":"lab-special-panel"}]))),
+                "/api/dashboards/uid/cpu" => Err(api_response(404, path, "missing")),
+                "/api/dashboards/db" => {
+                    assert_eq!(method, reqwest::Method::POST);
+                    writes += 1;
+                    Ok(Some(json!({"status":"success"})))
+                }
+                _ => panic!("unexpected {path}"),
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(writes, usize::from(!dry_run));
+    }
+}
+
+#[test]
+fn migration_blocks_unverifiable_datasource_types_before_preview_and_write() {
+    let temp = tempdir().unwrap();
+    let raw = temp.path().join("raw");
+    write_basic_raw_export(
+        &raw,
+        "1",
+        "Dev",
+        "cpu",
+        "CPU",
+        "metrics",
+        "prometheus",
+        "timeseries",
+        "ops",
+        "Ops",
+        "expr",
+        "up",
+    );
+    for (reference, target, expected) in [
+        (
+            json!({"uid":"metrics"}),
+            json!([{"uid":"metrics","name":"Metrics","type":"loki"}]),
+            "type mismatch",
+        ),
+        (
+            json!({"uid":"metrics","type":"prometheus"}),
+            json!([{"uid":"metrics","name":"Metrics"}]),
+            "missing type",
+        ),
+        (
+            json!({"uid":"metrics","type":"prometheus"}),
+            json!([{"uid":"metrics","type":"loki"},{"uid":"metrics","type":"prometheus"}]),
+            "duplicate",
+        ),
+    ] {
+        fs::write(
+            raw.join("dash.json"),
+            json!({"dashboard":{"uid":"cpu","title":"CPU","schemaVersion":38,
+                "panels":[{"datasource":reference}]}})
+            .to_string(),
+        )
+        .unwrap();
+        for dry_run in [true, false] {
+            let mut args = make_import_args(raw.clone());
+            args.dry_run = dry_run;
+            let err = import_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    assert_eq!(path, "/api/datasources");
+                    Ok(Some(target.clone()))
+                },
+                &args,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains(expected) && err.contains("metrics"), "{err}");
+        }
+    }
+}
+
+#[test]
+fn migration_checks_explicit_datasource_uid_before_preview_and_write() {
+    let temp = tempdir().unwrap();
+    let raw = temp.path().join("raw");
+    write_basic_raw_export(
+        &raw,
+        "1",
+        "Dev",
+        "cpu",
+        "CPU",
+        "metrics",
+        "prometheus",
+        "timeseries",
+        "ops",
+        "Ops",
+        "expr",
+        "up",
+    );
+    for dry_run in [true, false] {
+        for (target, expected) in [
+            (
+                json!([{"uid":"stage","name":"metrics","type":"prometheus"}]),
+                "candidate UID \"stage\"",
+            ),
+            (
+                json!([{"uid":"metrics","name":"metrics","type":"loki"}]),
+                "type mismatch",
+            ),
+            (
+                json!([{"uid":"a","name":"metrics","type":"prometheus"},{"uid":"b","name":"metrics","type":"prometheus"}]),
+                "ambiguous",
+            ),
+        ] {
+            let mut args = make_import_args(raw.clone());
+            args.dry_run = dry_run;
+            let err = import_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    match path {
+                        "/api/datasources" => Ok(Some(target.clone())),
+                        "/api/plugins" => Ok(Some(json!([{"id":"timeseries"}]))),
+                        _ => Err(test_support::message(format!("unexpected {path}"))),
+                    }
+                },
+                &args,
+            )
+            .unwrap_err()
+            .to_string();
+            assert!(err.contains(expected) && err.contains("metrics"), "{err}");
+        }
+    }
+}
+
+#[test]
+fn migration_ensure_folders_uses_raw_index_for_unwrapped_dashboard() {
+    let temp = tempdir().unwrap();
+    let raw = temp.path().join("raw");
+    write_basic_raw_export(
+        &raw,
+        "1",
+        "Dev",
+        "cpu",
+        "CPU",
+        "metrics",
+        "prometheus",
+        "timeseries",
+        "ops",
+        "Ops",
+        "expr",
+        "up",
+    );
+    fs::write(
+        raw.join("dash.json"),
+        r#"{"uid":"cpu","title":"CPU","schemaVersion":38}"#,
+    )
+    .unwrap();
+    fs::write(
+        raw.join("index.json"),
+        r#"[{"uid":"cpu","folderUid":"ops","folderPath":"Ops","orgId":"1"}]"#,
+    )
+    .unwrap();
+    let mut args = make_import_args(raw);
+    args.dry_run = false;
+    args.ensure_folders = true;
+    let mut posted = false;
+    import_dashboards_with_request(
+        |method, path, _, body| match path {
+            "/api/search" => Ok(Some(json!([]))),
+            "/api/dashboards/uid/cpu" => Err(api_response(404, path, "not found")),
+            "/api/folders/ops" => Ok(Some(json!({"uid":"ops","title":"Ops"}))),
+            "/api/dashboards/db" => {
+                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(body.unwrap()["folderUid"], "ops");
+                posted = true;
+                Ok(Some(json!({"status":"success","uid":"cpu"})))
+            }
+            _ => panic!("unexpected {path}"),
+        },
+        &args,
+    )
+    .unwrap();
+    assert!(posted);
+    for dry_run in [true, false] {
+        args.dry_run = dry_run;
+        let err = import_dashboards_with_request(
+            |_, path, _, _| match path {
+                "/api/search" => Ok(Some(json!([]))),
+                "/api/dashboards/uid/cpu" => Err(api_response(404, path, "not found")),
+                "/api/folders/ops" => Ok(Some(json!({"uid":"ops","title":"Other"}))),
+                _ => panic!("unexpected {path}"),
+            },
+            &args,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Folder conflict"), "{err}");
+    }
+}
+
+#[test]
 fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
     let temp = tempdir().unwrap();
     let raw_dir = temp.path().join("raw");
@@ -65,6 +428,7 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: false,
@@ -106,7 +470,8 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
     assert_eq!(report.dashboard_records[0][2], "blocked-existing");
     assert!(report.dashboard_records[0][6].contains("target=blocked"));
     assert!(report.dashboard_records[0][6].contains("ownership=git-sync-managed"));
-    assert!(report.dashboard_records[0][6].contains("provisionedExternalId=dashboards/cpu.json"));
+    assert!(report.dashboard_records[0][6].contains("provisionedExternalId=present"));
+    assert!(!report.dashboard_records[0][6].contains("dashboards/cpu.json"));
 
     let value: Value = serde_json::from_str(
         &test_support::import::render_import_dry_run_json(
@@ -171,6 +536,7 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: false,
@@ -189,7 +555,7 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
             "/api/plugins" => Ok(Some(json!([]))),
             "/api/search" => Ok(Some(json!([{"uid": "abc", "folderUid": "infra"}]))),
             "/api/dashboards/uid/abc" => Ok(Some(json!({
-                "dashboard": {"id": 7, "uid": "abc", "title": "CPU"},
+                "dashboard": {"id": 7, "uid": "abc", "title": "Live CPU", "version": 3},
                 "meta": {
                     "folderUid": "infra",
                     "managedBy": {"kind": "plugin", "id": "custom-owner"}
@@ -272,6 +638,7 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: false,
@@ -290,7 +657,7 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
             json!([]),
             |_method, path, _params, _payload| match path {
                 "/api/dashboards/uid/abc" => Ok(Some(json!({
-                    "dashboard": {"id": 7, "uid": "abc", "title": "CPU"},
+                    "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "version": 3},
                     "meta": {"folderUid": "old-folder"}
                 }))),
                 "/api/folders/old-folder" => Ok(None),
@@ -373,6 +740,7 @@ fn import_dashboards_rejects_missing_dependencies_before_dashboard_lookup() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -411,13 +779,7 @@ fn import_dashboards_rejects_missing_dependencies_before_dashboard_lookup() {
     assert!(error
         .to_string()
         .contains("Refusing dashboard import because preflight reports"));
-    assert_eq!(
-        calls,
-        vec![
-            "GET /api/datasources".to_string(),
-            "GET /api/plugins".to_string()
-        ]
-    );
+    assert_eq!(calls, vec!["GET /api/datasources".to_string()]);
 }
 
 #[test]
@@ -472,6 +834,7 @@ fn import_dashboards_skips_dependency_preflight_for_dependency_free_dashboards()
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -683,7 +1046,7 @@ fn import_dashboards_with_dry_run_summary_skips_unneeded_folder_lookup() {
             match (method, path) {
                 (reqwest::Method::GET, "/api/search") => Ok(Some(json!([]))),
                 (reqwest::Method::GET, "/api/dashboards/uid/abc") => Ok(Some(json!({
-                    "dashboard": {"id": 7, "uid": "abc", "title": "CPU"},
+                    "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "version": 3},
                     "meta": {"folderUid": "new-folder"}
                 }))),
                 _ => Err(test_support::message(format!("unexpected path {path}"))),
@@ -694,7 +1057,7 @@ fn import_dashboards_with_dry_run_summary_skips_unneeded_folder_lookup() {
     .unwrap();
 
     assert_eq!(count, 1);
-    assert_eq!(calls.borrow().as_slice(), ["GET /api/search"]);
+    assert_eq!(calls.borrow().as_slice(), ["GET /api/dashboards/uid/abc"]);
 }
 
 #[test]

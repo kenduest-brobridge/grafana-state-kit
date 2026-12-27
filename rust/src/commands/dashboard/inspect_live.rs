@@ -59,6 +59,7 @@ pub(crate) fn build_review_live_export_args(
         include_history: false,
         native: false,
         portable_v2: false,
+        single: Default::default(),
         resource_format: crate::dashboard::DashboardResourceFormat::None,
         resource_namespace: None,
         provisioning_provider_name: "grafana-utils-dashboards".to_string(),

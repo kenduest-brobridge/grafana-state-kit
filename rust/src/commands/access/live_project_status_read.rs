@@ -11,13 +11,13 @@ use super::build_service_account_review_signals;
 use super::build_team_review_signals;
 use super::build_user_review_signals;
 use super::{
-    request_object_list_field, LiveScopeReading, ACCESS_FINDING_KIND_ORGS_COUNT,
-    ACCESS_FINDING_KIND_ORGS_UNREADABLE, ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_COUNT,
-    ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_UNREADABLE, ACCESS_FINDING_KIND_TEAMS_COUNT,
-    ACCESS_FINDING_KIND_TEAMS_UNREADABLE, ACCESS_FINDING_KIND_USERS_COUNT,
-    ACCESS_FINDING_KIND_USERS_UNREADABLE, ACCESS_SOURCE_KIND_LIVE_GLOBAL_USERS,
-    ACCESS_SOURCE_KIND_LIVE_ORGS, ACCESS_SOURCE_KIND_LIVE_ORG_USERS,
-    ACCESS_SOURCE_KIND_LIVE_SERVICE_ACCOUNTS, ACCESS_SOURCE_KIND_LIVE_TEAMS, DEFAULT_PAGE_SIZE,
+    LiveScopeReading, ACCESS_FINDING_KIND_ORGS_COUNT, ACCESS_FINDING_KIND_ORGS_UNREADABLE,
+    ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_COUNT, ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_UNREADABLE,
+    ACCESS_FINDING_KIND_TEAMS_COUNT, ACCESS_FINDING_KIND_TEAMS_UNREADABLE,
+    ACCESS_FINDING_KIND_USERS_COUNT, ACCESS_FINDING_KIND_USERS_UNREADABLE,
+    ACCESS_SOURCE_KIND_LIVE_GLOBAL_USERS, ACCESS_SOURCE_KIND_LIVE_ORGS,
+    ACCESS_SOURCE_KIND_LIVE_ORG_USERS, ACCESS_SOURCE_KIND_LIVE_SERVICE_ACCOUNTS,
+    ACCESS_SOURCE_KIND_LIVE_TEAMS, DEFAULT_PAGE_SIZE,
 };
 
 pub(super) fn list_live_service_accounts_with_request<F>(
@@ -26,93 +26,65 @@ pub(super) fn list_live_service_accounts_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let mut rows = Vec::new();
-    let mut page = 1usize;
-    loop {
-        let params = vec![
-            ("query".to_string(), String::new()),
-            ("page".to_string(), page.to_string()),
-            ("perpage".to_string(), DEFAULT_PAGE_SIZE.to_string()),
-        ];
-        let batch = request_object_list_field(
-            &mut request_json,
-            Method::GET,
-            "/api/serviceaccounts/search",
-            &params,
-            None,
-            "serviceAccounts",
-            (
-                "Unexpected service-account list response from Grafana.",
-                "Unexpected service-account list response from Grafana.",
-            ),
-        )?;
-        let batch_len = batch.len();
-        rows.extend(batch);
-        if batch_len < DEFAULT_PAGE_SIZE {
-            break;
-        }
-        page += 1;
-    }
-    Ok(rows)
+    crate::access::service_account::list_all_service_accounts_with_request(&mut request_json)
 }
 
 pub(super) fn read_live_users_with_request<F>(request_json: &mut F) -> LiveScopeReading
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    if let Ok(users) = super::list_org_users_with_request(&mut *request_json) {
-        return LiveScopeReading::readable(
-            "users",
-            ACCESS_SOURCE_KIND_LIVE_ORG_USERS,
-            "live.users.count",
-            ACCESS_FINDING_KIND_USERS_COUNT,
-            users.len(),
-            build_user_review_signals(&users),
-        );
-    }
-    if let Ok(users) = super::iter_global_users_with_request(&mut *request_json, DEFAULT_PAGE_SIZE)
-    {
-        return LiveScopeReading::readable(
-            "users",
-            ACCESS_SOURCE_KIND_LIVE_GLOBAL_USERS,
-            "live.users.count",
-            ACCESS_FINDING_KIND_USERS_COUNT,
-            users.len(),
-            build_user_review_signals(&users),
-        );
-    }
-    LiveScopeReading::unreadable(
-        "users",
-        "live.users.count",
-        ACCESS_FINDING_KIND_USERS_UNREADABLE,
+    read_users(
+        super::list_org_users_with_request(&mut *request_json),
+        || super::iter_global_users_with_request(request_json, DEFAULT_PAGE_SIZE),
     )
 }
 
 pub(super) fn read_live_users(client: &AccessResourceClient<'_>) -> LiveScopeReading {
-    if let Ok(users) = client.list_org_users() {
-        return LiveScopeReading::readable(
-            "users",
-            ACCESS_SOURCE_KIND_LIVE_ORG_USERS,
-            "live.users.count",
-            ACCESS_FINDING_KIND_USERS_COUNT,
-            users.len(),
-            build_user_review_signals(&users),
-        );
-    }
-    if let Ok(users) = client.iter_global_users(DEFAULT_PAGE_SIZE) {
-        return LiveScopeReading::readable(
-            "users",
-            ACCESS_SOURCE_KIND_LIVE_GLOBAL_USERS,
-            "live.users.count",
-            ACCESS_FINDING_KIND_USERS_COUNT,
-            users.len(),
-            build_user_review_signals(&users),
-        );
-    }
-    LiveScopeReading::unreadable(
+    read_users(client.list_org_users(), || {
+        client.iter_global_users(DEFAULT_PAGE_SIZE)
+    })
+}
+
+fn http_diagnostic(error: &crate::common::GrafanaCliError) -> Option<String> {
+    error
+        .status_code()
+        .map(|_| project_status_live_support::read_diagnostic(error))
+}
+
+fn read_users(
+    org_users: Result<Vec<Map<String, Value>>>,
+    global_users: impl FnOnce() -> Result<Vec<Map<String, Value>>>,
+) -> LiveScopeReading {
+    let (users, source) = match org_users {
+        Ok(users) => (users, ACCESS_SOURCE_KIND_LIVE_ORG_USERS),
+        Err(org_error) => match global_users() {
+            Ok(users) => (users, ACCESS_SOURCE_KIND_LIVE_GLOBAL_USERS),
+            Err(global_error) => {
+                let diagnostic = (org_error.status_code().is_some()
+                    || global_error.status_code().is_some())
+                .then(|| {
+                    format!(
+                        "org users: {}, global users: {}",
+                        project_status_live_support::read_diagnostic(&org_error),
+                        project_status_live_support::read_diagnostic(&global_error),
+                    )
+                });
+                return LiveScopeReading::unreadable(
+                    "users",
+                    "live.users.count",
+                    ACCESS_FINDING_KIND_USERS_UNREADABLE,
+                    diagnostic,
+                );
+            }
+        },
+    };
+    LiveScopeReading::readable(
         "users",
+        source,
         "live.users.count",
-        ACCESS_FINDING_KIND_USERS_UNREADABLE,
+        ACCESS_FINDING_KIND_USERS_COUNT,
+        users.len(),
+        build_user_review_signals(&users),
     )
 }
 
@@ -129,10 +101,11 @@ where
             teams.len(),
             build_team_review_signals(&teams),
         ),
-        Err(_error) => LiveScopeReading::unreadable(
+        Err(error) => LiveScopeReading::unreadable(
             "teams",
             "live.teams.count",
             ACCESS_FINDING_KIND_TEAMS_UNREADABLE,
+            http_diagnostic(&error),
         ),
     }
 }
@@ -147,10 +120,11 @@ pub(super) fn read_live_teams(client: &AccessResourceClient<'_>) -> LiveScopeRea
             teams.len(),
             build_team_review_signals(&teams),
         ),
-        Err(_error) => LiveScopeReading::unreadable(
+        Err(error) => LiveScopeReading::unreadable(
             "teams",
             "live.teams.count",
             ACCESS_FINDING_KIND_TEAMS_UNREADABLE,
+            http_diagnostic(&error),
         ),
     }
 }
@@ -171,10 +145,11 @@ where
                 Vec::new(),
             )
         }
-        Err(_error) => LiveScopeReading::unreadable(
+        Err(error) => LiveScopeReading::unreadable(
             "orgs",
             "live.orgs.count",
             ACCESS_FINDING_KIND_ORGS_UNREADABLE,
+            http_diagnostic(&error),
         ),
     }
 }
@@ -192,10 +167,11 @@ pub(super) fn read_live_orgs(client: &JsonHttpClient) -> LiveScopeReading {
                 Vec::new(),
             )
         }
-        Err(_error) => LiveScopeReading::unreadable(
+        Err(error) => LiveScopeReading::unreadable(
             "orgs",
             "live.orgs.count",
             ACCESS_FINDING_KIND_ORGS_UNREADABLE,
+            http_diagnostic(&error),
         ),
     }
 }
@@ -213,10 +189,11 @@ where
             service_accounts.len(),
             build_service_account_review_signals(&service_accounts),
         ),
-        Err(_error) => LiveScopeReading::unreadable(
+        Err(error) => LiveScopeReading::unreadable(
             "service accounts",
             "live.serviceAccounts.count",
             ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_UNREADABLE,
+            http_diagnostic(&error),
         ),
     }
 }
@@ -231,10 +208,11 @@ pub(super) fn read_live_service_accounts(client: &AccessResourceClient<'_>) -> L
             service_accounts.len(),
             build_service_account_review_signals(&service_accounts),
         ),
-        Err(_error) => LiveScopeReading::unreadable(
+        Err(error) => LiveScopeReading::unreadable(
             "service accounts",
             "live.serviceAccounts.count",
             ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_UNREADABLE,
+            http_diagnostic(&error),
         ),
     }
 }

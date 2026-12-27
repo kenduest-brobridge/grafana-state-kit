@@ -106,6 +106,7 @@ pub(crate) fn restore_dashboard_history_version_with_request_and_message<F>(
     uid: &str,
     version: i64,
     message_text: &str,
+    preview: Option<&DashboardRestorePreview>,
 ) -> Result<()>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
@@ -134,8 +135,22 @@ where
         .and_then(Value::as_i64)
         .ok_or_else(|| message("Current dashboard payload did not include dashboard version."))?;
 
-    let mut dashboard =
-        fetch_dashboard_history_version_data_with_request(&mut request_json, uid, version)?;
+    let mut dashboard = if let Some(preview) = preview {
+        let folder = current_folder_uid
+            .as_deref()
+            .filter(|uid| *uid != super::DEFAULT_FOLDER_UID);
+        if preview.current_id != Some(current_id)
+            || preview.current_version != current_version
+            || preview.target_folder_uid.as_deref() != folder
+        {
+            return Err(message(format!(
+                "Dashboard uid={uid} changed after preview. Review its current version and folder before restoring."
+            )));
+        }
+        preview.restored_dashboard.clone()
+    } else {
+        fetch_dashboard_history_version_data_with_request(&mut request_json, uid, version)?
+    };
     dashboard.insert("id".to_string(), Value::from(current_id));
     dashboard.insert("uid".to_string(), Value::String(uid.to_string()));
     dashboard.insert("version".to_string(), Value::from(current_version));
@@ -148,7 +163,8 @@ where
 
     let mut import_payload = Map::new();
     import_payload.insert("dashboard".to_string(), Value::Object(dashboard));
-    import_payload.insert("overwrite".to_string(), Value::Bool(true));
+    // Use the current id and version for an optimistic update.
+    import_payload.insert("overwrite".to_string(), Value::Bool(false));
     import_payload.insert(
         "message".to_string(),
         Value::String(message_text.to_string()),
@@ -162,6 +178,7 @@ where
 }
 
 pub(super) fn validate_dashboard_history_restore_target(payload: &Value, uid: &str) -> Result<()> {
+    crate::dashboard::import::lookup::validate_dashboard_target(payload, uid)?;
     let review = build_dashboard_target_review(payload)?;
     if dashboard_target_review_is_blocked(&review) {
         return Err(message(format!(
@@ -187,6 +204,7 @@ where
         uid,
         version,
         &format!("{DASHBOARD_HISTORY_RESTORE_MESSAGE} to version {version}"),
+        None,
     )
 }
 
@@ -259,6 +277,7 @@ where
         &args.dashboard_uid,
         version,
         &message_text,
+        Some(&preview),
     )?;
     println!("{rendered}");
     Ok(())

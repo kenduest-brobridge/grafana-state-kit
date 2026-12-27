@@ -5,6 +5,8 @@ use std::path::PathBuf;
 
 use crate::common::CliColorChoice;
 
+pub(crate) const LIVE_ABOUT: &str = "Check dashboards, datasources, alerts and access. Supply workflow files to include Sync or Promotion.";
+
 pub(crate) const PROJECT_STATUS_HELP_TEXT: &str = "Examples:\n\n  Render staged artifact readiness as a summary table from raw dashboard artifacts:\n    grafana-util status staged --dashboard-export-dir ./dashboards/raw --desired-file ./desired.json --output-format table\n\n  Render staged artifact readiness from dashboard provisioning artifacts:\n    grafana-util status staged --dashboard-provisioning-dir ./dashboards/provisioning --output-format csv\n\n  Render staged artifact readiness from datasource provisioning YAML:\n    grafana-util status staged --datasource-provisioning-file ./datasources/provisioning/datasources.yaml --output-format yaml\n\n  Render live Grafana aggregation status with optional staged desired-vs-live context:\n    grafana-util status live --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --sync-summary-file ./sync-summary.json --package-test-file ./workspace-package-test.json --output-format json\n\nSchema guide:\n  grafana-util status --help-schema\n  grafana-util status staged --help-schema\n  grafana-util status live --help-schema";
 pub(crate) const PROJECT_STATUS_STAGED_HELP_TEXT: &str = "Examples:\n\n  Render staged artifact readiness as a summary table from raw dashboard artifacts:\n    grafana-util status staged --dashboard-export-dir ./dashboards/raw --desired-file ./desired.json --output-format table\n\n  Render staged artifact readiness from dashboard provisioning artifacts in the interactive workbench:\n    grafana-util status staged --dashboard-provisioning-dir ./dashboards/provisioning --alert-export-dir ./alerts --output-format interactive\n\n  Render staged artifact readiness from datasource provisioning YAML:\n    grafana-util status staged --datasource-provisioning-file ./datasources/provisioning/datasources.yaml --output-format yaml\n\nSchema guide:\n  grafana-util status staged --help-schema";
 pub(crate) const PROJECT_STATUS_LIVE_HELP_TEXT: &str = "Examples:\n\n  Render live Grafana aggregation status as YAML:\n    grafana-util status live --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-format yaml\n\n  Render live Grafana aggregation across visible orgs while layering staged desired-vs-live context:\n    grafana-util status live --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --sync-summary-file ./sync-summary.json --output-format interactive\n\nSchema guide:\n  grafana-util status live --help-schema";
@@ -234,7 +236,7 @@ pub enum ProjectStatusSubcommand {
     )]
     Staged(ProjectStatusStagedArgs),
     #[command(
-        about = "Render live Grafana aggregation/read status. Optional staged files only add desired-vs-live context.",
+        about = LIVE_ABOUT,
         after_help = PROJECT_STATUS_LIVE_HELP_TEXT
     )]
     Live(ProjectStatusLiveArgs),

@@ -38,6 +38,25 @@ fn list_visible_orgs_parses_orgs() {
 }
 
 #[test]
+fn upstream_guard_org_inventory_uses_zero_based_page_after_first_thousand() {
+    let mut calls = 0;
+    let orgs = list_visible_orgs_with_request(&mut |_, _, params, _| {
+        calls += 1;
+        if calls == 1 {
+            return Ok(Some(Value::Array(
+                (1..=1000).map(|id| json!({"id":id})).collect(),
+            )));
+        }
+        assert_eq!(calls, 2);
+        assert!(params.contains(&("page".into(), "1".into())));
+        Ok(Some(json!([{"id":1001}])))
+    })
+    .unwrap();
+    assert_eq!(orgs.len(), 1001);
+    assert!(list_visible_orgs_with_request(&mut |_, _, _, _| Ok(None)).is_err());
+}
+
+#[test]
 fn list_visible_orgs_with_request_parses_orgs() {
     let orgs = list_visible_orgs_with_request(&mut |method, path, params, _payload| {
         assert_eq!(method, Method::GET);
@@ -90,7 +109,7 @@ fn latest_dashboard_version_timestamp_uses_first_summary_uid() {
     );
     handle.join().unwrap();
 
-    assert!(timestamp.is_some());
+    assert!(timestamp.unwrap().is_some());
     assert_eq!(
         requests.lock().unwrap()[0],
         "GET /api/dashboards/uid/cpu-main/versions?limit=1 HTTP/1.1"
@@ -159,7 +178,7 @@ fn latest_dashboard_version_timestamp_with_request_uses_first_summary_uid() {
             .clone()],
     );
 
-    assert_eq!(timestamp.as_deref(), Some("2026-01-01T00:00:00Z"));
+    assert_eq!(timestamp.unwrap().as_deref(), Some("2026-01-01T00:00:00Z"));
 }
 
 #[test]
@@ -205,6 +224,7 @@ fn alert_project_status_freshness_samples_collects_alert_surface_timestamps() {
         mute_timings: None,
         policies: Some(json!({"modified":"2026-01-01T02:00:00Z"})),
         templates: Some(json!({"createdAt":"2026-01-01T03:00:00Z"})),
+        errors: Vec::new(),
     };
 
     let samples = alert_project_status_freshness_samples(&documents);

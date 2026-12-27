@@ -94,7 +94,13 @@ pub(crate) fn restore_dashboard_history_version<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    restore_dashboard_history_version_with_request_and_message(request_json, uid, version, message)
+    restore_dashboard_history_version_with_request_and_message(
+        request_json,
+        uid,
+        version,
+        message,
+        None,
+    )
 }
 
 pub(crate) fn apply_dashboard_edit_save<F>(

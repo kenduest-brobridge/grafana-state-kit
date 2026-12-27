@@ -12,6 +12,40 @@ use std::thread;
 use std::time::Duration;
 
 #[test]
+fn transport_failure_does_not_display_query_parameters() {
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return,
+        Err(error) => panic!("failed to bind test listener: {error}"),
+    };
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 4096];
+        stream.read_exact(&mut request[..1]).unwrap();
+    });
+    let client = JsonHttpClient::new(JsonHttpClientConfig {
+        base_url: format!("http://{address}"),
+        headers: vec![],
+        timeout_secs: 3,
+        verify_ssl: true,
+    })
+    .unwrap();
+    let error = client
+        .request_json(
+            Method::GET,
+            "/api/search",
+            &[("query".into(), "TEST_SENTINEL".into())],
+            None,
+        )
+        .unwrap_err();
+    server.join().unwrap();
+    assert!(matches!(error, GrafanaCliError::Http(_)));
+    assert!(!error.to_string().contains("TEST_SENTINEL"));
+    assert!(error.to_string().contains("/api/search"));
+}
+
+#[test]
 fn client_builder_accepts_basic_config() {
     let client = JsonHttpClient::new(JsonHttpClientConfig {
         base_url: "http://127.0.0.1:3000".to_string(),

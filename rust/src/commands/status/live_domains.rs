@@ -34,6 +34,7 @@ struct LiveDashboardDatasourceReadPass {
     datasources: Result<Vec<Map<String, Value>>>,
     datasource_org_list: Vec<Map<String, Value>>,
     datasource_current_org: Option<Map<String, Value>>,
+    org_errors: Vec<String>,
 }
 
 pub(super) fn append_live_read_error_next_action(
@@ -71,10 +72,25 @@ fn collect_live_dashboard_datasource_read_pass(
     let datasource_client = DatasourceResourceClient::new(client);
     let dashboard_summaries = dashboard_client.list_dashboard_summaries(DEFAULT_PAGE_SIZE);
     let datasources = datasource_client.list_datasources();
+    let mut org_errors = Vec::new();
     let (datasource_org_list, datasource_current_org) = if datasources.is_ok() {
         (
-            datasource_client.list_orgs().unwrap_or_default(),
-            datasource_client.fetch_current_org().ok(),
+            datasource_client.list_orgs().unwrap_or_else(|error| {
+                org_errors.push(format!(
+                    "/api/orgs: {}",
+                    project_status_live::read_diagnostic(&error)
+                ));
+                Vec::new()
+            }),
+            datasource_client
+                .fetch_current_org()
+                .map_err(|error| {
+                    org_errors.push(format!(
+                        "/api/org: {}",
+                        project_status_live::read_diagnostic(&error)
+                    ));
+                })
+                .ok(),
         )
     } else {
         (Vec::new(), None)
@@ -85,6 +101,7 @@ fn collect_live_dashboard_datasource_read_pass(
         datasources,
         datasource_org_list,
         datasource_current_org,
+        org_errors,
     }
 }
 
@@ -101,16 +118,25 @@ fn build_live_dashboard_status_from_read_pass(
                 dashboard_summaries: dashboard_summaries.clone(),
                 datasources: datasources.clone(),
             };
-            let status = (&inputs)
+            let mut status = (&inputs)
                 .project_domain_status()
                 .unwrap_or_else(|| build_live_dashboard_domain_status_from_inputs(&inputs));
             let mut freshness_samples =
                 project_status_live::dashboard_project_status_freshness_samples(&inputs);
             let dashboard_version_timestamp = if freshness_samples.is_empty() {
-                project_status_live::latest_dashboard_version_timestamp(
+                match project_status_live::latest_dashboard_version_timestamp(
                     client,
                     &inputs.dashboard_summaries,
-                )
+                ) {
+                    Ok(timestamp) => timestamp,
+                    Err(error) => {
+                        status = append_live_read_error_next_action(
+                            status,
+                            project_status_live::read_diagnostic(&error),
+                        );
+                        None
+                    }
+                }
             } else {
                 None
             };
@@ -127,14 +153,14 @@ fn build_live_dashboard_status_from_read_pass(
                 "live-dashboard-search",
                 "restore dashboard search access, then re-run live status",
             ),
-            error,
+            project_status_live::read_diagnostic(error),
         ),
         (_, Err(error)) => append_live_read_error_next_action(
             build_live_dashboard_read_failed_domain_status(
                 "live-datasource-list",
                 "restore datasource inventory access, then re-run live status",
             ),
-            error,
+            project_status_live::read_diagnostic(error),
         ),
     }
 }
@@ -161,9 +187,13 @@ fn build_live_datasource_status_from_read_pass(
                 "live-datasource-list",
                 "restore datasource inventory access, then re-run live status",
             ),
-            error,
+            project_status_live::read_diagnostic(error),
         ),
     };
+    let status = read_pass
+        .org_errors
+        .iter()
+        .fold(status, append_live_read_error_next_action);
     stamp_live_domain_freshness(status, &[])
 }
 
@@ -193,6 +223,17 @@ pub(super) fn build_live_alert_status(client: &JsonHttpClient) -> ProjectDomainS
         )
     });
     let freshness_samples = project_status_live::alert_project_status_freshness_samples(&documents);
+    let mut status = status;
+    if !documents.errors.is_empty() {
+        // Inventory advice can be misleading when a provisioning read failed.
+        status.next_actions.clear();
+        status.status = crate::project_status::PROJECT_STATUS_PARTIAL.into();
+        status.reason_code = "live-read-failed".into();
+    }
+    let status = documents
+        .errors
+        .iter()
+        .fold(status, append_live_read_error_next_action);
     stamp_live_domain_freshness(status, &freshness_samples)
 }
 

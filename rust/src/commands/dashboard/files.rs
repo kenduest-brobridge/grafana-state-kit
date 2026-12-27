@@ -324,13 +324,48 @@ pub(crate) fn is_dashboard_v2_resource(document: &Value) -> bool {
         })
 }
 
-/// Purpose: implementation note.
+fn has_export_query(value: &Value) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(has_export_query),
+        Value::Object(fields) => {
+            fields
+                .get("query")
+                .and_then(|query| query.get("labels"))
+                .and_then(Value::as_object)
+                .is_some_and(|labels| {
+                    labels.contains_key("grafana.app/export-label")
+                        || labels.contains_key("grafana.app/export-datasource-name")
+                })
+                || fields.values().any(has_export_query)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn check_restore_input(document: &Value) -> Result<()> {
+    if document
+        .get("schema")
+        .and_then(Value::as_str)
+        .is_some_and(|schema| schema.starts_with("grafana-util.resource-review/"))
+    {
+        return Err(message("A status resource summary cannot restore dashboards. Use the dashboard export instead."));
+    }
+    if document.pointer("/dashboard/__inputs").is_some() {
+        return Err(message("Dashboard contains Grafana web-import placeholders (__inputs). Choose datasources in Grafana before exporting a backup."));
+    }
+    if document["apiVersion"] == "dashboard.grafana.app/v2" && has_export_query(&document["spec"]) {
+        return Err(message("This v2 dashboard has external datasource labels. Resolve them in Grafana or use the original resource-v2 backup."));
+    }
+    Ok(())
+}
+
 pub(crate) fn build_import_payload(
     document: &Value,
     folder_uid_override: Option<&str>,
     replace_existing: bool,
     message_text: &str,
 ) -> Result<Value> {
+    check_restore_input(document)?;
     if is_dashboard_v2_resource(document) {
         return Err(message(
             "Dashboard import does not support Grafana dashboard v2 resources yet; export classic dashboard JSON before importing.",
@@ -404,17 +439,13 @@ pub(crate) fn extract_dashboard_object(
 
 /// write dashboard.
 pub(crate) fn write_dashboard(payload: &Value, output_path: &Path, overwrite: bool) -> Result<()> {
-    if output_path.exists() && !overwrite {
-        return Err(message(format!(
+    let rendered = serde_json::to_string_pretty(payload)? + "\n";
+    crate::common::write_artifact_bytes(output_path, rendered.as_bytes(), overwrite, || {
+        message(format!(
             "Refusing to overwrite existing file: {}. Use --overwrite.",
             output_path.display()
-        )));
-    }
-    if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(output_path, serde_json::to_string_pretty(payload)? + "\n")?;
-    Ok(())
+        ))
+    })
 }
 
 /// write json document.

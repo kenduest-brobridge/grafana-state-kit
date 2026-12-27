@@ -7,6 +7,40 @@ use crate::dashboard::history::{
 };
 
 #[test]
+fn resource_guard_dashboard_rejects_repeated_pages_and_invalid_summaries() {
+    for page in [
+        Some(json!([{"uid":"a"}])),
+        Some(json!([{}])),
+        Some(json!([{"uid":42}])),
+        None,
+    ] {
+        let mut calls = 0;
+        let result = list_dashboard_summaries_with_request(
+            |_, _, _, _| {
+                calls += 1;
+                assert!(calls <= 2, "pagination did not stop");
+                Ok(page.clone())
+            },
+            1,
+        );
+        assert!(result.is_err(), "accepted {page:?}");
+    }
+}
+
+#[test]
+fn resource_guard_dashboard_accepts_overlap_then_empty_page() {
+    let mut pages = [
+        json!([{"uid":"a"},{"uid":"b"}]),
+        json!([{"uid":"b"},{"uid":"c"}]),
+        json!([]),
+    ]
+    .into_iter();
+    let rows = list_dashboard_summaries_with_request(|_, _, _, _| Ok(pages.next()), 2).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[2]["uid"], "c");
+}
+
+#[test]
 fn classic_request_facades_encode_reserved_uid_delimiters() {
     let uid = "cpu/main?orgId=2#frag %one";
     let mut calls = Vec::new();

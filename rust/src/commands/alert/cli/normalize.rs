@@ -35,10 +35,10 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
         Some(AlertGroupCommand::Import(inner)) => {
             let mut args = cli_args_from_common(inner.common);
             args.command_kind = Some(AlertCommandKind::Import);
-            args.input_dir = Some(inner.input_dir);
+            args.input_dir = inner.input_dir.or(inner.path);
             args.replace_existing = inner.replace_existing;
             args.dry_run = inner.dry_run;
-            args.json = inner.json;
+            args.json = inner.json || inner.output_format == Some(AlertCommandOutputFormat::Json);
             args.dashboard_uid_map = inner.dashboard_uid_map;
             args.panel_id_map = inner.panel_id_map;
             args
@@ -46,7 +46,7 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
         Some(AlertGroupCommand::Diff(inner)) => {
             let mut args = cli_args_from_common(inner.common);
             args.command_kind = Some(AlertCommandKind::Diff);
-            args.diff_dir = Some(inner.diff_dir);
+            args.diff_dir = inner.diff_dir.or(inner.path);
             args.diff_output = Some(if inner.json {
                 DiffOutputFormat::Json
             } else {
@@ -60,7 +60,8 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
         Some(AlertGroupCommand::Plan(inner)) => {
             let mut args = cli_args_from_common(inner.common);
             args.command_kind = Some(AlertCommandKind::Plan);
-            args.desired_dir = Some(inner.desired_dir);
+            args.desired_dir = inner.desired_dir.or(inner.path);
+            args.save_plan = inner.save_plan;
             args.prune = inner.prune;
             args.dashboard_uid_map = inner.dashboard_uid_map;
             args.panel_id_map = inner.panel_id_map;
@@ -269,6 +270,7 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
                 desired_dir: None,
                 prune: false,
                 plan_file: None,
+                save_plan: None,
                 approve: false,
                 allow_policy_reset: false,
                 resource_kind: None,

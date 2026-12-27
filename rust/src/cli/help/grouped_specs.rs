@@ -37,7 +37,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             ]
         ),
         section!(
-            "Read & Export",
+            "Manage Resources",
             [
                 row!(
                     "export",
@@ -51,7 +51,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "datasource",
                     "Browse, list, change, export, import, and diff datasources."
                 ),
-                row!("alert", "List, export, import, author, plan, and apply alerts."),
+                row!("alert", "List rules, compare exports or preview alert changes."),
                 row!(
                     "access",
                     "Manage users, orgs, teams, service accounts, and tokens."
@@ -59,10 +59,10 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             ]
         ),
         section!(
-            "Review & Apply",
+            "Batch Changes",
             [row!(
                 "workspace",
-                "Scan, test, preview, package, and apply local workspace changes."
+                "Preview a batch or write a saved plan with apply --live. CI is optional."
             )]
         ),
         section!(
@@ -79,6 +79,8 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         "  grafana-util --version",
         "  grafana-util status live --url http://localhost:3000 --basic-user admin --prompt-password --output-format yaml",
         "  grafana-util config profile add dev --url http://localhost:3000 --basic-user admin --prompt-password",
+        "  grafana-util dashboard list --profile dev",
+        "  grafana-util alert list --profile dev",
         "",
         "More help:",
         "  grafana-util <COMMAND> --help",
@@ -107,7 +109,10 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "export",
                     "Back up dashboards into raw/, prompt/, and provisioning/."
                 ),
-                row!("import", "Import raw dashboard JSON through the API."),
+                row!(
+                    "import",
+                    "Import from PATH. Add --dry-run to preview without writing."
+                ),
                 row!("convert", "Convert or repair local dashboard artifacts."),
             ]
         ),
@@ -122,7 +127,6 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "Show dashboard, datasource, variable, and alert dependencies."
                 ),
                 row!("impact", "Show datasource blast radius."),
-                row!("policy", "Evaluate governance policy."),
             ]
         ),
         section!(
@@ -138,6 +142,13 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("publish", "Publish one local dashboard JSON draft."),
                 row!("delete", "Delete live dashboards after explicit selection."),
             ]
+        ),
+        section!(
+            "Advanced",
+            [row!(
+                "policy",
+                "Check dashboard summary JSON against a policy."
+            )]
         ),
     ],
     footer: &[
@@ -162,7 +173,10 @@ pub(crate) const STATUS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "overview",
                     "Open a live or staged overview; use `overview live` first."
                 ),
-                row!("resource", "Query generic Grafana resources."),
+                row!(
+                    "resource",
+                    "List or get resources. Summary files cannot be restored."
+                ),
                 row!("snapshot", "Export or review live dashboard snapshots."),
             ]
         ),
@@ -184,21 +198,33 @@ pub(crate) const STATUS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
 pub(crate) const EXPORT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
     usage: "grafana-util export <COMMAND>",
     sections: &[section!(
-        "Backups",
+        "Export by Resource",
         [
             row!(
                 "dashboard",
-                "Export dashboard raw/, prompt/, and provisioning artifacts."
+                "Use raw/ for restore. Use prompt/ or share/ for Grafana import."
             ),
-            row!("alert", "Export alerting resources."),
+            row!(
+                "alert",
+                "Reuse the export directory for diff and import. Check contact point secrets."
+            ),
             row!(
                 "datasource",
-                "Export datasource inventory and provisioning files."
+                "Export inventory or provisioning files. Supply missing secrets separately."
             ),
-            row!("access", "Export users, orgs, teams, or service accounts."),
+            row!(
+                "access",
+                "Inventory users, orgs, teams or service accounts. No token values."
+            ),
         ]
     )],
-    footer: &["More help:", "  grafana-util export <COMMAND> --help"],
+    footer: &[
+        "Read-only inventories:",
+        "  status resource summary files cannot be restored.",
+        "",
+        "More help:",
+        "  grafana-util export <COMMAND> --help",
+    ],
 };
 
 pub(crate) const DATASOURCE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
@@ -227,7 +253,10 @@ pub(crate) const DATASOURCE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             "Export & Import",
             [
                 row!("export", "Back up datasource inventory."),
-                row!("import", "Import datasource inventory."),
+                row!(
+                    "import",
+                    "Import from PATH. Add --dry-run to preview without writing."
+                ),
                 row!("diff", "Compare local datasource exports against Grafana."),
             ]
         ),
@@ -286,19 +315,26 @@ pub(crate) const WORKSPACE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 ),
                 row!(
                     "preview",
-                    "Preview what would change before touching Grafana."
+                    "Inspect changes and save a plan with --save-plan FILE."
                 ),
-                row!("apply", "Apply a reviewed preview after explicit approval."),
+                row!("apply", "Write the saved plan to Grafana with --live FILE."),
+                row!(
+                    "import-resource",
+                    "Preview one variable or rule. Add --apply to write."
+                ),
             ]
         ),
         section!(
-            "Packaging & CI",
+            "Advanced",
             [
                 row!(
                     "package",
                     "Package exported resources into one local workspace bundle."
                 ),
-                row!("ci", "Open lower-level CI and review-contract commands."),
+                row!(
+                    "ci",
+                    "Check packages, mark reviews or audit changes in automation."
+                ),
             ]
         ),
     ],
@@ -306,6 +342,7 @@ pub(crate) const WORKSPACE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         "More help:",
         "  grafana-util workspace <COMMAND> --help",
         "  grafana-util workspace ci --help",
+        "  grafana-util dashboard policy --help",
         "  grafana-util workspace --help-full",
         "  grafana-util workspace --help-schema",
     ],
@@ -317,7 +354,7 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         section!(
             "Inventory",
             [
-                row!("list-rules", "List live alert rules."),
+                row!("list-rules", "List live alert rules. Shortcut: alert list."),
                 row!("list-contact-points", "List live contact points."),
                 row!("list-mute-timings", "List live mute timings."),
                 row!("list-templates", "List live notification templates."),
@@ -328,12 +365,15 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             "Backup & Compare",
             [
                 row!("export", "Export alerting resources."),
-                row!("import", "Import alerting resources."),
+                row!(
+                    "import",
+                    "Import from PATH. Add --dry-run to preview without writing."
+                ),
                 row!("diff", "Compare local alert files against Grafana."),
             ]
         ),
         section!(
-            "Author Desired State",
+            "Edit Local Files",
             [
                 row!("init", "Initialize a staged desired-state tree."),
                 row!("add-rule", "Author a managed alert rule."),
@@ -352,8 +392,14 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         section!(
             "Review & Apply",
             [
-                row!("plan", "Build a staged alert change plan."),
-                row!("apply", "Apply a reviewed alert plan."),
+                row!(
+                    "plan",
+                    "Preview changes from PATH. Use --save-plan FILE to keep the plan."
+                ),
+                row!(
+                    "apply",
+                    "Write supported rule updates with --plan-file FILE --approve."
+                ),
             ]
         ),
     ],

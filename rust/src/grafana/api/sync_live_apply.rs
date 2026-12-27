@@ -20,9 +20,12 @@ impl<'a> SyncLiveClient<'a> {
         allow_folder_delete: bool,
         allow_policy_reset: bool,
     ) -> Result<Value> {
-        execute_live_apply_phase(operations, allow_policy_reset, |operation| {
-            apply_live_operation_with_client(self, operation, allow_folder_delete)
-        })
+        execute_live_apply_phase(
+            operations,
+            allow_folder_delete,
+            allow_policy_reset,
+            |operation| apply_live_operation_with_client(self, operation),
+        )
     }
 }
 

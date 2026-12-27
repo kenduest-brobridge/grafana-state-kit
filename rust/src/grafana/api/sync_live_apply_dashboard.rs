@@ -16,7 +16,6 @@ pub(crate) fn apply_dashboard_operation_with_client(
     client: &SyncLiveClient<'_>,
     operation: &SyncApplyOperation,
 ) -> Result<Value> {
-    refuse_owned_dashboard_operation(operation)?;
     let action = operation.action.as_str();
     let identity = operation.identity.as_str();
     if action == REVIEW_ACTION_WOULD_DELETE {
@@ -38,7 +37,6 @@ pub(crate) fn apply_dashboard_operation_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    refuse_owned_dashboard_operation(operation)?;
     let action = operation.action.as_str();
     let identity = operation.identity.as_str();
     if action == REVIEW_ACTION_WOULD_DELETE {
@@ -63,7 +61,7 @@ where
     .unwrap_or(Value::Null))
 }
 
-fn refuse_owned_dashboard_operation(operation: &SyncApplyOperation) -> Result<()> {
+pub(super) fn refuse_owned_dashboard_operation(operation: &SyncApplyOperation) -> Result<()> {
     let evidence = dashboard_operation_ownership_evidence(operation);
     if dashboard_target_evidence_blocks_direct_write(&evidence) {
         return Err(refuse_live_dashboard_ownership(
@@ -86,6 +84,7 @@ fn build_dashboard_body(identity: &str, desired: &Map<String, Value>) -> Map<Str
         Value::String(dashboard_title(identity, &body).to_string()),
     );
     body.remove("id");
+    body.remove("version");
     body
 }
 
@@ -104,6 +103,16 @@ fn build_dashboard_upsert_payload(
         );
     }
     payload
+}
+
+#[cfg(test)]
+#[test]
+fn workspace_dashboard_write_omits_backup_revision() {
+    let source = serde_json::json!({"version":4,"id":27,"panels":[{"id":2}]});
+    let body = build_dashboard_body("cpu", source.as_object().unwrap());
+    assert!(!body.contains_key("version"));
+    assert!(!body.contains_key("id"));
+    assert_eq!(body["panels"][0]["id"], 2);
 }
 
 fn dashboard_title<'a>(identity: &'a str, body: &'a Map<String, Value>) -> &'a str {

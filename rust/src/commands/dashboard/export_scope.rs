@@ -182,6 +182,9 @@ where
         }
         request_json(method, path, &scoped_params, payload)
     };
+    if let Some(uid) = args.single.dashboard_uid.as_deref() {
+        return super::export_share::export_single(&mut scoped_request, args, uid);
+    }
     let resource_only_explicit_namespace =
         !has_classic_export && args.resource_namespace.as_deref().is_some();
     let current_org = if resource_only_explicit_namespace {

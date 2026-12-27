@@ -59,7 +59,7 @@ pub enum StatusCommand {
     #[command(about = "Check readable dashboard API capabilities in one namespace.", after_help = STATUS_CAPABILITIES_HELP_TEXT)]
     Capabilities(StatusCapabilitiesArgs),
     #[command(
-        about = "Render shared project-wide live status.",
+        about = crate::project_status_command::LIVE_ABOUT,
         after_help = PROJECT_STATUS_LIVE_HELP_TEXT
     )]
     Live(ProjectStatusLiveArgs),
@@ -213,12 +213,22 @@ pub enum DashboardRootCommand {
         name = "import",
         about = "Import dashboard JSON files through the Grafana API."
     )]
-    Import(ImportArgs),
+    Import {
+        #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory. Use instead of --input-dir.")]
+        path: Option<PathBuf>,
+        #[command(flatten)]
+        args: ImportArgs,
+    },
     #[command(
         name = "diff",
         about = "Compare local raw dashboard files against live Grafana dashboards."
     )]
-    Diff(DiffArgs),
+    Diff {
+        #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory. Use instead of --input-dir.")]
+        path: Option<PathBuf>,
+        #[command(flatten)]
+        args: DiffArgs,
+    },
     #[command(
         name = "plan",
         about = "Build a review-first dashboard reconcile plan without mutating Grafana."
@@ -344,7 +354,7 @@ pub enum UnifiedCommand {
     Access(AccessCliArgs),
     #[command(
         name = "workspace",
-        about = "Review a local Grafana workspace before preview and apply.",
+        about = "Preview a batch of changes or write a saved plan with apply --live.",
         after_help = UNIFIED_SYNC_HELP_TEXT
     )]
     Workspace {
@@ -377,7 +387,7 @@ pub struct VersionArgs {
 #[command(
     name = "grafana-util",
     version = crate::common::TOOL_VERSION_DETAILS,
-    about = "Task-first Grafana CLI for status, export, dashboard, workspace review, alert, access, datasource, and config workflows.",
+    about = "Inspect, back up, compare and manage Grafana resources.",
     after_help = UNIFIED_HELP_TEXT,
     infer_subcommands(true),
     infer_long_args(true),

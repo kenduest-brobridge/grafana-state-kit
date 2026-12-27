@@ -82,7 +82,8 @@ where
         let params = [("limit".to_string(), "1".to_string())];
         match request_json(Method::GET, &path, &params, None) {
             Ok(value) => {
-                dashboard_resource_collection_object(value, lane)?;
+                let collection = dashboard_resource_collection_object(value, lane)?;
+                crate::grafana_api::collection_continue(&collection)?;
                 served.push(lane);
             }
             Err(error)
@@ -150,7 +151,10 @@ where
             params.push(("continue".to_string(), token.clone()));
         }
         let object = dashboard_resource_collection_object(
-            request_json(Method::GET, &path, &params, None)?,
+            crate::grafana_api::collection_page(
+                request_json(Method::GET, &path, &params, None),
+                continuation.is_some(),
+            )?,
             lane,
         )?;
         let items = object
@@ -163,20 +167,14 @@ where
                 ))
             })?;
         resources.extend(items.iter().cloned());
-        continuation = object
-            .get("metadata")
-            .and_then(Value::as_object)
-            .and_then(|metadata| metadata.get("continue"))
-            .and_then(Value::as_str)
-            .filter(|token| !token.is_empty())
-            .map(str::to_string);
+        continuation = crate::grafana_api::collection_continue(&object)?.map(str::to_string);
         let Some(token) = continuation.as_ref() else {
             break;
         };
         if !seen_tokens.insert(token.clone()) {
-            return Err(message(format!(
-                "Dashboard resource collection repeated continue token `{token}`."
-            )));
+            return Err(message(
+                "Dashboard resource collection repeated continue token.",
+            ));
         }
     }
     Ok(resources)
@@ -408,6 +406,28 @@ mod tests {
     use super::*;
     use crate::dashboard::DashboardResourceFormat;
     use serde_json::json;
+
+    #[test]
+    fn resource_paging_rejects_invalid_metadata_and_late_404() {
+        for token in [json!(1), json!("next")] {
+            let mut calls = 0;
+            let result = list_dashboard_resources_with_request(
+                |_, path, _, _| {
+                    calls += 1;
+                    if calls == 1 {
+                        return Ok(Some(
+                            json!({"apiVersion":"dashboard.grafana.app/v1","kind":"DashboardList","metadata":{"continue":token},"items":[]}),
+                        ));
+                    }
+                    Err(crate::common::api_response(404, path, "missing page"))
+                },
+                DashboardResourceFormat::All,
+                "default",
+                1,
+            );
+            assert!(result.is_err(), "unexpected success for {token}");
+        }
+    }
 
     #[test]
     fn v2_lane_uses_public_grafana_13_resource_contract() {

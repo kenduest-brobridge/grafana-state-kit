@@ -75,8 +75,9 @@ pub(super) fn parse_dashboard_list_output_column(
         "org_id" | "orgId" => Ok("org_id".to_string()),
         "sources" => Ok("sources".to_string()),
         "source_uids" | "sourceUids" => Ok("source_uids".to_string()),
+        "ownership" => Ok("ownership".to_string()),
         _ => Err(format!(
-            "Unsupported --output-columns value '{value}'. Supported values: all, uid, name, folder, folder_uid, path, org, org_id, sources, source_uids."
+            "Unsupported --output-columns value '{value}'. Supported values: all, uid, name, folder, folder_uid, path, org, org_id, sources, source_uids, ownership."
         )),
     }
 }

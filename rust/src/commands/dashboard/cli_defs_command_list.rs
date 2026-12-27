@@ -37,7 +37,7 @@ pub struct ListArgs {
         long,
         value_delimiter = ',',
         value_parser = parse_dashboard_list_output_column,
-        help = "Render only these comma-separated list columns. Supported values: uid, name, folder, folder_uid, path, org, org_id, sources, source_uids. JSON-style aliases like folderUid, orgId, and sourceUids are also accepted. Selecting sources or source_uids also enables datasource resolution."
+        help = "Render only these comma-separated list columns. Supported values: uid, name, folder, folder_uid, path, org, org_id, sources, source_uids, ownership. JSON-style aliases like folderUid, orgId, and sourceUids are also accepted. Selecting sources or source_uids also enables datasource resolution. Use uid,ownership to check management sources with one GET per dashboard and no datasource lookup."
     )]
     pub output_columns: Vec<String>,
     #[arg(

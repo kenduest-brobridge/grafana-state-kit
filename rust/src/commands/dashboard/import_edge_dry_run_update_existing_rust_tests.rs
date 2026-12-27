@@ -146,7 +146,7 @@ fn import_dashboards_with_replace_existing_blocks_git_sync_managed_dashboards() 
 }
 
 #[test]
-fn import_dashboards_with_dry_run_replace_existing_reuses_summary_folder_uid() {
+fn import_dashboards_with_dry_run_replace_existing_fetches_each_target_once() {
     use std::cell::RefCell;
     use std::rc::Rc;
 
@@ -190,11 +190,11 @@ fn import_dashboards_with_dry_run_replace_existing_reuses_summary_folder_uid() {
                     {"uid":"def","folderUid":"folder-b"}
                 ]))),
                 "/api/dashboards/uid/abc" => Ok(Some(json!({
-                    "dashboard": {"uid": "abc", "title": "CPU"},
+                    "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "version": 3},
                     "meta": {"folderUid": "folder-a"}
                 }))),
                 "/api/dashboards/uid/def" => Ok(Some(json!({
-                    "dashboard": {"uid": "def", "title": "Mem"},
+                    "dashboard": {"id": 8, "uid": "def", "title": "Mem", "version": 3},
                     "meta": {"folderUid": "folder-b"}
                 }))),
                 "/api/dashboards/db" => {
@@ -284,6 +284,7 @@ fn import_dashboards_with_matching_dependencies_posts_after_preflight() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -370,6 +371,7 @@ fn import_dashboards_rejects_unsupported_export_schema_version() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -445,6 +447,7 @@ fn import_dashboards_with_update_existing_only_skips_missing_dashboards() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -468,7 +471,7 @@ fn import_dashboards_with_update_existing_only_skips_missing_dashboards() {
                     Ok(Some(json!([{"uid": "abc", "folderUid": "source-folder"}])))
                 }
                 (reqwest::Method::GET, "/api/dashboards/uid/abc") => Ok(Some(json!({
-                    "dashboard": {"id": 7, "uid": "abc", "title": "CPU"}
+                    "dashboard": {"id": 17, "uid": "abc", "title": "CPU", "version": 4}
                 }))),
                 (reqwest::Method::GET, "/api/dashboards/uid/xyz") => Err(api_response(
                     404,
@@ -493,7 +496,9 @@ fn import_dashboards_with_update_existing_only_skips_missing_dashboards() {
     );
     assert_eq!(posted_payloads.len(), 1);
     assert_eq!(posted_payloads[0]["dashboard"]["uid"], "abc");
-    assert_eq!(posted_payloads[0]["overwrite"], true);
+    assert_eq!(posted_payloads[0]["overwrite"], false);
+    assert_eq!(posted_payloads[0]["dashboard"]["id"], 17);
+    assert_eq!(posted_payloads[0]["dashboard"]["version"], 4);
 }
 
 #[test]
@@ -543,6 +548,7 @@ fn import_dashboards_with_update_existing_only_table_marks_missing_dashboards_as
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: true,

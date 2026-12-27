@@ -4,6 +4,27 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::helpers::{format_panel_plugin_name, make_input_label, make_input_name, InputMapping};
 use super::variables::ConstantInputMapping;
 
+// Reserve the full emitted name too. A generated suffix may be another input's base.
+pub(super) fn reserve_input_name(
+    base: String,
+    counts: &mut BTreeMap<String, usize>,
+) -> (String, usize) {
+    let mut count = counts.get(&base).copied().unwrap_or(0) + 1;
+    if count == 1 {
+        counts.insert(base.clone(), count);
+        return (base, count);
+    }
+    loop {
+        let candidate = format!("{base}_{count}");
+        if !counts.contains_key(&candidate) {
+            counts.insert(candidate.clone(), 1);
+            counts.insert(base, count);
+            return (candidate, count);
+        }
+        count += 1;
+    }
+}
+
 pub(super) fn allocate_input_mapping(
     resolved: &super::helpers::ResolvedDatasource,
     ref_mapping: &mut BTreeMap<String, InputMapping>,
@@ -20,14 +41,9 @@ pub(super) fn allocate_input_mapping(
         resolved.input_label.clone()
     };
     let input_base = make_input_name(&input_label);
-    let count = type_counts.get(&input_base).copied().unwrap_or(0) + 1;
-    type_counts.insert(input_base.clone(), count);
+    let (input_name, count) = reserve_input_name(input_base, type_counts);
     let mapping = InputMapping {
-        input_name: if count == 1 {
-            input_base
-        } else {
-            format!("{input_base}_{count}")
-        },
+        input_name,
         label: if resolved.input_label.is_empty() {
             make_input_label(&resolved.ds_type, count)
         } else {

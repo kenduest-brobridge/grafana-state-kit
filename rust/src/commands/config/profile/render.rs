@@ -3,7 +3,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::common::{env_value, render_json_value, validation, Result};
-use crate::profile_config::{ConnectionProfile, SelectedProfile};
+use crate::profile_config::{
+    strip_url_credentials_with_warning, ConnectionProfile, SelectedProfile,
+};
 use crate::profile_secret_store::{
     read_secret_from_encrypted_file, read_secret_from_os_store, resolve_secret_file_path,
     resolve_secret_key_path, EncryptedSecretKeySource, StoredSecretRef, SystemOsSecretStore,
@@ -83,12 +85,20 @@ fn resolve_profile_store_value(
     }
 }
 
+pub(super) fn profile_display_url(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
+}
+
 pub(crate) fn build_display_profile(
     selected: &SelectedProfile,
     show_secrets: bool,
     explicit_passphrase: Option<&str>,
 ) -> Result<ConnectionProfile> {
     let mut profile = selected.profile.clone();
+    if let Some(url) = profile.url.as_deref() {
+        profile.url =
+            Some(profile_display_url(&strip_url_credentials_with_warning(url)?).to_string());
+    }
     if let Some(value) = profile.token.clone() {
         profile.token = Some(mask_secret_value(&value, show_secrets));
     } else if let Some(store_ref) = profile.token_store.as_ref() {

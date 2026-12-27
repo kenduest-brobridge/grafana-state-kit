@@ -10,6 +10,97 @@ use crate::dashboard::test_support;
 use serde_json::json;
 
 #[test]
+fn live_dashboard_ownership_checks_identity_and_metadata() {
+    for payload in [
+        json!({"dashboard":{"uid":"other"},"meta":{}}),
+        json!({"dashboard":{"uid":"abc"}}),
+        json!({"dashboard":{"uid":"abc"},"meta":[]}),
+        json!({"dashboard":null,"meta":{}}),
+    ] {
+        assert!(live_dashboard_ownership("abc", &payload).is_err());
+    }
+    let payload = json!({
+        "dashboard":{"uid":"abc"},
+        "meta":{"managedBy":{"kind":"plugin","id":"hidden"}}
+    });
+    assert_eq!(
+        live_dashboard_ownership("abc", &payload).unwrap(),
+        "managed-unknown"
+    );
+}
+
+#[test]
+fn dashboard_ownership_columns_skip_datasource_lookup() {
+    let mut args = ListArgs {
+        common: make_common_args("http://127.0.0.1:3000".to_string()),
+        page_size: 500,
+        org_id: None,
+        all_orgs: false,
+        show_sources: false,
+        output_columns: vec!["uid".into(), "ownership".into()],
+        list_columns: false,
+        text: false,
+        table: false,
+        csv: false,
+        json: true,
+        yaml: false,
+        output_format: None,
+        no_header: false,
+    };
+    for json_format in [true, false] {
+        args.json = json_format;
+        let rows = collect_list_dashboards_with_request(
+            &mut |method, path, _, _| {
+                assert_eq!(method, Method::GET);
+                match path {
+                    "/api/search" => Ok(Some(json!([{"uid":"abc","title":"CPU"}]))),
+                    "/api/org" => Ok(Some(json!({"id":1,"name":"Lab"}))),
+                    "/api/dashboards/uid/abc" => Ok(Some(json!({
+                        "dashboard":{"uid":"abc","title":"CPU"},
+                        "meta":{"provisioned":true,"provisionedExternalId":"/private/canary.json"}
+                    }))),
+                    _ => panic!("unexpected lookup {path}"),
+                }
+            },
+            &args,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            render_dashboard_summary_json(&rows, &args.output_columns),
+            json!([{"uid":"abc","ownership":"file-provisioned"}])
+        );
+        assert_eq!(
+            render_dashboard_summary_csv(&rows, &args.output_columns),
+            ["uid,ownership", "abc,file-provisioned"]
+        );
+        let table = render_dashboard_summary_table(&rows, &args.output_columns, true);
+        assert_eq!(
+            render_dashboard_summary_text(&rows, &args.output_columns),
+            ["uid=abc ownership=file-provisioned"]
+        );
+        assert!(table[0].contains("OWNERSHIP"));
+        assert!(table[2].contains("file-provisioned"));
+    }
+    args.output_columns.push("sources".into());
+    let err = collect_list_dashboards_with_request(
+        &mut |_, path, _, _| match path {
+            "/api/search" => Ok(Some(json!([{"uid":"abc","title":"CPU"}]))),
+            "/api/org" => Ok(Some(json!({"id":1,"name":"Lab"}))),
+            "/api/datasources" => Ok(Some(json!([]))),
+            "/api/dashboards/uid/abc" => Ok(Some(json!({"dashboard":{"uid":"abc"}}))),
+            _ => panic!("unexpected lookup {path}"),
+        },
+        &args,
+        None,
+        None,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("metadata"));
+}
+
+#[test]
 fn format_dashboard_summary_line_uses_uid_name_and_folder_details() {
     let summary = json!({
         "uid": "abc",
@@ -63,14 +154,14 @@ fn render_dashboard_summary_text_uses_line_format() {
     .unwrap()
     .clone()];
 
-    let lines = render_dashboard_summary_text(&summaries);
+    let lines = render_dashboard_summary_text(&summaries, &[]);
     assert_eq!(
         lines,
         vec![
         "uid=abc name=CPU folder=Infra folderUid=infra path=Platform / Infra org=Main Org orgId=1"
     ]
     );
-    assert!(render_dashboard_summary_text(&[]).is_empty());
+    assert!(render_dashboard_summary_text(&[], &[]).is_empty());
 }
 
 #[test]
@@ -646,7 +737,7 @@ fn collect_dashboard_ownership_provenance_reports_api_file_and_git_sync_states()
     assert_eq!(file.ownership, "file-provisioned");
     assert!(file
         .provenance
-        .contains(&"provisionedExternalId=dashboards/file.json".to_string()));
+        .contains(&"provisionedExternalId=present".to_string()));
 
     let git_sync = test_support::collect_dashboard_ownership_provenance(&json!({
         "dashboard": {"uid": "git", "title": "Git Sync"},
@@ -786,6 +877,42 @@ fn list_dashboards_with_request_output_columns_sources_fetches_dashboard_sources
     assert!(calls
         .iter()
         .any(|(_, path)| path == "/api/dashboards/uid/abc"));
+}
+
+#[test]
+fn all_columns_validate_ownership_when_details_are_loaded() {
+    for format in ["--json", "--yaml", "--text", "--table", "--csv"] {
+        let cli = test_support::parse_cli_from([
+            "grafana-util",
+            "list",
+            "--output-columns",
+            "all",
+            format,
+        ]);
+        let crate::dashboard::DashboardCommand::List(mut args) = cli.command else {
+            panic!("expected dashboard list");
+        };
+        args.show_sources = args.table || args.csv;
+        for payload in [
+            json!({"dashboard":{"uid":"abc"}}),
+            json!({"dashboard":{"uid":"other"},"meta":{}}),
+        ] {
+            let error = collect_list_dashboards_with_request(
+                &mut |_, path, _, _| match path {
+                    "/api/search" => Ok(Some(json!([{"uid":"abc","title":"CPU"}]))),
+                    "/api/org" => Ok(Some(json!({"id":1,"name":"Lab"}))),
+                    "/api/datasources" => Ok(Some(json!([]))),
+                    "/api/dashboards/uid/abc" => Ok(Some(payload.clone())),
+                    _ => panic!("unexpected lookup {path}"),
+                },
+                &args,
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("ownership check"));
+        }
+    }
 }
 
 #[test]

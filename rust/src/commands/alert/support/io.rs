@@ -1,15 +1,130 @@
 use crate::common::{load_json_object_file, message, value_as_object, Result};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::super::RAW_EXPORT_SUBDIR;
+use super::super::{
+    CONTACT_POINT_KIND, MUTE_TIMING_KIND, POLICIES_KIND, RAW_EXPORT_SUBDIR, RULE_KIND,
+    TEMPLATE_KIND,
+};
+
+pub(crate) struct AlertInputFile {
+    pub path: PathBuf,
+    manifest: Option<Value>,
+}
+
+impl AlertInputFile {
+    pub fn load(&self) -> Result<(Value, String, Map<String, Value>)> {
+        let document = load_alert_resource_file(&self.path, "Alerting resource")?;
+        let (kind, payload) = super::build_import_operation(&document)?;
+        if let Some(entry) = &self.manifest {
+            let matches_identity = |field: &str| {
+                entry[field].as_str().is_some_and(|id| {
+                    !id.trim().is_empty() && payload.get(field).and_then(Value::as_str) == Some(id)
+                })
+            };
+            let matches = match kind.as_str() {
+                RULE_KIND | CONTACT_POINT_KIND => matches_identity("uid"),
+                MUTE_TIMING_KIND | TEMPLATE_KIND => matches_identity("name"),
+                POLICIES_KIND => true,
+                _ => false,
+            };
+            if entry["kind"] != kind || !matches {
+                return Err(message(format!(
+                    "Alert resource {} does not match the kind or identity in index.json.",
+                    self.path.display()
+                )));
+            }
+        }
+        Ok((document, kind, payload))
+    }
+}
+
+// Only diff/import accept a complete export. Desired-state commands still require
+// a resource directory. Never open a file named by the index.
+pub(crate) fn discover_alert_export_files(root: &Path) -> Result<Vec<AlertInputFile>> {
+    use super::super::{ROOT_INDEX_KIND, TOOL_SCHEMA_VERSION};
+    let raw = root.join(RAW_EXPORT_SUBDIR);
+    if !raw.is_dir() {
+        return Ok(discover_alert_resource_files(root)?
+            .into_iter()
+            .map(|path| AlertInputFile {
+                path,
+                manifest: None,
+            })
+            .collect());
+    }
+    let invalid = || {
+        message(format!(
+        "Ambiguous or incomplete alert export {}. Check index.json and raw/ or select the intended resource directory explicitly.",
+        root.display()
+    ))
+    };
+    let index_path = root.join("index.json");
+    if root.is_symlink() || raw.is_symlink() || index_path.is_symlink() || !index_path.is_file() {
+        return Err(invalid());
+    }
+    for entry in fs::read_dir(root)? {
+        let path = entry?.path();
+        if path != raw && path != index_path {
+            return Err(invalid());
+        }
+    }
+    let index = load_json_object_file(&index_path, "Alert export index")?;
+    if index["kind"] != ROOT_INDEX_KIND || index["schemaVersion"] != TOOL_SCHEMA_VERSION {
+        return Err(invalid());
+    }
+    let root = std::path::absolute(root)?;
+    let mut expected = BTreeMap::new();
+    for (kind, dir) in super::resource_subdir_by_kind() {
+        let directory = root.join(RAW_EXPORT_SUBDIR).join(dir);
+        for entry in index[dir].as_array().ok_or_else(invalid)? {
+            let recorded = Path::new(entry["path"].as_str().ok_or_else(invalid)?);
+            let mut path = std::path::absolute(recorded)?;
+            if !path.starts_with(&directory) && recorded.is_relative() {
+                // A relative export path includes the original --output-dir.
+                // Match its entire prefix against the selected root, never the old cwd.
+                let mut matches = recorded.ancestors().skip(1).filter_map(|prefix| {
+                    if prefix.as_os_str().is_empty() || !root.ends_with(prefix) {
+                        return None;
+                    }
+                    let candidate = root.join(recorded.strip_prefix(prefix).ok()?);
+                    candidate.starts_with(&directory).then_some(candidate)
+                });
+                path = matches.next().ok_or_else(invalid)?;
+                if matches.next().is_some() {
+                    return Err(invalid());
+                }
+            }
+            if entry["kind"] != kind
+                || !path.starts_with(&directory)
+                || expected.insert(path, entry).is_some()
+            {
+                return Err(invalid());
+            }
+        }
+    }
+    let mut files = Vec::new();
+    for path in resource_files(&raw, true)? {
+        let entry = expected
+            .remove(&std::path::absolute(&path)?)
+            .ok_or_else(invalid)?;
+        files.push(AlertInputFile {
+            path,
+            manifest: Some(entry.clone()),
+        });
+    }
+    if !expected.is_empty() {
+        return Err(invalid());
+    }
+    Ok(files)
+}
 
 pub fn discover_alert_resource_files(input_dir: &Path) -> Result<Vec<PathBuf>> {
     if !input_dir.exists() {
         return Err(message(format!(
-            "Import directory does not exist: {}",
+            "Alert directory does not exist: {}",
             input_dir.display()
         )));
     }
@@ -27,8 +142,12 @@ pub fn discover_alert_resource_files(input_dir: &Path) -> Result<Vec<PathBuf>> {
         )));
     }
 
+    resource_files(input_dir, false)
+}
+
+fn resource_files(input_dir: &Path, indexed: bool) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
-    collect_resource_files(input_dir, &mut files)?;
+    collect_resource_files(input_dir, &mut files, indexed)?;
     files.retain(|path| {
         !matches!(
             path.file_name().and_then(|value| value.to_str()),
@@ -45,12 +164,17 @@ pub fn discover_alert_resource_files(input_dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn collect_resource_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+fn collect_resource_files(root: &Path, files: &mut Vec<PathBuf>, indexed: bool) -> Result<()> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let path = entry.path();
+        if indexed && entry.file_type()?.is_symlink() {
+            return Err(message(
+                "Alert export contains a symbolic link. Use a complete export directory.",
+            ));
+        }
         if path.is_dir() {
-            collect_resource_files(&path, files)?;
+            collect_resource_files(&path, files, indexed)?;
             continue;
         }
         if matches!(
@@ -85,23 +209,23 @@ pub fn load_alert_resource_file(path: &Path, object_label: &str) -> Result<Value
 }
 
 pub fn write_alert_resource_file(path: &Path, payload: &Value, overwrite: bool) -> Result<()> {
-    if path.exists() && !overwrite {
-        return Err(message(format!(
-            "Refusing to overwrite existing file: {}. Use --overwrite.",
-            path.display()
-        )));
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let serialized = match path.extension().and_then(|value| value.to_str()) {
         Some("yaml" | "yml") => serde_yaml::to_string(payload).map_err(|error| {
             message(format!("Failed to write YAML {}: {error}", path.display()))
         })?,
         _ => serde_json::to_string_pretty(payload)?,
     };
-    fs::write(path, format!("{serialized}\n"))?;
-    Ok(())
+    crate::common::write_artifact_bytes(
+        path,
+        format!("{serialized}\n").as_bytes(),
+        overwrite,
+        || {
+            message(format!(
+                "Refusing to overwrite existing file: {}. Use --overwrite.",
+                path.display()
+            ))
+        },
+    )
 }
 
 pub fn derive_dashboard_slug(value: &Value) -> String {

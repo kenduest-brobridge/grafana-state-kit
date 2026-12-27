@@ -1,7 +1,7 @@
 //! Live project status runtime orchestration.
 //!
 //! Responsibilities:
-//! - Build per-domain collectors for dashboard, datasource, alert, access, and sync status.
+//! - Collect live inventory and include workflows with explicit file inputs.
 //! - Aggregate live findings across orgs and score combined freshness/severity.
 //! - Emit a stable status document for `project-status` reporting.
 
@@ -28,7 +28,7 @@ use crate::datasource_live_project_status::build_live_datasource_read_failed_dom
 use crate::project_status::{
     build_project_status, ProjectDomainStatus, ProjectStatus, ProjectStatusFreshness,
 };
-use crate::project_status_command::{ProjectStatusLiveArgs, PROJECT_STATUS_DOMAIN_COUNT};
+use crate::project_status_command::ProjectStatusLiveArgs;
 use crate::project_status_freshness::{
     build_live_project_status_freshness_from_parts, project_status_freshness_parts_from_ages,
     project_status_freshness_parts_from_samples, ProjectStatusFreshnessSample,
@@ -164,7 +164,12 @@ fn load_optional_project_status_document_with_metadata(
     label: &str,
 ) -> Result<Option<(Value, Metadata)>> {
     path.map(|path| {
-        let document = load_json_object_file(path, label)?;
+        let document = load_json_object_file(path, label).map_err(|error| match error {
+            crate::common::GrafanaCliError::Io(_) | crate::common::GrafanaCliError::Json(_) => {
+                error.with_context(format!("{label} {}", path.display()))
+            }
+            _ => error,
+        })?;
         let metadata = std::fs::metadata(path)
             .map_err(|error| message(format!("Failed to stat {}: {}", path.display(), error)))?;
         Ok((document, metadata))
@@ -230,7 +235,9 @@ pub(crate) fn build_live_project_status(args: &ProjectStatusLiveArgs) -> Result<
         Some(match project_status_live::list_visible_orgs(&client) {
             Ok(orgs) if orgs.is_empty() => AllOrgScopedClients::Scoped(Ok(Vec::new())),
             Ok(orgs) => AllOrgScopedClients::Scoped(build_scoped_live_org_clients(&api, &orgs)),
-            Err(error) => AllOrgScopedClients::OrgListFailed(error.to_string()),
+            Err(error) => {
+                AllOrgScopedClients::OrgListFailed(project_status_live::read_diagnostic(&error))
+            }
         })
     } else {
         None
@@ -280,12 +287,14 @@ pub(crate) fn build_live_project_status(args: &ProjectStatusLiveArgs) -> Result<
                     .expect("live discovery collector panicked"),
             )
         });
-    let domains = vec![
+    let mut domains = vec![
         dashboard_status,
         datasource_status,
         alert_status,
         access_status,
-        build_live_sync_status(
+    ];
+    if sync_summary_document.is_some() || bundle_preflight_document.is_some() {
+        domains.push(build_live_sync_status(
             sync_summary_document.as_ref().map(|(document, _)| document),
             bundle_preflight_document
                 .as_ref()
@@ -294,8 +303,13 @@ pub(crate) fn build_live_project_status(args: &ProjectStatusLiveArgs) -> Result<
             bundle_preflight_document
                 .as_ref()
                 .map(|(_, metadata)| metadata),
-        ),
-        build_live_promotion_status(
+        ));
+    }
+    if promotion_summary_document.is_some()
+        || promotion_mapping_document.is_some()
+        || availability_document.is_some()
+    {
+        domains.push(build_live_promotion_status(
             promotion_summary_document
                 .as_ref()
                 .map(|(document, _)| document),
@@ -310,12 +324,12 @@ pub(crate) fn build_live_project_status(args: &ProjectStatusLiveArgs) -> Result<
                 .as_ref()
                 .map(|(_, metadata)| metadata),
             availability_document.as_ref().map(|(_, metadata)| metadata),
-        ),
-    ];
+        ));
+    }
     let overall_freshness = build_live_overall_freshness(&domains);
     let mut status = build_project_status(
         PROJECT_STATUS_LIVE_SCOPE,
-        PROJECT_STATUS_DOMAIN_COUNT,
+        domains.len(),
         overall_freshness,
         domains,
     );

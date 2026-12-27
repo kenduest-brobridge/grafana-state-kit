@@ -23,6 +23,11 @@ mod apply_live;
 mod apply_prepare;
 #[path = "apply_render.rs"]
 mod apply_render;
+#[path = "datasource_mapping.rs"]
+pub(super) mod datasource_mapping;
+#[cfg(test)]
+#[path = "datasource_mapping_tests.rs"]
+mod datasource_mapping_tests;
 
 use apply_backend::{ClientImportBackend, LiveImportBackend, RequestImportBackend};
 use apply_live::run_live_import;
@@ -135,6 +140,7 @@ fn validate_live_import_backend<B: LiveImportBackend>(
     )?;
     backend.validate_dependencies(
         prepared.resolved_import.dashboard_dir(),
+        &prepared.mapped,
         args.strict_schema,
         args.target_schema_version,
     )
@@ -216,6 +222,7 @@ fn prepare_client_import_run(
 
 /// Purpose: implementation note.
 pub(crate) fn import_dashboards_with_org_clients(args: &ImportArgs) -> Result<usize> {
+    datasource_mapping::validate_options(args)?;
     let context = super::build_import_auth_context(args)?;
     let client = JsonHttpClient::new(JsonHttpClientConfig {
         base_url: context.url.clone(),

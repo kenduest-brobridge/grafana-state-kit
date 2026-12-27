@@ -138,6 +138,7 @@ fn diff_dashboards_with_client_returns_zero_for_matching_dashboard() {
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Raw,
         import_folder_uid: Some("old-folder".to_string()),
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };
@@ -155,6 +156,99 @@ fn diff_dashboards_with_client_returns_zero_for_matching_dashboard() {
     .unwrap();
 
     assert_eq!(count, 0);
+}
+
+#[test]
+fn classic_no_change_diff_ignores_only_requested_root_version() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().to_str().unwrap();
+    let source = json!({"uid":"cpu","title":"CPU","version":1,"schemaVersion":39,
+        "panels":[{"id":1,"version":2}]});
+    fs::write(temp.path().join("cpu.json"), source.to_string()).unwrap();
+    for ignore in [false, true] {
+        let mut argv = vec!["grafana-util", "diff", "--input-dir", root];
+        if ignore {
+            argv.push("--ignore-version");
+        }
+        let DashboardCommand::Diff(args) = DashboardCliArgs::try_parse_from(argv).unwrap().command
+        else {
+            panic!("expected dashboard diff");
+        };
+        for field in ["version", "nested", "folder", "schema"] {
+            let mut live = json!({"dashboard":source,"meta":{}});
+            live["dashboard"]["version"] = json!(5);
+            match field {
+                "nested" => live["dashboard"]["panels"][0]["version"] = json!(7),
+                "folder" => live["meta"]["folderUid"] = json!("other"),
+                "schema" => live["dashboard"]["schemaVersion"] = json!(40),
+                _ => {}
+            }
+            let count =
+                diff_dashboards_with_request(|_, _, _, _| Ok(Some(live.clone())), &args).unwrap();
+            assert_eq!(count, usize::from(!ignore || field != "version"), "{field}");
+        }
+    }
+}
+
+#[test]
+fn migration_diff_compares_unwrapped_dashboard_with_indexed_folder() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().join("raw");
+    fs::create_dir_all(&root).unwrap();
+    fs::write(
+        root.join("dash.json"),
+        r#"{"uid":"cpu","title":"CPU","id":null}"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("index.json"),
+        r#"[{"uid":"cpu","folderUid":"ops","folderPath":"Ops"}]"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("folders.json"),
+        r#"[{"uid":"ops","title":"Ops","path":"Ops","orgId":"1","org":"Test"}]"#,
+    )
+    .unwrap();
+    let args = DiffArgs {
+        common: make_common_args("http://127.0.0.1:3000".to_string()),
+        input_dir: root,
+        local: false,
+        run: None,
+        run_id: None,
+        input_format: test_support::DashboardImportInputFormat::Raw,
+        import_folder_uid: None,
+        ignore_version: false,
+        context_lines: 3,
+        output_format: DiffOutputFormat::Text,
+    };
+    for (folder, expected) in [("ops", 0), ("other", 1)] {
+        let differences = diff_dashboards_with_request(
+            |_, _, _, _| {
+                Ok(Some(json!({
+                    "dashboard":{"uid":"cpu","title":"CPU","id":9},"meta":{"folderUid":folder}
+                })))
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(differences, expected);
+    }
+    let mut args = args;
+    args.import_folder_uid = Some("ops".into());
+    for ignore_version in [false, true] {
+        args.ignore_version = ignore_version;
+        let count = diff_dashboards_with_request(
+            |_, _, _, _| {
+                Ok(Some(json!({
+                    "dashboard":{"uid":"cpu","title":"CPU","id":9},"meta":{"folderUid":"other"}
+                })))
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+    }
 }
 
 #[test]
@@ -191,6 +285,7 @@ fn diff_dashboards_with_client_detects_dashboard_difference() {
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Raw,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };
@@ -232,6 +327,7 @@ fn diff_dashboards_with_client_supports_provisioning_root() {
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Provisioning,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };
@@ -273,6 +369,7 @@ fn diff_dashboards_with_client_supports_provisioning_dashboards_dir() {
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Provisioning,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };
@@ -331,6 +428,7 @@ fn diff_dashboards_with_client_rejects_raw_dashboard_v2_resource_before_remote_c
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Raw,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };
@@ -375,6 +473,7 @@ fn diff_dashboards_with_client_rejects_provisioning_dashboard_v2_resource_before
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Provisioning,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };

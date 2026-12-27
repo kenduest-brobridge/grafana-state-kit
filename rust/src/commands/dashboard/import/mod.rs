@@ -6,6 +6,7 @@ mod apply;
 #[cfg(test)]
 mod apply_guard_tests;
 mod auto;
+pub(super) use auto::verify_export_variant;
 pub(crate) mod compare;
 mod dry_run;
 pub(crate) mod lookup;

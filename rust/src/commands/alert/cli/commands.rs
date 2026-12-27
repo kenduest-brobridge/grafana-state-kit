@@ -160,6 +160,7 @@ pub enum AlertGroupCommand {
     NewTemplate(AlertNewResourceArgs),
     #[command(
         name = "list-rules",
+        visible_alias = "list",
         about = "List live Grafana alert rules.",
         after_help = ALERT_LIST_RULES_HELP_TEXT
     )]

@@ -21,7 +21,7 @@ use crate::project_status::{
 use crate::project_status_model::{StatusReading, StatusRecordCount};
 
 use super::render::{normalize_org_role, scalar_text, value_bool};
-use super::{request_object_list_field, DEFAULT_PAGE_SIZE};
+use super::DEFAULT_PAGE_SIZE;
 use super::{
     team::iter_teams_with_request,
     user::{iter_global_users_with_request, list_org_users_with_request},
@@ -129,6 +129,7 @@ impl LiveScopeReviewSignal {
 #[derive(Debug, Clone)]
 struct LiveScopeReading {
     label: &'static str,
+    diagnostic: Option<String>,
     source_kind: Option<&'static str>,
     signal_key: &'static str,
     readable_finding_kind: &'static str,
@@ -149,6 +150,7 @@ impl LiveScopeReading {
         Self {
             label,
             source_kind: Some(source_kind),
+            diagnostic: None,
             signal_key,
             readable_finding_kind,
             unreadable_finding_kind: "",
@@ -161,10 +163,12 @@ impl LiveScopeReading {
         label: &'static str,
         signal_key: &'static str,
         unreadable_finding_kind: &'static str,
+        diagnostic: Option<String>,
     ) -> Self {
         Self {
             label,
             source_kind: None,
+            diagnostic,
             signal_key,
             readable_finding_kind: "",
             unreadable_finding_kind,
@@ -473,6 +477,28 @@ mod tests {
             domain.warnings[10].source,
             "live.serviceAccounts.tokenlessCount"
         );
+    }
+
+    #[test]
+    fn live_access_http_errors_show_scope_and_code_without_body() {
+        let domain = build_access_live_domain_status_with_request(|_, path, _, _| {
+            let status = match path {
+                "/api/org/users" => 401,
+                "/api/users" => 403,
+                "/api/teams/search" => 429,
+                "/api/serviceaccounts/search" => 503,
+                _ => 500,
+            };
+            Err(crate::common::api_response(status, path, "PRIVATE_DETAIL"))
+        })
+        .unwrap();
+        let actions = domain.next_actions.join(" ");
+        assert!(actions.contains("org users: HTTP 401"));
+        assert!(actions.contains("global users: HTTP 403"));
+        assert!(actions.contains("teams (HTTP 429: rate limited, retry later)"));
+        assert!(actions.contains("orgs (HTTP 500"));
+        assert!(actions.contains("service accounts (HTTP 503"));
+        assert!(!actions.contains("PRIVATE_DETAIL"));
     }
 
     #[test]

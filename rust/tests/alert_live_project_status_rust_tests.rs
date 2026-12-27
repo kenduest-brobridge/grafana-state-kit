@@ -66,7 +66,7 @@ fn build_alert_live_project_status_domain_is_ready_from_live_counts() {
 }
 
 #[test]
-fn build_alert_live_project_status_domain_warns_when_linked_rules_missing_panel_ids() {
+fn linked_rules_do_not_require_panel_ids() {
     let rules = json!([
         {
             "uid": "cpu-high",
@@ -99,28 +99,16 @@ fn build_alert_live_project_status_domain_warns_when_linked_rules_missing_panel_
 
     assert_eq!(value["status"], json!("ready"));
     assert_eq!(value["reasonCode"], json!("ready"));
-    assert_eq!(value["warningCount"], json!(1));
-    assert_eq!(
-        value["warnings"],
-        json!([
-            {
-                "kind": "missing-panel-links",
-                "count": 1,
-                "source": "live.rulePanelMissingCount",
-            }
-        ])
-    );
+    assert_eq!(value["warningCount"], json!(0));
+    assert_eq!(value["warnings"], json!([]));
     assert_eq!(
         value["nextActions"],
-        json!([
-            "re-run the live alert snapshot after provisioning changes",
-            "capture panel IDs for linked live alert rules before promotion handoff"
-        ])
+        json!(["re-run the live alert snapshot after provisioning changes"])
     );
 }
 
 #[test]
-fn build_alert_live_project_status_domain_blocks_when_no_rules_are_linked() {
+fn standalone_rules_do_not_require_links_even_without_policy_visibility() {
     let rules = json!([
         {"uid": "cpu-high"},
         {"uid": "mem-high"}
@@ -136,32 +124,16 @@ fn build_alert_live_project_status_domain_blocks_when_no_rules_are_linked() {
     .unwrap();
     let value = serde_json::to_value(domain).unwrap();
 
-    assert_eq!(value["status"], json!("blocked"));
-    assert_eq!(value["reasonCode"], json!("blocked-by-blockers"));
+    assert_eq!(value["status"], json!("ready"));
+    assert_eq!(value["reasonCode"], json!("ready"));
     assert_eq!(value["primaryCount"], json!(2));
-    assert_eq!(value["blockerCount"], json!(1));
-    assert_eq!(value["warningCount"], json!(0));
-    assert_eq!(
-        value["blockers"],
-        json!([
-            {
-                "kind": "missing-linked-alert-rules",
-                "count": 1,
-                "source": "live.ruleLinkedCount",
-            }
-        ])
-    );
-    assert_eq!(value["warnings"], json!([]));
-    assert_eq!(
-        value["nextActions"],
-        json!([
-            "link at least one live alert rule to a dashboard before re-running the live alert snapshot"
-        ])
-    );
+    assert_eq!(value["blockers"], json!([]));
+    assert_eq!(value["warningCount"], json!(1));
+    assert_eq!(value["warnings"][0]["kind"], "missing-alert-policy");
 }
 
 #[test]
-fn build_alert_live_project_status_domain_warns_when_some_rules_are_unlinked() {
+fn mixed_rules_do_not_require_links_or_optional_features() {
     let rules = json!([
         {
             "uid": "cpu-high",
@@ -188,39 +160,16 @@ fn build_alert_live_project_status_domain_warns_when_some_rules_are_unlinked() {
     assert_eq!(value["status"], json!("ready"));
     assert_eq!(value["reasonCode"], json!("ready"));
     assert_eq!(value["primaryCount"], json!(4));
-    assert_eq!(value["warningCount"], json!(3));
-    assert_eq!(
-        value["warnings"],
-        json!([
-            {
-                "kind": "unlinked-alert-rules",
-                "count": 1,
-                "source": "live.ruleUnlinkedCount",
-            },
-            {
-                "kind": "missing-mute-timings",
-                "count": 1,
-                "source": "live.muteTimingCount",
-            },
-            {
-                "kind": "missing-templates",
-                "count": 1,
-                "source": "live.templateCount",
-            }
-        ])
-    );
+    assert_eq!(value["warningCount"], json!(0));
+    assert_eq!(value["warnings"], json!([]));
     assert_eq!(
         value["nextActions"],
-        json!([
-            "link remaining live alert rules to dashboards before re-running the live alert snapshot",
-            "capture at least one live mute timing before re-running the live alert snapshot",
-            "capture at least one live notification template before re-running the live alert snapshot"
-        ])
+        json!(["re-run the live alert snapshot after provisioning changes"])
     );
 }
 
 #[test]
-fn build_alert_live_project_status_domain_blocks_when_policy_surface_is_missing() {
+fn unavailable_policy_warns_for_linked_rules() {
     let rules = json!([
         {
             "uid": "cpu-high",
@@ -244,11 +193,11 @@ fn build_alert_live_project_status_domain_blocks_when_policy_surface_is_missing(
     .unwrap();
     let value = serde_json::to_value(domain).unwrap();
 
-    assert_eq!(value["status"], json!("blocked"));
-    assert_eq!(value["reasonCode"], json!("blocked-by-blockers"));
-    assert_eq!(value["blockerCount"], json!(1));
+    assert_eq!(value["status"], json!("ready"));
+    assert_eq!(value["reasonCode"], json!("ready"));
+    assert_eq!(value["blockerCount"], json!(0));
     assert_eq!(
-        value["blockers"],
+        value["warnings"],
         json!([
             {
                 "kind": "missing-alert-policy",
@@ -259,7 +208,7 @@ fn build_alert_live_project_status_domain_blocks_when_policy_surface_is_missing(
     );
     assert_eq!(
         value["nextActions"],
-        json!(["capture at least one live alert policy before re-running the live alert snapshot"])
+        json!(["notification policy unavailable, verify routing separately"])
     );
 }
 
@@ -291,36 +240,10 @@ fn build_alert_live_project_status_domain_adds_support_surface_warnings_for_link
 
     assert_eq!(value["status"], json!("ready"));
     assert_eq!(value["reasonCode"], json!("ready"));
-    assert_eq!(value["warningCount"], json!(3));
-    assert_eq!(
-        value["warnings"],
-        json!([
-            {
-                "kind": "missing-contact-points",
-                "count": 1,
-                "source": "live.contactPointCount",
-            },
-            {
-                "kind": "missing-mute-timings",
-                "count": 1,
-                "source": "live.muteTimingCount",
-            },
-            {
-                "kind": "missing-templates",
-                "count": 1,
-                "source": "live.templateCount",
-            }
-        ])
-    );
-    assert_eq!(
-        value["nextActions"],
-        json!([
-            "re-run the live alert snapshot after provisioning changes",
-            "capture at least one live contact point before re-running the live alert snapshot",
-            "capture at least one live mute timing before re-running the live alert snapshot",
-            "capture at least one live notification template before re-running the live alert snapshot"
-        ])
-    );
+    assert_eq!(value["warningCount"], json!(1));
+    assert_eq!(value["warnings"][0]["kind"], "missing-contact-points");
+    assert_eq!(value["warnings"][0]["source"], "live.contactPointCount");
+    assert_eq!(value["nextActions"].as_array().unwrap().len(), 1);
 }
 
 #[test]

@@ -128,6 +128,7 @@ fn diff_dashboards_with_client_returns_zero_for_matching_dashboard() {
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Raw,
         import_folder_uid: Some("old-folder".to_string()),
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };
@@ -181,6 +182,7 @@ fn diff_dashboards_with_client_detects_dashboard_difference() {
         run_id: None,
         input_format: test_support::DashboardImportInputFormat::Raw,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     };

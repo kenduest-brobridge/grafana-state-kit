@@ -101,14 +101,20 @@ pub(crate) fn select_import_dashboard_files_with_client(
         args.input_dir.display().to_string(),
         items,
     )?;
-    Ok(selected.map(|files| {
-        files
-            .into_iter()
-            .filter_map(|path| {
-                path.strip_prefix(resolved_import.dashboard_dir())
-                    .ok()
-                    .map(|relative| relative.to_path_buf())
-            })
-            .collect()
-    }))
+    client_selected_paths(selected, dashboard_files)
+}
+
+fn client_selected_paths(
+    selected: Option<Vec<PathBuf>>,
+    discovered: &[PathBuf],
+) -> Result<Option<Vec<PathBuf>>> {
+    let Some(files) = selected else {
+        return Ok(None);
+    };
+    // The client passes these paths directly to the importer.
+    let known = discovered.iter().collect::<std::collections::BTreeSet<_>>();
+    if files.iter().any(|path| !known.contains(path)) {
+        return Err(message("Selected dashboard was not in the import source."));
+    }
+    Ok(Some(files))
 }

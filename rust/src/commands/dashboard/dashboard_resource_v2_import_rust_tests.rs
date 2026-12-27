@@ -15,6 +15,17 @@ use super::import::{
     validate_import_output_columns, validate_resource_v2_import_args,
 };
 
+#[cfg(unix)]
+#[test]
+fn artifact_guard_no_overwrite_rejects_dangling_symlink() {
+    let temp = tempdir().unwrap();
+    let output = temp.path().join("export.json");
+    let target = temp.path().join("unrelated.json");
+    std::os::unix::fs::symlink(&target, &output).unwrap();
+    assert!(super::files::write_dashboard(&json!({}), &output, false).is_err());
+    assert!(!target.exists());
+}
+
 fn spawn_resource_v2_server(
     responses: Vec<(&'static str, &'static str)>,
 ) -> (String, Arc<Mutex<Vec<String>>>, thread::JoinHandle<()>) {
@@ -508,7 +519,22 @@ fn combined_root_rejects_resource_paths_outside_the_selected_export_root() {
     let error = discover_dashboard_v2_resources(root.path())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("outside export root"), "{error}");
+    assert!(error.contains("outside input root"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
+fn combined_v2_rejects_internal_symlinks_before_resolving_paths() {
+    use std::os::unix::fs::symlink;
+    let root = tempdir().unwrap();
+    let path = root.path();
+    write_resource(&path.join("actual.json"), "other");
+    symlink("actual.json", path.join("linked.json")).unwrap();
+    let index = json!({"schemaVersion":1,"kind":super::ROOT_INDEX_KIND,
+        "items":[{"uid":"cpu","resource_v2_path":"linked.json"}]});
+    fs::write(path.join("index.json"), index.to_string()).unwrap();
+    let err = discover_dashboard_v2_resources(path).unwrap_err();
+    assert!(err.to_string().contains("symbolic link"), "{err}");
 }
 
 #[cfg(unix)]
@@ -560,6 +586,241 @@ fn create_and_update_payloads_match_schema_preserving_golden() {
 }
 
 #[test]
+fn v2_migration_checks_fixed_queries_and_library_panels_without_rebinding_variables() {
+    let temp = tempdir().unwrap();
+    let path = temp.path().join("cpu.json");
+    let mut args = parse_resource_v2_import(&[]);
+    args.input_dir = temp.path().to_owned();
+    for dry in [true, false] {
+        args.dry_run = dry;
+        for (spec, reason) in [
+            (
+                json!({"elements":{"cpu":{"kind":"Panel","spec":{"data":{"spec":{"queries":[
+                    {"spec":{"query":{"kind":"DataQuery","group":"prometheus","datasource":{"name":"${source}"}}}},
+                    {"spec":{"query":{"kind":"DataQuery","group":"prometheus","datasource":{"name":"missing-metrics"}}}}
+                ]}}}}}}),
+                "missing-metrics",
+            ),
+            (
+                json!({"elements":{"cpu":{"kind":"LibraryPanel","spec":{"libraryPanel":{"uid":"shared-cpu","name":"CPU"}}}}}),
+                "shared-cpu",
+            ),
+        ] {
+            let mut doc = json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu"},"spec":spec});
+            doc["spec"]["title"] = json!("CPU");
+            fs::write(&path, doc.to_string()).unwrap();
+            let result = import_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    if path.ends_with("/dashboards") {
+                        return Ok(Some(
+                            json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]}),
+                        ));
+                    }
+                    if path == "/api/org" {
+                        return Ok(Some(json!({"id":1})));
+                    }
+                    if path == "/api/datasources" {
+                        return Ok(Some(json!([])));
+                    }
+                    Err(crate::common::api_response(404, path, "not found"))
+                },
+                &args,
+            );
+            assert!(result.unwrap_err().to_string().contains(reason));
+        }
+    }
+}
+
+#[test]
+fn v2_migration_checks_only_fixed_queries_in_the_current_org() {
+    let temp = tempdir().unwrap();
+    let mut args = parse_resource_v2_import(&["--dry-run"]);
+    args.input_dir = temp.path().to_owned();
+    for (name, org, expected) in [
+        ("${source}", 2, None),
+        ("metrics", 2, Some("current organization")),
+        ("metrics", 1, Some("type mismatch")),
+    ] {
+        let doc = json!({
+            "apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu"},
+            "spec":{"title":"CPU","elements":{},"variables":[{"kind":"QueryVariable","spec":{
+                "query":{"kind":"DataQuery","group":"prometheus","datasource":{"name":name}}
+            }}]}
+        });
+        fs::write(temp.path().join("cpu.json"), doc.to_string()).unwrap();
+        let result = import_dashboards_with_request(
+            |method, path, _, _| {
+                assert_eq!(method, reqwest::Method::GET);
+                if path.ends_with("/dashboards") {
+                    return Ok(Some(
+                        json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]}),
+                    ));
+                }
+                match path {
+                    "/api/org" => {
+                        assert_eq!(name, "metrics");
+                        Ok(Some(json!({"id":org})))
+                    }
+                    "/api/datasources" => {
+                        assert_eq!(org, 1);
+                        Ok(Some(json!([{"uid":"metrics","type":"loki"}])))
+                    }
+                    _ => Err(crate::common::api_response(404, path, "not found")),
+                }
+            },
+            &args,
+        );
+        match expected {
+            Some(reason) => assert!(result.unwrap_err().to_string().contains(reason)),
+            None => assert_eq!(result.unwrap(), 1),
+        }
+    }
+}
+
+#[test]
+fn migration_library_checks_preserve_errors_and_cache_verified_panels_only() {
+    use super::import::validation::check_library_panels;
+    let mut checked = std::collections::BTreeSet::new();
+    let ids = || std::collections::BTreeSet::from(["shared".to_string()]);
+    for status in [401, 403, 500] {
+        let err = check_library_panels(ids(), &mut checked, |path| {
+            Err(crate::common::api_response(status, path, "failed"))
+        })
+        .unwrap_err();
+        assert_eq!(err.status_code(), Some(status));
+    }
+    for response in [
+        None,
+        Some(json!({"result":{"uid":"other","kind":1}})),
+        Some(json!({"result":{"uid":"shared","kind":2}})),
+    ] {
+        assert!(check_library_panels(ids(), &mut checked, |_| Ok(response.clone())).is_err());
+    }
+    check_library_panels(ids(), &mut checked, |path| {
+        assert_eq!(path, "/api/library-elements/shared");
+        Ok(Some(json!({"result":{"uid":"shared","kind":1}})))
+    })
+    .unwrap();
+    check_library_panels(ids(), &mut checked, |_| unreachable!()).unwrap();
+}
+
+#[test]
+fn resource_v2_item_rejects_managed_writes_without_exposing_identity() {
+    let temp = tempdir().unwrap();
+    write_resource(&temp.path().join("cpu.json"), "cpu");
+    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    args.input_dir = temp.path().to_path_buf();
+    for (annotations, ownership) in [
+        (
+            json!({"grafana.app/repoName":"private-id"}),
+            "Git Sync-managed",
+        ),
+        (
+            json!({"grafana.app/managerId":"private-id"}),
+            "managed-unknown",
+        ),
+        (
+            json!({"grafana.app/managerId":"private-id","grafana.app/repoName":"old"}),
+            "managed-unknown",
+        ),
+    ] {
+        let live = json!({
+            "apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard",
+            "metadata":{"name":"cpu","namespace":"default","resourceVersion":"7","annotations":annotations},
+            "spec":{"title":"old","elements":{}}
+        });
+        assert_eq!(dashboard_v2_managed_source(&live), Some(ownership));
+        let error = import_dashboards_with_request(
+            |method, path, _, _| {
+                assert_eq!(method, reqwest::Method::GET);
+                if path.ends_with("/dashboards") {
+                    return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+                }
+                Ok(Some(live.clone()))
+            },
+            &args,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains(ownership));
+        assert!(!error.contains("private-id"));
+    }
+}
+
+#[test]
+fn resource_v2_item_read_errors_and_missing_update_version_stop_review_and_apply() {
+    let temp = tempdir().unwrap();
+    write_resource(&temp.path().join("cpu.json"), "cpu");
+    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    args.input_dir = temp.path().to_path_buf();
+    for dry_run in [true, false] {
+        args.dry_run = dry_run;
+        for status in [Some(401), Some(403), Some(500), None] {
+            let error = import_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    if path.ends_with("/dashboards") {
+                        return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+                    }
+                    if let Some(code) = status {
+                        return Err(crate::common::api_response(code, path, "failed"));
+                    }
+                    Ok(Some(json!({
+                        "apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard",
+                        "metadata":{"name":"cpu","namespace":"default"},
+                        "spec":{"title":"old","elements":{}}
+                    })))
+                },
+                &args,
+            )
+            .unwrap_err();
+            assert_eq!(error.status_code(), status);
+            if status.is_none() {
+                assert!(error.to_string().contains("metadata.resourceVersion"));
+            }
+        }
+    }
+}
+
+#[test]
+fn resource_v2_item_update_writes_reviewed_spec_with_live_version() {
+    let temp = tempdir().unwrap();
+    write_resource(&temp.path().join("cpu.json"), "cpu");
+    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    args.input_dir = temp.path().to_path_buf();
+    for dry_run in [true, false] {
+        args.dry_run = dry_run;
+        let mut writes = 0;
+        import_dashboards_with_request(
+            |method, path, _, payload| {
+                if path.ends_with("/dashboards") {
+                    assert_eq!(method, reqwest::Method::GET);
+                    return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+                }
+                assert!(path.ends_with("/dashboards/cpu"));
+                if method == reqwest::Method::GET {
+                    return Ok(Some(json!({
+                        "apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard",
+                        "metadata":{"name":"cpu","namespace":"default","resourceVersion":"7"},
+                        "spec":{"title":"old","elements":{}}
+                    })));
+                }
+                assert_eq!(method, reqwest::Method::PUT);
+                let payload = payload.unwrap();
+                assert_eq!(payload["metadata"]["resourceVersion"], "7");
+                assert_eq!(payload["spec"]["title"], "cpu");
+                writes += 1;
+                Ok(Some(payload.clone()))
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(writes, if dry_run { 0 } else { 1 });
+    }
+}
+
+#[test]
 fn resource_v2_dry_run_reads_without_mutation() {
     let temp = tempdir().unwrap();
     write_resource(&temp.path().join("cpu.json"), "cpu-dashboard");
@@ -591,6 +852,124 @@ fn resource_v2_dry_run_reads_without_mutation() {
     }, &args).unwrap();
     assert_eq!(count, 1);
     assert!(methods.iter().all(|method| *method == reqwest::Method::GET));
+}
+
+#[test]
+fn auto_unindexed_v2_limits_preview_and_apply_to_inventoried_objects() {
+    let temp = tempdir().unwrap();
+    for (path, name, namespace) in [
+        ("resource-v2/objects/cpu.json", "cpu", "default"),
+        ("stale/other.json", "other", "org-2"),
+    ] {
+        let path = temp.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let resource = json!({
+            "apiVersion": "dashboard.grafana.app/v2",
+            "kind": "Dashboard",
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {"title": name, "elements": {}}
+        });
+        fs::write(path, resource.to_string()).unwrap();
+    }
+    let mut args = parse_resource_v2_import(&[]);
+    args.input_dir = temp.path().into();
+    args.input_format = DashboardImportInputFormat::Auto;
+    let collection = "/apis/dashboard.grafana.app/v2/namespaces/default/dashboards";
+    let mut reads = Vec::new();
+    let mut writes = Vec::new();
+    for preview in [true, false] {
+        args.dry_run = preview;
+        import_dashboards_with_request(
+            |method, path, _, payload| match (method.as_str(), path) {
+                ("GET", path) if path == collection => Ok(Some(json!({
+                    "kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2",
+                    "metadata":{},"items":[]
+                }))),
+                ("GET", path) => {
+                    reads.push(path.to_owned());
+                    Err(crate::common::api_response(404, path, "missing"))
+                }
+                ("POST", path) if !preview && path == collection => {
+                    writes.push(payload.unwrap()["metadata"]["name"].clone());
+                    Ok(payload.cloned())
+                }
+                _ => panic!("Unexpected {method} {path}"),
+            },
+            &args,
+        )
+        .unwrap();
+    }
+    assert_eq!(writes, [json!("cpu")]);
+    assert_eq!(reads, vec![format!("{collection}/cpu"); 2]);
+}
+
+#[test]
+fn resource_v2_plugin_inventory_is_advisory_and_loaded_once_per_batch() {
+    for (group, inventory) in [
+        ("timeseries", "unused"),
+        ("canvas", "unused"),
+        ("barchart", "unused"),
+        ("qa-special-panel", "missing"),
+        ("qa-special-panel", "installed"),
+        ("qa-special-panel", "denied"),
+        ("qa-special-panel", "malformed"),
+    ] {
+        let temp = tempdir().unwrap();
+        for uid in ["cpu", "memory"] {
+            let document = json!({
+                "kind": "Dashboard", "apiVersion": "dashboard.grafana.app/v2",
+                "metadata": {"name":uid,"namespace":"default"},
+                "spec":{"title":uid,"elements":{
+                    "panel-1":{"kind":"Panel","spec":{"vizConfig":{
+                        "kind":"VizConfig","group":group,
+                        "spec":{"options":{"vizConfig":{"group":"ignored-panel"}}}
+                    }}},
+                    "other":{"kind":"LibraryPanel","spec":{"vizConfig":{"group":"ignored-panel"}}}
+                }}
+            });
+            fs::write(
+                temp.path().join(format!("{uid}.json")),
+                document.to_string(),
+            )
+            .unwrap();
+        }
+        for dry_run in [true, false] {
+            let mut args = parse_resource_v2_import(&[]);
+            args.input_dir = temp.path().into();
+            args.dry_run = dry_run;
+            let mut reads = 0;
+            let mut writes = 0;
+            import_dashboards_with_request(
+                |method, path, _, payload| {
+                    if method == reqwest::Method::POST {
+                        assert_eq!(reads, usize::from(inventory != "unused"));
+                        assert_eq!(payload.unwrap()["spec"]["elements"]["panel-1"]["spec"]["vizConfig"]["group"], group);
+                        writes += 1;
+                        return Ok(payload.cloned());
+                    }
+                    assert_eq!(method, reqwest::Method::GET);
+                    if path == "/api/plugins" {
+                        reads += 1;
+                        return match inventory {
+                            "missing" => Ok(Some(json!([]))),
+                            "installed" => Ok(Some(json!([{"id":group}]))),
+                            "denied" => Err(crate::common::api_response(403, path, "private response")),
+                            "malformed" => Ok(Some(json!([{"id":null}]))),
+                            _ => panic!("unexpected plugin inventory"),
+                        };
+                    }
+                    if path.ends_with("/dashboards") {
+                        return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+                    }
+                    assert!(path.contains("/dashboards/"), "{path}");
+                    Err(crate::common::api_response(404, path, "missing"))
+                },
+                &args,
+            ).unwrap();
+            assert_eq!(reads, usize::from(inventory != "unused"));
+            assert_eq!(writes, if dry_run { 0 } else { 2 });
+        }
+    }
 }
 
 #[test]

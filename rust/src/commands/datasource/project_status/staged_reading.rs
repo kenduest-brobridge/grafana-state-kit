@@ -33,7 +33,6 @@ const DATASOURCE_SIGNAL_KEYS: &[&str] = &[
     "summary.wouldCreateOrgCount",
 ];
 
-const DATASOURCE_WARNING_MISSING_DEFAULT: &str = "missing-default";
 const DATASOURCE_WARNING_MULTIPLE_DEFAULTS: &str = "multiple-defaults";
 const DATASOURCE_WARNING_DIFF_DRIFT_CHANGED_FIELDS: &str = "diff-drift-changed-fields";
 const DATASOURCE_WARNING_DIFF_DRIFT_MISSING_LIVE: &str = "diff-drift-missing-live";
@@ -50,7 +49,6 @@ const DATASOURCE_WARNING_IMPORT_PREVIEW_ROUTED_SOURCE_ORGS: &str =
 const DATASOURCE_BLOCKER_IMPORT_PREVIEW_WOULD_BLOCK: &str = "import-preview-would-block";
 
 const DATASOURCE_EXPORT_AT_LEAST_ONE_ACTIONS: &[&str] = &["export at least one datasource"];
-const DATASOURCE_MARK_DEFAULT_ACTIONS: &[&str] = &["mark a default datasource if none is set"];
 const DATASOURCE_KEEP_SINGLE_DEFAULT_ACTIONS: &[&str] =
     &["keep exactly one datasource marked as the default"];
 const DATASOURCE_REVIEW_DIFF_DRIFT_ACTIONS: &[&str] =
@@ -170,19 +168,7 @@ impl<'a> StatusProducer for DatasourceDomainStatusInputs<'a> {
             });
         }
 
-        let mut next_actions = if defaults == 0 {
-            push_warning(
-                &mut warnings,
-                &mut signal_keys,
-                DATASOURCE_WARNING_MISSING_DEFAULT,
-                1,
-                "summary.defaultCount",
-            );
-            DATASOURCE_MARK_DEFAULT_ACTIONS
-                .iter()
-                .map(|item| (*item).to_string())
-                .collect()
-        } else if defaults > 1 {
+        let mut next_actions = if defaults > 1 {
             push_warning(
                 &mut warnings,
                 &mut signal_keys,

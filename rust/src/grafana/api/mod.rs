@@ -16,12 +16,13 @@ pub(crate) mod datasource_live_project_status;
 pub(crate) mod project_status_live;
 mod sync_live;
 
-pub(crate) use access::AccessResourceClient;
-pub(crate) use alerting::{
-    expect_object, expect_object_list, parse_template_list_response, AlertingResourceClient,
-};
+pub(crate) use access::{collect_access_pages, list_org_pages, AccessResourceClient};
+#[cfg(test)]
+pub(crate) use alerting::expect_object_list;
+pub(crate) use alerting::{expect_object, parse_template_list_response, AlertingResourceClient};
 pub(crate) use app_platform::{
-    AppPlatformApiVersion, AppPlatformResource, AppPlatformResourceClient,
+    collection_continue, collection_page, AppPlatformApiVersion, AppPlatformResource,
+    AppPlatformResourceClient,
 };
 pub(crate) use client::GrafanaApiClient;
 pub(crate) use connection::{AuthInputs, GrafanaConnection};

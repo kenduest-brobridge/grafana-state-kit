@@ -66,13 +66,7 @@ pub(super) fn collect_and_rewrite_constant_variables(
             .and_then(Value::as_str)
             .unwrap_or("constant");
         let input_base = make_constant_input_name(variable_name);
-        let count = name_counts.get(&input_base).copied().unwrap_or(0) + 1;
-        name_counts.insert(input_base.clone(), count);
-        let input_name = if count == 1 {
-            input_base
-        } else {
-            format!("{input_base}_{count}")
-        };
+        let (input_name, _) = super::inputs::reserve_input_name(input_base, &mut name_counts);
         let label = variable_object
             .get("label")
             .and_then(Value::as_str)

@@ -13,52 +13,13 @@ use super::{
 };
 
 pub(crate) fn list_dashboard_summaries_with_request<F>(
-    mut request_json: F,
+    request_json: F,
     page_size: usize,
 ) -> Result<Vec<Map<String, Value>>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let mut dashboards = Vec::new();
-    let mut seen_uids = std::collections::BTreeSet::new();
-    let mut page = 1;
-
-    loop {
-        let params = vec![
-            ("type".to_string(), "dash-db".to_string()),
-            ("limit".to_string(), page_size.to_string()),
-            ("page".to_string(), page.to_string()),
-        ];
-        let response = request_json(Method::GET, "/api/search", &params, None)?;
-        let batch = match response {
-            Some(Value::Array(batch)) => batch,
-            Some(_) => return Err(message("Unexpected search response from Grafana.")),
-            None => Vec::new(),
-        };
-
-        if batch.is_empty() {
-            break;
-        }
-
-        let batch_len = batch.len();
-        for item in batch {
-            let object =
-                value_as_object(&item, "Unexpected dashboard summary payload from Grafana.")?;
-            let uid = string_field(object, "uid", "");
-            if uid.is_empty() || seen_uids.contains(&uid) {
-                continue;
-            }
-            seen_uids.insert(uid);
-            dashboards.push(object.clone());
-        }
-
-        if batch_len < page_size {
-            break;
-        }
-        page += 1;
-    }
-
-    Ok(dashboards)
+    DashboardResourceClient::list_dashboard_summaries_with_request(request_json, page_size)
 }
 
 pub fn list_dashboard_summaries(

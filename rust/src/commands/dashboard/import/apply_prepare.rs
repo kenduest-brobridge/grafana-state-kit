@@ -8,6 +8,7 @@ use crate::dashboard::{
 };
 
 pub(super) struct PreparedImportRun {
+    pub(super) mapped: super::datasource_mapping::MappedDashboards,
     pub(super) resolved_import: super::super::LoadedImportSource,
     pub(super) metadata: Option<ExportMetadata>,
     pub(super) folders_by_uid: BTreeMap<String, FolderInventoryItem>,
@@ -22,6 +23,7 @@ pub(super) fn validate_import_args(args: &ImportArgs) -> Result<()> {
 }
 
 pub(super) fn validate_import_common_args(args: &ImportArgs) -> Result<()> {
+    super::datasource_mapping::validate_options(args)?;
     if args.table && !args.dry_run {
         return Err(message(
             "--table is only supported with --dry-run for import-dashboard.",
@@ -195,6 +197,7 @@ where
                     }
                 );
                 return Ok(PreparedImportRun {
+                    mapped: Default::default(),
                     resolved_import,
                     metadata,
                     folders_by_uid,
@@ -204,6 +207,12 @@ where
             None => discovered_dashboard_files,
         };
     Ok(PreparedImportRun {
+        mapped: super::datasource_mapping::MappedDashboards::prepare(
+            args,
+            &dashboard_files,
+            resolved_import.metadata_dir(),
+            metadata.as_ref(),
+        )?,
         resolved_import,
         metadata,
         folders_by_uid,

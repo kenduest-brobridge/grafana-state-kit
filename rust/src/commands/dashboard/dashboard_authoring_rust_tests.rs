@@ -134,7 +134,9 @@ fn publish_dashboard_with_request_posts_staged_single_file() {
                     {"uid": "prom-main", "type": "prometheus"}
                 ]))),
                 (reqwest::Method::GET, "/api/plugins") => Ok(Some(json!([]))),
-                (reqwest::Method::GET, "/api/search") => Ok(Some(json!([]))),
+                (reqwest::Method::GET, "/api/dashboards/uid/cpu-main") => {
+                    Err(crate::common::api_response(404, path, "missing"))
+                }
                 (reqwest::Method::POST, "/api/dashboards/db") => {
                     recorded
                         .lock()
@@ -156,7 +158,8 @@ fn publish_dashboard_with_request_posts_staged_single_file() {
     assert_eq!(payloads[0]["dashboard"]["uid"], "cpu-main");
     assert_eq!(payloads[0]["dashboard"]["title"], "CPU Overview");
     assert_eq!(payloads[0]["folderUid"], "infra");
-    assert_eq!(payloads[0]["overwrite"], true);
+    assert_eq!(payloads[0]["overwrite"], false);
+    assert!(payloads[0]["dashboard"].get("version").is_none());
     assert_eq!(payloads[0]["message"], "Promote CPU dashboard");
 }
 
@@ -195,7 +198,9 @@ fn publish_dashboard_with_request_omits_general_folder_uid() {
         move |method, path, _params, payload: Option<&Value>| match (method, path) {
             (reqwest::Method::GET, "/api/datasources") => Ok(Some(json!([]))),
             (reqwest::Method::GET, "/api/plugins") => Ok(Some(json!([]))),
-            (reqwest::Method::GET, "/api/search") => Ok(Some(json!([]))),
+            (reqwest::Method::GET, "/api/dashboards/uid/cpu-main") => {
+                Err(crate::common::api_response(404, path, "missing"))
+            }
             (reqwest::Method::POST, "/api/dashboards/db") => {
                 recorded
                     .lock()

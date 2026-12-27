@@ -11,11 +11,134 @@ use clap::builder::styling::AnsiColor;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn journey_dashboard_get_accepts_a_uid_without_an_output_file() {
+    let parse = |args: &[&str]| {
+        CliArgs::try_parse_from(
+            ["grafana-util", "dashboard", "get"]
+                .into_iter()
+                .chain(args.iter().copied()),
+        )
+    };
+    parse(&["cpu"]).unwrap();
+    parse(&["cpu", "--output", "draft.json"]).unwrap();
+    parse(&["--dashboard-uid", "cpu", "--output", "draft.json"]).unwrap();
+    assert!(parse(&[]).is_err());
+    assert!(parse(&["cpu", "--dashboard-uid", "other"]).is_err());
+}
+
+#[test]
+fn engineer_paths_keep_legacy_flags_and_reject_ambiguous_sources() {
+    for domain in ["dashboard", "datasource", "alert"] {
+        for verb in ["diff", "import"] {
+            let help = maybe_render_unified_help_from_os_args(
+                ["grafana-util", domain, verb, "--help"],
+                false,
+            )
+            .unwrap();
+            assert!(help.contains("[PATH]"), "{domain} {verb}");
+            let flag = if verb == "diff" && domain != "dashboard" {
+                "--diff-dir"
+            } else {
+                "--input-dir"
+            };
+            let parse = |args: &[&str]| {
+                CliArgs::try_parse_from(
+                    ["grafana-util", domain, verb]
+                        .into_iter()
+                        .chain(args.iter().copied()),
+                )
+            };
+            let dry = if verb == "import" {
+                vec!["--dry-run"]
+            } else {
+                vec![]
+            };
+            parse(&[&["root", "--output-format", "json"][..], &dry].concat()).unwrap();
+            parse(&[flag, "root"]).unwrap();
+            if domain != "alert" {
+                parse(&["--local"]).unwrap();
+            }
+            assert!(parse(&["root", flag, "root"]).is_err());
+            assert!(parse(&[flag, "root", "other"]).is_err());
+            assert!(parse(&["root", "--local"]).is_err());
+            assert!(parse(&["root", "extra"]).is_err());
+        }
+    }
+}
+
+#[test]
+fn engineer_shortcuts_keep_route_preview_separate() {
+    for args in [
+        vec!["alert", "plan", "a", "--desired-dir", "b"],
+        vec!["alert", "apply", "--plan-file", "a"],
+        vec!["alert", "import", "a", "--output-format", "json"],
+    ] {
+        assert!(CliArgs::try_parse_from(["grafana-util"].into_iter().chain(args)).is_err());
+    }
+    for args in [
+        vec!["alert", "list"],
+        vec!["alert", "plan", "rules", "--save-plan", "plan.json"],
+        vec!["alert", "preview", "--help"],
+        vec!["status", "resource", "summary", "--help"],
+    ] {
+        let result = CliArgs::try_parse_from(["grafana-util"].into_iter().chain(args.clone()));
+        if args.contains(&"--help") {
+            let help = result.unwrap_err();
+            assert_eq!(help.kind(), clap::error::ErrorKind::DisplayHelp);
+            assert!(help.to_string().contains(if args[0] == "alert" {
+                "preview-route"
+            } else {
+                "non-importable"
+            }));
+        } else {
+            result.unwrap();
+        }
+    }
+}
+
+#[test]
+fn artifact_guard_help_distinguishes_restore_and_advanced_tasks() {
+    for (domain, expected) in [
+        (
+            "export",
+            vec!["raw/", "share/", "secrets", "cannot be restored"],
+        ),
+        (
+            "workspace",
+            vec![
+                "Advanced:",
+                "workspace ci --help",
+                "dashboard policy --help",
+            ],
+        ),
+        ("dashboard", vec!["Advanced:", "policy"]),
+    ] {
+        let help =
+            maybe_render_unified_help_from_os_args(["grafana-util", domain, "--help"], false)
+                .unwrap();
+        for item in expected {
+            assert!(help.contains(item), "{help}");
+        }
+    }
+}
+
+#[test]
+fn workspace_help_shows_direct_import_and_saved_plan_workflow() {
+    let help =
+        maybe_render_unified_help_from_os_args(["grafana-util", "workspace", "--help"], false)
+            .unwrap();
+    for term in ["import-resource", "--save-plan FILE", "--live FILE"] {
+        assert!(help.contains(term), "{help}");
+    }
+}
+
+#[test]
 fn unified_help_mentions_common_surfaces_without_legacy_dashboard_paths() {
     let help = render_unified_help_text(false);
     assert!(help.contains("Start Here:"));
-    assert!(help.contains("Read & Export:"));
-    assert!(help.contains("Review & Apply:"));
+    assert!(help.contains("Manage Resources:"));
+    assert!(help.contains("Batch Changes:"));
+    assert!(help.contains("grafana-util alert list --profile dev"));
     assert!(help.contains("Suggested flow:"));
     assert!(help.contains("grafana-util --version"));
     assert!(help.contains("grafana-util status live --url http://localhost:3000"));
@@ -435,6 +558,8 @@ fn status_live_help_groups_options_by_purpose() {
     let help =
         maybe_render_unified_help_from_os_args(["grafana-util", "status", "live", "--help"], false)
             .expect("expected status live help");
+    assert!(help.contains("dashboards, datasources, alerts and access"));
+    assert!(help.contains("Sync or Promotion"));
     for heading in [
         "Help Options:",
         "Connection Options:",
@@ -773,7 +898,8 @@ fn alert_short_help_uses_flat_task_groups_only() {
         maybe_render_unified_help_from_os_args(["grafana-util", "alert", "-h"], false).unwrap();
     assert!(help.contains("Inventory:"));
     assert!(help.contains("Backup & Compare:"));
-    assert!(help.contains("Author Desired State:"));
+    assert!(help.contains("Edit Local Files:"));
+    assert!(help.contains("--save-plan FILE"));
     assert!(help.contains("Review & Apply:"));
     assert!(help.contains("list-rules"));
     assert!(help.contains("list-contact-points"));

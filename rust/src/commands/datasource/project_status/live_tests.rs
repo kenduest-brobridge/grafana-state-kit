@@ -275,7 +275,7 @@ fn build_datasource_live_project_status_tracks_live_list_and_org_fields() {
 }
 
 #[test]
-fn build_datasource_live_project_status_flags_missing_default_from_live_list() {
+fn live_inventory_accepts_explicit_datasources_without_a_default() {
     let datasources = vec![
         live_datasource(
             1,
@@ -299,21 +299,8 @@ fn build_datasource_live_project_status_flags_missing_default_from_live_list() {
     let domain = serde_json::to_value(domain).unwrap();
 
     assert_eq!(domain["status"], json!("ready"));
-    assert_eq!(domain["warningCount"], json!(1));
-    assert_eq!(
-        domain["warnings"],
-        json!([
-            {
-                "kind": "missing-default",
-                "count": 1,
-                "source": "live.defaultCount",
-            }
-        ])
-    );
-    assert_eq!(
-        domain["nextActions"],
-        json!(["mark a default datasource in Grafana"])
-    );
+    assert_eq!(domain["warnings"], json!([]));
+    assert_eq!(domain["nextActions"], json!([]));
     assert_eq!(
         domain["sourceKinds"],
         json!(["live-datasource-list", "live-org-read"])

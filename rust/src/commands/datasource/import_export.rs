@@ -115,13 +115,23 @@ pub(crate) fn import_datasources_with_client(
         args.update_existing_only,
         secret_values.as_ref(),
     )?;
-    for request in &plan.requests {
-        client.request_json(
-            request.method.clone(),
-            &request.path,
-            &[],
-            Some(&request.payload),
-        )?;
+    let mut progress = crate::common::ImportProgress::new(plan.requests.len());
+    for (index, request) in plan.requests.iter().enumerate() {
+        let id = request.payload["uid"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .or_else(|| request.payload["name"].as_str())
+            .unwrap_or_default();
+        progress.start(index, id);
+        client
+            .request_json(
+                request.method.clone(),
+                &request.path,
+                &[],
+                Some(&request.payload),
+            )
+            .inspect_err(|_| progress.report("Datasource"))?;
+        progress.acknowledge();
     }
     println!(
         "Imported {} datasource(s) from {}; updated {}, skipped {}, blocked {}",
@@ -226,6 +236,7 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
             }
         }
         let scoped_args = DatasourceImportArgs {
+            path: None,
             common: args.common.clone(),
             input_dir: Some(plan.input_dir.clone()),
             local: false,

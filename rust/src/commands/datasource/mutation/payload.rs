@@ -417,12 +417,14 @@ pub(crate) fn fetch_datasource_by_uid_if_exists(
         &[],
         None,
     ) {
-        Ok(Some(value)) => value
-            .as_object()
-            .cloned()
-            .map(Some)
-            .ok_or_else(|| message(format!("Unexpected datasource payload for UID {uid}."))),
-        Ok(None) => Ok(None),
+        Ok(Some(Value::Object(object)))
+            if object.get("uid").and_then(Value::as_str) == Some(uid) =>
+        {
+            Ok(Some(object))
+        }
+        Ok(_) => Err(message(format!(
+            "Expected datasource payload with matching UID {uid}."
+        ))),
         Err(error) if error.status_code() == Some(404) => Ok(None),
         Err(error) => Err(error),
     }

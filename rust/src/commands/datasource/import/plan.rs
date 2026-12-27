@@ -38,12 +38,11 @@ fn datasource_record_identity(record: &DatasourceImportRecord) -> String {
     }
 }
 
-pub(crate) fn target_evidence_from_datasource(
-    target_uid: &str,
+fn target_evidence_from_datasource(
     datasource: &Map<String, Value>,
 ) -> DatasourceUpdateTargetEvidence {
     DatasourceUpdateTargetEvidence {
-        uid: string_field(datasource, "uid", target_uid),
+        uid: string_field(datasource, "uid", ""),
         version: datasource.get("version").and_then(Value::as_i64),
         read_only: datasource
             .get("readOnly")
@@ -67,7 +66,7 @@ pub(crate) fn fetch_update_target_evidence(
             "Datasource import update for {identity} matched UID {target_uid}, but the full target datasource could not be fetched."
         ))
     })?;
-    Ok(target_evidence_from_datasource(target_uid, &target))
+    Ok(target_evidence_from_datasource(&target))
 }
 
 fn build_update_payload(
@@ -142,6 +141,12 @@ where
             "would-update" => {
                 let identity = datasource_record_identity(record);
                 let target = resolve_update_target(&matching.target_uid, &identity)?;
+                if target.uid.is_empty() || target.uid != matching.target_uid {
+                    return Err(message(format!(
+                        "Datasource import for {identity} expected target UID {}.",
+                        matching.target_uid
+                    )));
+                }
                 let payload = build_update_payload(record, secret_values, &target)?;
                 requests.push(PreparedDatasourceImportRequest {
                     method: Method::PUT,
@@ -183,6 +188,34 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn resource_guard_datasource_import_rejects_redirected_update() {
+        let record = DatasourceImportRecord {
+            uid: "source".to_string(),
+            name: "Ops".to_string(),
+            datasource_type: "prometheus".to_string(),
+            ..Default::default()
+        };
+        let live = json!({"uid":"source","name":"Ops"});
+        for uid in ["other", ""] {
+            let plan = prepare_datasource_import_plan_with_target_resolver(
+                std::slice::from_ref(&record),
+                std::slice::from_ref(live.as_object().unwrap()),
+                true,
+                false,
+                None,
+                |_, _| {
+                    Ok(DatasourceUpdateTargetEvidence {
+                        uid: uid.to_string(),
+                        version: Some(4),
+                        read_only: false,
+                    })
+                },
+            );
+            assert!(plan.is_err(), "accepted unexpected target {uid}");
+        }
+    }
 
     #[test]
     fn import_update_encodes_uid_route_and_preserves_payload_identity() {

@@ -472,6 +472,18 @@ fn dashboard_plan_blocks_git_sync_managed_update_targets() {
         .unwrap();
 
     assert_eq!(action.action, "blocked-target");
+    assert!(action
+        .review_hints
+        .iter()
+        .any(|hint| hint == "Edit the source repository."));
+    assert!(render_plan_text(&report, false)
+        .join("\n")
+        .contains("Edit the source repository."));
+    assert!(
+        render_plan_table(&report, false, false, &["blocked_reason".into()])
+            .join("\n")
+            .contains("Edit the source repository.")
+    );
     assert_eq!(action.status, "blocked");
     assert_eq!(
         action.blocked_reason.as_deref(),
@@ -665,6 +677,41 @@ fn dashboard_plan_can_match_folder_permission_by_path_fallback() {
     assert_eq!(action.action, "same");
     assert_eq!(action.match_basis, "uid-then-path");
     assert_eq!(action.target_uid.as_deref(), Some("dest-infra"));
+}
+
+#[test]
+fn classic_target_plan_checks_local_uids_omitted_from_search() {
+    let temp = tempdir().unwrap();
+    let args = make_plan_args(write_single_scope_with_folder_permissions(temp.path()));
+    for status in [200, 403, 404] {
+        let input = collect_plan_input_with_request(&args, &mut |method, path, _, _| match (
+            method, path,
+        ) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id":1,"name":"Main Org."}))),
+            (Method::GET, "/api/datasources" | "/api/search") => Ok(Some(json!([]))),
+            (Method::GET, "/api/dashboards/uid/cpu-main") if status == 200 => Ok(Some(json!({
+                "dashboard":{"uid":"cpu-main","title":"Live CPU"},
+                "meta":{"provisioned":true}
+            }))),
+            (Method::GET, "/api/dashboards/uid/cpu-main") => {
+                Err(crate::common::api_response(status, path, "failed"))
+            }
+            _ => panic!("Unexpected request: {path}"),
+        });
+        if status == 403 {
+            assert_eq!(input.unwrap_err().status_code(), Some(403));
+        } else {
+            let report = build_dashboard_plan(input.unwrap());
+            assert_eq!(
+                report.actions[0].action,
+                if status == 200 {
+                    "blocked-target"
+                } else {
+                    "would-create"
+                }
+            );
+        }
+    }
 }
 
 #[test]

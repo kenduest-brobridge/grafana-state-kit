@@ -32,39 +32,7 @@ pub(crate) struct ProjectStatusAlertSurfaceDocuments {
     pub(crate) mute_timings: Option<Value>,
     pub(crate) policies: Option<Value>,
     pub(crate) templates: Option<Value>,
-}
-
-fn request_json_best_effort_with_request<F>(
-    request_json: &mut F,
-    path: &str,
-    params: &[(String, String)],
-) -> Option<Value>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    match request_json(Method::GET, path, params, None).ok().flatten() {
-        Some(Value::Null) => None,
-        other => other,
-    }
-}
-
-fn request_object_list_with_request<F>(
-    request_json: &mut F,
-    path: &str,
-    params: &[(String, String)],
-    error_message: &str,
-) -> Result<Vec<Map<String, Value>>>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    match request_json(Method::GET, path, params, None)? {
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| Ok(value_as_object(item, error_message)?.clone()))
-            .collect(),
-        Some(_) => Err(message(error_message)),
-        None => Ok(Vec::new()),
-    }
+    pub(crate) errors: Vec<String>,
 }
 
 pub(crate) fn project_status_timestamp_from_object(object: &Map<String, Value>) -> Option<&str> {
@@ -204,6 +172,7 @@ where
                     &mut request_json,
                     &inputs.dashboard_summaries,
                 )
+                .expect("valid history response in status fixture")
             } else {
                 None
             };
@@ -239,7 +208,6 @@ where
     }
 }
 
-#[cfg(test)]
 fn first_dashboard_uid(dashboard_summaries: &[Map<String, Value>]) -> Option<&str> {
     dashboard_summaries.iter().find_map(|summary| {
         summary
@@ -336,12 +304,7 @@ pub(crate) fn list_visible_orgs_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    request_object_list_with_request(
-        request_json,
-        "/api/orgs",
-        &[],
-        "Unexpected /api/orgs payload from Grafana.",
-    )
+    super::list_org_pages(request_json)
 }
 
 #[cfg(test)]
@@ -366,116 +329,117 @@ where
 pub(crate) fn latest_dashboard_version_timestamp(
     client: &JsonHttpClient,
     dashboard_summaries: &[Map<String, Value>],
-) -> Option<String> {
-    DashboardResourceClient::new(client).latest_dashboard_version_timestamp(dashboard_summaries)
+) -> Result<Option<String>> {
+    let dashboard = DashboardResourceClient::new(client);
+    latest_dashboard_version_timestamp_with_request(
+        |method, path, params, payload| dashboard.request_json(method, path, params, payload),
+        dashboard_summaries,
+    )
 }
 
-#[cfg(test)]
 pub(crate) fn latest_dashboard_version_timestamp_with_request<F>(
     mut request_json: F,
     dashboard_summaries: &[Map<String, Value>],
-) -> Option<String>
+) -> Result<Option<String>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let uid = first_dashboard_uid(dashboard_summaries)?;
-    let path = format!("/api/dashboards/uid/{uid}/versions");
-    let params = vec![("limit".to_string(), "1".to_string())];
-    let response = request_json(Method::GET, &path, &params, None)
-        .ok()
-        .flatten()?;
-    let versions = match response {
-        Value::Array(items) => items,
-        Value::Object(object) => object
-            .get("versions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default(),
-        _ => Vec::new(),
+    let Some(uid) = first_dashboard_uid(dashboard_summaries) else {
+        return Ok(None);
     };
-    versions
-        .first()
-        .and_then(Value::as_object)
-        .and_then(project_status_timestamp_from_object)
-        .map(str::to_string)
+    let path = format!(
+        "/api/dashboards/uid/{}/versions",
+        crate::common::encode_resource_path_segment(uid)
+    );
+    let params = vec![("limit".to_string(), "1".to_string())];
+    let response = match request_json(Method::GET, &path, &params, None) {
+        Err(error) if error.status_code() == Some(404) => return Ok(None),
+        result => result?.ok_or_else(|| message("Empty dashboard versions response."))?,
+    };
+    let versions = response
+        .get("versions")
+        .unwrap_or(&response)
+        .as_array()
+        .ok_or_else(|| message("Unexpected dashboard versions payload from Grafana."))?;
+    let Some(first) = versions.first() else {
+        return Ok(None);
+    };
+    let row = value_as_object(first, "Unexpected dashboard version entry.")?;
+    Ok(project_status_timestamp_from_object(row).map(str::to_owned))
 }
 
 pub(crate) fn load_alert_surface_documents(
     client: &JsonHttpClient,
 ) -> ProjectStatusAlertSurfaceDocuments {
     let alerting = AlertingResourceClient::new(client);
-    ProjectStatusAlertSurfaceDocuments {
-        rules: request_json_best_effort_with_request(
-            &mut |method, path, params, payload| {
-                alerting.request_json(method, path, params, payload)
-            },
-            "/api/v1/provisioning/alert-rules",
-            &[],
-        ),
-        contact_points: request_json_best_effort_with_request(
-            &mut |method, path, params, payload| {
-                alerting.request_json(method, path, params, payload)
-            },
-            "/api/v1/provisioning/contact-points",
-            &[],
-        ),
-        mute_timings: request_json_best_effort_with_request(
-            &mut |method, path, params, payload| {
-                alerting.request_json(method, path, params, payload)
-            },
-            "/api/v1/provisioning/mute-timings",
-            &[],
-        ),
-        policies: request_json_best_effort_with_request(
-            &mut |method, path, params, payload| {
-                alerting.request_json(method, path, params, payload)
-            },
-            "/api/v1/provisioning/policies",
-            &[],
-        ),
-        templates: request_json_best_effort_with_request(
-            &mut |method, path, params, payload| {
-                alerting.request_json(method, path, params, payload)
-            },
-            "/api/v1/provisioning/templates",
-            &[],
-        ),
+    load_alert_surface_documents_with_request(&mut |method, path, params, payload| {
+        alerting.request_json(method, path, params, payload)
+    })
+}
+
+// Reports are frequently saved or shared. Do not include remote bodies or URLs.
+pub(crate) fn read_diagnostic(error: &crate::common::GrafanaCliError) -> String {
+    if let Some(code) = error.status_code() {
+        let guidance = match code {
+            401 => "check authentication",
+            403 => "check read permissions for the selected organization",
+            404 => "check the requested API or resource",
+            429 => "rate limited, retry later",
+            500..=599 => "check Grafana service health",
+            _ => "check the request",
+        };
+        return format!("HTTP {code}: {guidance}");
+    }
+    match error {
+        crate::common::GrafanaCliError::Context { source, .. } => read_diagnostic(source),
+        crate::common::GrafanaCliError::Http(e) if e.is_timeout() => {
+            "Grafana request timed out".into()
+        }
+        crate::common::GrafanaCliError::Http(_) => "Check Grafana connectivity and TLS".into(),
+        crate::common::GrafanaCliError::Json(_) => "Invalid JSON from Grafana".into(),
+        _ => "Unexpected Grafana response. Check the endpoint and response format.".into(),
     }
 }
 
-#[cfg(test)]
 pub(crate) fn load_alert_surface_documents_with_request<F>(
     request_json: &mut F,
 ) -> ProjectStatusAlertSurfaceDocuments
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    let mut errors = Vec::new();
+    let mut read = |resource: &str| {
+        let path = format!("/api/v1/provisioning/{resource}");
+        match request_json(Method::GET, &path, &[], None) {
+            Ok(Some(Value::Null)) if resource == "templates" => None,
+            Ok(Some(value))
+                if match resource {
+                    "policies" => value.is_object(),
+                    _ => value
+                        .as_array()
+                        .is_some_and(|rows| rows.iter().all(Value::is_object)),
+                } =>
+            {
+                Some(value)
+            }
+            Err(error) if error.status_code() == Some(404) => None,
+            Err(error) => {
+                errors.push(format!("{path}: {}", read_diagnostic(&error)));
+                None
+            }
+            Ok(_) => {
+                errors.push(format!("{path}: unexpected Grafana response"));
+                None
+            }
+        }
+    };
     ProjectStatusAlertSurfaceDocuments {
-        rules: request_json_best_effort_with_request(
-            request_json,
-            "/api/v1/provisioning/alert-rules",
-            &[],
-        ),
-        contact_points: request_json_best_effort_with_request(
-            request_json,
-            "/api/v1/provisioning/contact-points",
-            &[],
-        ),
-        mute_timings: request_json_best_effort_with_request(
-            request_json,
-            "/api/v1/provisioning/mute-timings",
-            &[],
-        ),
-        policies: request_json_best_effort_with_request(
-            request_json,
-            "/api/v1/provisioning/policies",
-            &[],
-        ),
-        templates: request_json_best_effort_with_request(
-            request_json,
-            "/api/v1/provisioning/templates",
-            &[],
-        ),
+        rules: read("alert-rules"),
+        contact_points: read("contact-points"),
+        mute_timings: read("mute-timings"),
+        policies: read("policies"),
+        templates: read("templates"),
+        errors,
     }
 }
 

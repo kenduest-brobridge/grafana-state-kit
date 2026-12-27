@@ -31,6 +31,16 @@ fn render_dashboard_subcommand_help_text(subcommand_name: &str, colorize: bool) 
         });
     command = configured;
     let subcommand = command.find_subcommand_mut(canonical_name)?;
+    // Keep dashboard examples, but use the public parser for positional inputs.
+    if matches!(canonical_name, "import" | "diff") {
+        let unified = CliArgs::command();
+        let public = unified
+            .find_subcommand("dashboard")?
+            .find_subcommand(canonical_name)?;
+        *subcommand = public
+            .clone()
+            .after_help(subcommand.get_after_help()?.clone());
+    }
     let mut output = Vec::new();
     subcommand.write_long_help(&mut output).ok()?;
     let text = String::from_utf8(output).ok()?;

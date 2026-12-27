@@ -58,10 +58,30 @@ pub struct EditLiveArgs {
 pub struct GetArgs {
     #[command(flatten)]
     pub common: CommonCliArgs,
-    #[arg(long = "dashboard-uid", help = "Live Grafana dashboard UID to fetch.")]
-    pub dashboard_uid: String,
-    #[arg(long, help = "Write the fetched dashboard draft to this file path.")]
-    pub output: PathBuf,
+    #[arg(
+        value_name = "UID",
+        conflicts_with = "dashboard_uid",
+        required_unless_present = "dashboard_uid",
+        help = "Print a dashboard draft as JSON. Use --output to save it instead."
+    )]
+    pub uid: Option<String>,
+    #[arg(
+        long = "dashboard-uid",
+        requires = "output",
+        help = "Existing file workflow. Specify the UID and --output."
+    )]
+    pub dashboard_uid: Option<String>,
+    #[arg(
+        long,
+        conflicts_with = "output",
+        help = "Print only the UID and management source as JSON (api-managed, git-sync-managed, file-provisioned, or managed-unknown)."
+    )]
+    pub ownership: bool,
+    #[arg(
+        long,
+        help = "Write the draft to a new file without overwriting an existing one."
+    )]
+    pub output: Option<PathBuf>,
 }
 
 /// Arguments for cloning one live dashboard into a local draft file.
@@ -394,6 +414,7 @@ pub struct DiffArgs {
     #[arg(
         long = "input-dir",
         default_value = "",
+        value_parser = super::super::cli_defs_shared::artifact_path_parser(),
         hide_default_value = true,
         help = "Compare dashboards from this directory against Grafana. Point this to the raw/ export directory explicitly, or use with --input-format provisioning for a provisioning root or its dashboards/ subdirectory."
     )]
@@ -431,6 +452,11 @@ pub struct DiffArgs {
         help = "Override the destination Grafana folder UID when comparing imported dashboards."
     )]
     pub import_folder_uid: Option<String>,
+    #[arg(
+        long,
+        help = "Ignore only the dashboard's top-level version when comparing revisions."
+    )]
+    pub ignore_version: bool,
     #[arg(
         long,
         default_value_t = 3,

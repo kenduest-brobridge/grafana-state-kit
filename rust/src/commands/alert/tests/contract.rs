@@ -16,6 +16,62 @@ use std::path::Path;
 use tempfile::tempdir;
 
 #[test]
+fn resource_guard_alert_import_validates_all_files_before_policy_write() {
+    let dir = tempdir().unwrap();
+    fs::write(dir.path().join("a.json"), r#"{"receiver":"first"}"#).unwrap();
+    let args = super::parse_cli_from([
+        "grafana-util alert",
+        "import",
+        "--url",
+        "http://127.0.0.1:0",
+        "--token",
+        "fixture",
+        "--input-dir",
+        dir.path().to_str().unwrap(),
+    ]);
+    for (last, expected) in [
+        (r#"{"receiver":"second"}"#, "Multiple notification policy"),
+        ("{}", "Cannot determine alerting resource kind"),
+    ] {
+        fs::write(dir.path().join("b.json"), last).unwrap();
+        let error = super::run_alert_cli(args.clone()).unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn resource_guard_alert_nested_paths_keep_index_available_for_manifest() {
+    let item = json!({"name":"index.json", "folderUID":"index.json", "uid":"a"});
+    for path in [
+        crate::alert::build_template_output_path,
+        crate::alert::build_mute_timing_output_path,
+        build_contact_point_output_path,
+        build_rule_output_path,
+    ] {
+        let dir = tempdir().unwrap();
+        let output = path(dir.path(), item.as_object().unwrap(), false);
+        fs::create_dir_all(output.parent().unwrap()).unwrap();
+        fs::write(&output, "{}").unwrap();
+        fs::write(dir.path().join("index.json"), "[]").unwrap();
+        assert_eq!(fs::read_to_string(output).unwrap(), "{}");
+    }
+}
+
+#[test]
+fn resource_guard_alert_names_never_use_reserved_index_files() {
+    let item = json!({"name":"index"});
+    for flat in [false, true] {
+        for path in [
+            crate::alert::build_template_output_path,
+            crate::alert::build_mute_timing_output_path,
+        ] {
+            let output = path(Path::new("raw"), item.as_object().unwrap(), flat);
+            assert_ne!(output.file_name().unwrap(), "index.json");
+        }
+    }
+}
+
+#[test]
 fn build_rule_output_path_keeps_folder_structure() {
     let rule = json!({
         "folderUID": "infra folder",

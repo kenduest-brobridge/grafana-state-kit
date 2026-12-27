@@ -29,9 +29,9 @@ pub use self::cli::{
     ProjectStatusCliArgs, ProjectStatusLiveArgs, ProjectStatusOutputFormat,
     ProjectStatusStagedArgs, ProjectStatusSubcommand,
 };
-pub(crate) use self::cli::{PROJECT_STATUS_LIVE_HELP_TEXT, PROJECT_STATUS_STAGED_HELP_TEXT};
-
-pub(crate) const PROJECT_STATUS_DOMAIN_COUNT: usize = 6;
+pub(crate) use self::cli::{
+    LIVE_ABOUT, PROJECT_STATUS_LIVE_HELP_TEXT, PROJECT_STATUS_STAGED_HELP_TEXT,
+};
 
 pub(crate) fn staged_args_to_overview_args(args: &ProjectStatusStagedArgs) -> OverviewArgs {
     OverviewArgs {

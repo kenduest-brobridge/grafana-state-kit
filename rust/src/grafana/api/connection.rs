@@ -99,15 +99,20 @@ impl GrafanaConnection {
     }
 
     pub(crate) fn build_http_client(&self) -> Result<JsonHttpClient> {
-        JsonHttpClient::new_with_ca_cert(
-            JsonHttpClientConfig {
-                base_url: self.base_url.clone(),
-                headers: self.headers.clone(),
-                timeout_secs: self.timeout_secs,
-                verify_ssl: self.verify_ssl,
-            },
-            self.ca_cert.as_deref(),
-        )
+        JsonHttpClient::new_with_ca_cert(self.http_config(), self.ca_cert.as_deref())
+    }
+
+    pub(crate) fn single_attempt_client(&self) -> Result<JsonHttpClient> {
+        JsonHttpClient::single_attempt(self.http_config(), self.ca_cert.as_deref())
+    }
+
+    fn http_config(&self) -> JsonHttpClientConfig {
+        JsonHttpClientConfig {
+            base_url: self.base_url.clone(),
+            headers: self.headers.clone(),
+            timeout_secs: self.timeout_secs,
+            verify_ssl: self.verify_ssl,
+        }
     }
 }
 

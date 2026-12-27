@@ -132,6 +132,8 @@ pub(crate) struct DashboardHistoryDiffDocument {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DashboardRestorePreview {
+    pub current_id: Option<i64>,
+    pub restored_dashboard: serde_json::Map<String, Value>,
     pub current_version: i64,
     pub current_title: String,
     pub restored_title: String,

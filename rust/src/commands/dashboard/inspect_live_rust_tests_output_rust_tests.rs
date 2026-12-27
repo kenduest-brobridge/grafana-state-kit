@@ -132,8 +132,8 @@ fn inspect_live_dashboards_with_request_writes_governance_json_to_output_file_ma
         output["dashboardDependencies"][0]["provenance"],
         json!([
             "ownership=git-sync-managed",
-            "managedBy{kind=repo,id=grafana-dashboard-repo}",
-            "managedRepository{name=platform-dashboards}"
+            "managedBy=present",
+            "managedRepository=present"
         ])
     );
 }

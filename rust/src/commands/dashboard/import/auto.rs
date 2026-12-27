@@ -45,6 +45,8 @@ pub(super) struct ResolvedAutoImport {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct DashboardImportInventory {
     pub(super) raw: bool,
+    unindexed_raw_dir: Option<PathBuf>,
+    unindexed_v2_dir: Option<PathBuf>,
     pub(super) provisioning: bool,
     pub(super) resource_v1: bool,
     pub(super) resource_v2: bool,
@@ -130,6 +132,7 @@ fn classify_document(
     expected_lane: Option<IndexedLane>,
 ) -> Result<()> {
     let document = read_json(path)?;
+    crate::dashboard::files::check_restore_input(&document)?;
     if document
         .as_object()
         .is_some_and(|object| object.contains_key("__inputs") || object.contains_key("__requires"))
@@ -205,11 +208,88 @@ fn classify_document(
     Ok(())
 }
 
-fn resolve_indexed_path(root: &Path, canonical_root: &Path, value: &str) -> Result<PathBuf> {
-    let indexed_path = PathBuf::from(value);
-    reject_indexed_path_symlinks(root, &indexed_path)?;
+// Older indexes may include the relative --output-dir before the variant.
+pub(super) fn indexed_path<'a>(root: &Path, path: &'a Path) -> Result<&'a Path> {
+    if path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return Ok(path);
+    }
+    let starts_with_lane = path.starts_with("raw")
+        || path.starts_with("classic")
+        || path.starts_with("resource-v1")
+        || path.starts_with("resource-v2")
+        || path.starts_with("provisioning");
+    for prefix in path
+        .ancestors()
+        .skip(1)
+        .take_while(|p| !p.as_os_str().is_empty())
+    {
+        if !root.ends_with(prefix) {
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(prefix) else {
+            continue;
+        };
+        if ![
+            "raw",
+            "provisioning",
+            "classic",
+            "resource-v1",
+            "resource-v2",
+        ]
+        .iter()
+        .any(|lane| relative.starts_with(lane))
+        {
+            continue;
+        }
+        if root.join(path).try_exists()? {
+            if starts_with_lane && !root.join(relative).try_exists()? {
+                return Ok(path);
+            }
+            return Err(message(
+                "Ambiguous dashboard index path. Select the intended export directory explicitly.",
+            ));
+        }
+        return Ok(relative);
+    }
+    Ok(path)
+}
+
+pub(super) fn resolve_indexed_path(
+    root: &Path,
+    canonical_root: &Path,
+    value: &str,
+    index: &Value,
+    variant: &str,
+) -> Result<PathBuf> {
+    let original = Path::new(value);
+    let mut indexed_path = indexed_path(root, original)?;
+    // A moved relative export can prove its old prefix via the variant index.
+    if indexed_path == original
+        && original.is_relative()
+        && !original.components().any(|c| c == Component::ParentDir)
+        && matches!(variant, "raw" | "provisioning")
+    {
+        if let Some(recorded) = index["variants"][variant]
+            .as_str()
+            .map(Path::new)
+            .filter(|p| p.ends_with(Path::new(variant).join("index.json")))
+        {
+            if let Some(prefix) = recorded.parent().and_then(Path::parent) {
+                if let Ok(relative) = original.strip_prefix(prefix) {
+                    if relative != original && relative.starts_with(variant) {
+                        reject_indexed_path_symlinks(root, original)?;
+                        if root.join(original).try_exists()? {
+                            return Err(message("Ambiguous dashboard index path. Select the intended export directory explicitly."));
+                        }
+                        indexed_path = relative;
+                    }
+                }
+            }
+        }
+    }
+    reject_indexed_path_symlinks(root, indexed_path)?;
     let candidate = if indexed_path.is_absolute() {
-        indexed_path
+        indexed_path.to_path_buf()
     } else {
         root.join(indexed_path)
     };
@@ -260,7 +340,7 @@ fn reject_indexed_path_symlinks(root: &Path, indexed_path: &Path) -> Result<()> 
         match fs::symlink_metadata(&current) {
             Ok(metadata) if metadata.file_type().is_symlink() => {
                 return Err(message(format!(
-                    "Dashboard auto-detection does not follow symbolic links: {}",
+                    "Dashboard index does not follow symbolic links: {}",
                     current.display()
                 )))
             }
@@ -268,6 +348,55 @@ fn reject_indexed_path_symlinks(root: &Path, indexed_path: &Path) -> Result<()> 
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
             Err(error) => return Err(error.into()),
         }
+    }
+    Ok(())
+}
+
+pub(in crate::dashboard) fn verify_export_variant(
+    root: &Path,
+    directory: &Path,
+    variant: &str,
+) -> Result<()> {
+    let mismatch = || {
+        message(format!(
+        "Dashboard export index does not match {}. Check for missing or extra files, or explicitly select the intended directory.",
+        directory.display()
+    ))
+    };
+    let index_path = root.join("index.json");
+    if index_path.is_symlink() || !index_path.is_file() {
+        return Err(mismatch());
+    }
+    let index = read_json(&index_path)?;
+    if index["kind"] != crate::dashboard::ROOT_INDEX_KIND
+        || index["schemaVersion"] != crate::dashboard::TOOL_SCHEMA_VERSION
+    {
+        return Err(mismatch());
+    }
+    let canonical_root = fs::canonicalize(root)?;
+    let key = format!("{variant}_path");
+    let mut expected = BTreeSet::new();
+    for item in index["items"].as_array().ok_or_else(mismatch)? {
+        let path = item[&key].as_str().ok_or_else(mismatch)?;
+        if !expected.insert(resolve_indexed_path(
+            root,
+            &canonical_root,
+            path,
+            &index,
+            variant,
+        )?) {
+            return Err(mismatch());
+        }
+    }
+    let mut files = Vec::new();
+    collect_json_files(directory, &mut files)?;
+    for path in files {
+        if !expected.remove(&fs::canonicalize(path)?) {
+            return Err(mismatch());
+        }
+    }
+    if !expected.is_empty() {
+        return Err(mismatch());
     }
     Ok(())
 }
@@ -312,7 +441,8 @@ fn inventory_from_export_index(root: &Path) -> Result<Option<DashboardImportInve
             let Some(path) = item.get(lane.field_name()).and_then(Value::as_str) else {
                 continue;
             };
-            let resolved = resolve_indexed_path(root, &canonical_root, path)?;
+            let variant = lane.field_name().trim_end_matches("_path");
+            let resolved = resolve_indexed_path(root, &canonical_root, path, &index, variant)?;
             classify_document(&mut inventory, &resolved, Some(lane))?;
         }
     }
@@ -362,22 +492,21 @@ fn collect_json_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 
 fn inventory_known_lane_directories(root: &Path) -> Result<Option<DashboardImportInventory>> {
     let lane_dirs = [
-        (IndexedLane::Raw, root.join("classic/raw")),
-        (IndexedLane::Raw, root.join("raw")),
-        (
-            IndexedLane::Provisioning,
-            root.join("classic/provisioning/dashboards"),
-        ),
-        (
-            IndexedLane::Provisioning,
-            root.join("provisioning/dashboards"),
-        ),
-        (IndexedLane::ResourceV1, root.join("resource-v1/objects")),
-        (IndexedLane::ResourceV2, root.join("resource-v2/objects")),
+        (IndexedLane::Raw, "classic/raw"),
+        (IndexedLane::Raw, "raw"),
+        (IndexedLane::Provisioning, "classic/provisioning/dashboards"),
+        (IndexedLane::Provisioning, "provisioning/dashboards"),
+        (IndexedLane::ResourceV1, "resource-v1/objects"),
+        (IndexedLane::ResourceV2, "resource-v2/objects"),
     ];
     let mut inventory = DashboardImportInventory::default();
     let mut found = false;
-    for (lane, directory) in lane_dirs {
+    for (lane, relative) in lane_dirs {
+        let relative = Path::new(relative);
+        if let Some(parent) = relative.parent() {
+            reject_indexed_path_symlinks(root, parent)?;
+        }
+        let directory = root.join(relative);
         let metadata = match fs::symlink_metadata(&directory) {
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -392,6 +521,16 @@ fn inventory_known_lane_directories(root: &Path) -> Result<Option<DashboardImpor
         if !metadata.is_dir() {
             continue;
         }
+        if lane == IndexedLane::Raw {
+            if inventory.unindexed_raw_dir.is_some() {
+                return Err(message(
+                    "Dashboard input contains multiple Classic raw directories. Select the intended directory explicitly.",
+                ));
+            }
+            inventory.unindexed_raw_dir = Some(directory.clone());
+        } else if lane == IndexedLane::ResourceV2 {
+            inventory.unindexed_v2_dir = Some(directory.clone());
+        }
         let mut files = Vec::new();
         collect_json_files(&directory, &mut files)?;
         if files.is_empty() {
@@ -401,6 +540,10 @@ fn inventory_known_lane_directories(root: &Path) -> Result<Option<DashboardImpor
         for path in files {
             classify_document(&mut inventory, &path, Some(lane))?;
         }
+    }
+    // Keep manifest validation and aggregate handling in the export root loader.
+    if inventory.raw && crate::dashboard::files::resolve_dashboard_export_root(root)?.is_some() {
+        inventory.unindexed_raw_dir = None;
     }
     Ok(found.then_some(inventory))
 }
@@ -531,12 +674,18 @@ fn classic_decision(
 
 fn resolved_classic(
     args: &ImportArgs,
+    inventory: &DashboardImportInventory,
     selected: DashboardImportInputFormat,
     fallback: &'static str,
     reason: impl Into<String>,
 ) -> ResolvedAutoImport {
     let mut resolved_args = args.clone();
     resolved_args.input_format = selected;
+    if selected == DashboardImportInputFormat::Raw {
+        if let Some(raw_dir) = &inventory.unindexed_raw_dir {
+            resolved_args.input_dir.clone_from(raw_dir);
+        }
+    }
     ResolvedAutoImport {
         args: resolved_args,
         resource_v2_preflight_complete: false,
@@ -563,6 +712,7 @@ where
     if inventory.raw && classic_only_options_requested(args) {
         return Ok(resolved_classic(
             args,
+            &inventory,
             DashboardImportInputFormat::Raw,
             "not-needed",
             "classic-only options requested; using the independent classic raw artifact",
@@ -583,6 +733,9 @@ where
                 validate_dashboard_resource_v2_list_response(value, &namespace)?;
                 let mut resolved_args = args.clone();
                 resolved_args.input_format = DashboardImportInputFormat::ResourceV2;
+                if let Some(directory) = &inventory.unindexed_v2_dir {
+                    resolved_args.input_dir.clone_from(directory);
+                }
                 resolved_args.resource_namespace = Some(namespace.clone());
                 return Ok(ResolvedAutoImport {
                     args: resolved_args,
@@ -605,6 +758,7 @@ where
             Err(error) if error.status_code() == Some(404) && inventory.raw => {
                 return Ok(resolved_classic(
                     args,
+                    &inventory,
                     DashboardImportInputFormat::Raw,
                     "used",
                     "resource-v2 unavailable (404); using the independent classic raw artifact",
@@ -622,6 +776,7 @@ where
     if inventory.raw {
         return Ok(resolved_classic(
             args,
+            &inventory,
             DashboardImportInputFormat::Raw,
             "not-needed",
             "classic raw artifact detected",
@@ -630,6 +785,7 @@ where
     if inventory.provisioning {
         return Ok(resolved_classic(
             args,
+            &inventory,
             DashboardImportInputFormat::Provisioning,
             "not-needed",
             "Classic provisioning artifact detected",
@@ -758,6 +914,54 @@ mod tests {
     }
 
     #[test]
+    fn artifact_guard_rejects_external_v2_in_auto_and_explicit_modes() {
+        let temp = tempdir().unwrap();
+        let mut doc = resource_v2("cpu", None);
+        let path = temp.path().join("renamed.json");
+        for marker in [
+            "grafana.app/export-label",
+            "grafana.app/export-datasource-name",
+        ] {
+            doc["spec"]["annotations"] =
+                json!([{"spec":{"query":{"group":"prometheus","labels":{(marker):"SECRET"}}}}]);
+            write_json(&path, &doc);
+            for error in [
+                inventory_dashboard_import_source(temp.path())
+                    .unwrap_err()
+                    .to_string(),
+                super::super::discover_dashboard_v2_resources(temp.path())
+                    .unwrap_err()
+                    .to_string(),
+            ] {
+                assert!(error.contains("datasource") && !error.contains("SECRET"));
+            }
+        }
+        doc["spec"]["annotations"] = json!([]);
+        doc["spec"]["labels"] = json!({"grafana.app/export-label":"unrelated"});
+        write_json(&path, &doc);
+        assert!(
+            inventory_dashboard_import_source(temp.path())
+                .unwrap()
+                .resource_v2
+        );
+    }
+
+    #[test]
+    fn artifact_guard_rejects_nested_prompt_and_summary_in_classic_inputs() {
+        let temp = tempdir().unwrap();
+        let mut wrapped = classic_dashboard("cpu");
+        wrapped["dashboard"]["__inputs"] = json!([{"type":"datasource","name":"DS"}]);
+        for doc in [
+            wrapped,
+            json!({"schema":"grafana-util.resource-review/v1","redacted":true,"importable":false}),
+        ] {
+            write_json(&temp.path().join("renamed.json"), &doc);
+            assert!(inventory_dashboard_import_source(temp.path()).is_err());
+            assert!(crate::dashboard::files::build_import_payload(&doc, None, false, "").is_err());
+        }
+    }
+
+    #[test]
     fn inventory_rejects_malformed_resource_v2_documents_as_resource_input() {
         let temp = tempdir().unwrap();
         write_json(
@@ -853,6 +1057,70 @@ mod tests {
         assert!(inventory.raw);
         assert!(inventory.resource_v2);
         assert_eq!(inventory.resource_v2_namespace(None).unwrap(), "default");
+    }
+
+    #[test]
+    fn journey_dashboard_output_dir_named_raw_is_not_a_variant() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("raw");
+        let raw = root.join("raw");
+        write_json(&raw.join("cpu.json"), &classic_dashboard("cpu"));
+        write_json(
+            &root.join("index.json"),
+            &json!({
+                "kind":crate::dashboard::ROOT_INDEX_KIND,"schemaVersion":1,
+                "items":[{"raw_path":"raw/raw/cpu.json"}]
+            }),
+        );
+        verify_export_variant(&root, &raw, "raw").unwrap();
+    }
+
+    #[test]
+    fn migration_renamed_export_uses_recorded_variant_prefix_only() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("mapped");
+        let raw = root.join("raw");
+        write_json(&raw.join("cpu.json"), &classic_dashboard("cpu"));
+        let index = root.join("index.json");
+        let mut data = json!({
+            "kind":crate::dashboard::ROOT_INDEX_KIND,"schemaVersion":1,
+            "variants":{"raw":"./backup/raw/index.json"},
+            "items":[{"raw_path":"./backup/raw/cpu.json"}]
+        });
+        write_json(&index, &data);
+        assert!(inventory_dashboard_import_source(&root).unwrap().raw);
+        verify_export_variant(&root, &raw, "raw").unwrap();
+        data["items"][0]["raw_path"] = json!("./other/raw/cpu.json");
+        write_json(&index, &data);
+        assert!(inventory_dashboard_import_source(&root).is_err());
+        data["items"][0]["raw_path"] = json!("./backup/raw/../raw/cpu.json");
+        write_json(&index, &data);
+        assert!(inventory_dashboard_import_source(&root).is_err());
+    }
+
+    #[test]
+    fn journey_relative_export_prefix_is_not_joined_twice() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("backup");
+        let path = root.join("raw/cpu.json");
+        write_json(&path, &classic_dashboard("cpu"));
+        write_json(
+            &root.join("index.json"),
+            &json!({
+                "kind":crate::dashboard::ROOT_INDEX_KIND,"schemaVersion":1,
+                "items":[{"raw_path":"backup/raw/cpu.json"}]
+            }),
+        );
+        assert!(inventory_dashboard_import_source(&root).unwrap().raw);
+        let raw = root.join("raw");
+        verify_export_variant(&root, &raw, "raw").unwrap();
+        write_json(&raw.join("stale.json"), &classic_dashboard("stale"));
+        assert!(verify_export_variant(&root, &raw, "raw").is_err());
+        write_json(
+            &root.join("backup/raw/cpu.json"),
+            &classic_dashboard("other"),
+        );
+        assert!(inventory_dashboard_import_source(&root).is_err());
     }
 
     #[test]
@@ -1083,6 +1351,135 @@ mod tests {
         let line = resolved.decision.unwrap().stderr_line();
         assert!(line.contains("resource-v2 unavailable (404)"), "{line}");
         assert!(line.contains("classic raw"), "{line}");
+    }
+
+    #[test]
+    fn unindexed_dual_export_limits_preview_and_apply_to_classic_after_404() {
+        let temp = tempdir().unwrap();
+        let raw = temp.path().join("classic/raw");
+        write_json(
+            &raw.join("General/cpu.json"),
+            &json!({"uid":"cpu","title":"Classic","schemaVersion":38}),
+        );
+        write_json(
+            &raw.join("index.json"),
+            &json!([{"uid":"cpu","folderUid":"leaf","folderPath":"Ops","orgId":"1"}]),
+        );
+        write_json(
+            &raw.join("folders.json"),
+            &json!([{"uid":"leaf","title":"Ops","path":"Ops","orgId":"1","org":"Main"}]),
+        );
+        write_json(
+            &temp.path().join("resource-v2/objects/cpu.json"),
+            &resource_v2("cpu", None),
+        );
+        for (preview, ensure_folders) in
+            [(true, false), (false, false), (true, true), (false, true)]
+        {
+            let mut args = import_args(temp.path());
+            args.dry_run = preview;
+            args.json = preview;
+            args.ensure_folders = ensure_folders;
+            let mut writes = 0;
+            let mut probes = 0;
+            let mut request =
+                |method: Method, path: &str, _: &[(String, String)], body: Option<&Value>| match (
+                    method.as_str(),
+                    path,
+                ) {
+                    ("GET", "/apis/dashboard.grafana.app/v2/namespaces/default/dashboards") => {
+                        probes += 1;
+                        Err(crate::common::api_response(404, path, "unsupported"))
+                    }
+                    ("GET", "/api/search") => Ok(Some(json!([]))),
+                    ("GET", "/api/dashboards/uid/cpu") => {
+                        Err(crate::common::api_response(404, path, "missing"))
+                    }
+                    ("GET", "/api/folders/leaf") if ensure_folders => {
+                        Ok(Some(json!({"uid":"leaf","title":"Ops"})))
+                    }
+                    ("POST", "/api/dashboards/db") if !preview => {
+                        writes += 1;
+                        assert_eq!(body.unwrap()["dashboard"]["title"], "Classic");
+                        if ensure_folders {
+                            assert_eq!(body.unwrap()["folderUid"], "leaf");
+                        }
+                        Ok(Some(json!({"status":"success","uid":"cpu"})))
+                    }
+                    _ => panic!("Unexpected {method} {path}"),
+                };
+            if preview {
+                let resolved = resolve_auto_import_with_request(&mut request, &args).unwrap();
+                let report = super::super::dry_run::collect_import_dry_run_report_with_request(
+                    request,
+                    &resolved.args,
+                )
+                .unwrap();
+                assert_eq!(report.dashboard_records.len(), 1);
+                if ensure_folders {
+                    assert_eq!(report.dashboard_records[0][4], "Ops");
+                }
+            } else {
+                super::super::apply::import_dashboards_with_request(request, &args).unwrap();
+            }
+            assert_eq!(probes, usize::from(!ensure_folders));
+            assert_eq!(writes, usize::from(!preview));
+        }
+    }
+
+    #[test]
+    fn unindexed_dual_export_cannot_bypass_a_root_manifest_with_missing_index() {
+        let temp = tempdir().unwrap();
+        write_json(
+            &temp.path().join("classic/raw/cpu.json"),
+            &classic_dashboard("cpu"),
+        );
+        write_json(
+            &temp.path().join("export-metadata.json"),
+            &json!({
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+                "variant": "root",
+                "dashboardCount": 1,
+                "indexFile": "index.json"
+            }),
+        );
+        let error = super::super::apply::import_dashboards_with_request(
+            |method, path, _, _| panic!("Unexpected {method} {path}"),
+            &import_args(temp.path()),
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("index does not match"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn unindexed_dual_export_rejects_duplicate_raw_directories() {
+        let temp = tempdir().unwrap();
+        for path in ["classic/raw/cpu.json", "raw/cpu.json"] {
+            write_json(&temp.path().join(path), &classic_dashboard("cpu"));
+        }
+        let error = inventory_dashboard_import_source(temp.path()).unwrap_err();
+        assert!(
+            error.to_string().contains("multiple Classic raw"),
+            "{error}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unindexed_dual_export_rejects_symlinked_classic_parent() {
+        let temp = tempdir().unwrap();
+        let external = tempdir().unwrap();
+        write_json(
+            &external.path().join("raw/cpu.json"),
+            &classic_dashboard("cpu"),
+        );
+        std::os::unix::fs::symlink(external.path(), temp.path().join("classic")).unwrap();
+        let error = inventory_dashboard_import_source(temp.path()).unwrap_err();
+        assert!(error.to_string().contains("symbolic links"), "{error}");
     }
 
     #[test]

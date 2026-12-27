@@ -12,9 +12,7 @@ mod details;
 
 use serde_json::Value;
 
-use crate::project_status::{
-    ProjectDomainStatus, PROJECT_STATUS_BLOCKED, PROJECT_STATUS_PARTIAL, PROJECT_STATUS_READY,
-};
+use crate::project_status::{ProjectDomainStatus, PROJECT_STATUS_PARTIAL, PROJECT_STATUS_READY};
 use crate::project_status_model::{StatusProducer, StatusReading, StatusRecordCount};
 
 use self::details::{
@@ -28,7 +26,6 @@ const DASHBOARD_SCOPE: &str = "staged";
 const DASHBOARD_MODE: &str = "inspect-summary";
 const DASHBOARD_REASON_READY: &str = PROJECT_STATUS_READY;
 const DASHBOARD_REASON_PARTIAL_NO_DATA: &str = "partial-no-data";
-const DASHBOARD_REASON_BLOCKED_BY_BLOCKERS: &str = "blocked-by-blockers";
 
 const DASHBOARD_SOURCE_KINDS: &[&str] = &["dashboard-export"];
 const DASHBOARD_SIGNAL_KEYS: &[&str] = &[
@@ -43,8 +40,8 @@ const DASHBOARD_DASHBOARD_GOVERNANCE_KEY: &str = "dashboardGovernance";
 const DASHBOARD_DATASOURCE_GOVERNANCE_KEY: &str = "datasourceGovernance";
 const DASHBOARD_DASHBOARD_DEPENDENCIES_KEY: &str = "dashboardDependencies";
 
-const DASHBOARD_BLOCKER_ORPHANED_DATASOURCES: &str = "orphaned-datasources";
-const DASHBOARD_BLOCKER_MIXED_DASHBOARDS: &str = "mixed-dashboards";
+const DASHBOARD_WARNING_ORPHANED_DATASOURCES: &str = "orphaned-datasources";
+const DASHBOARD_WARNING_MIXED_DASHBOARDS: &str = "mixed-dashboards";
 const DASHBOARD_WARNING_RISK_RECORDS: &str = "risk-records";
 const DASHBOARD_WARNING_HIGH_BLAST_RADIUS_DATASOURCES: &str = "high-blast-radius-datasources";
 const DASHBOARD_WARNING_QUERY_AUDITS: &str = "query-audits";
@@ -55,8 +52,6 @@ const DASHBOARD_WARNING_IMPORT_READINESS_DETAIL_GAPS: &str = "import-readiness-d
 const DASHBOARD_EXPORT_AT_LEAST_ONE_ACTIONS: &[&str] = &["export at least one dashboard"];
 const DASHBOARD_REVIEW_GOVERNANCE_WARNINGS_ACTIONS: &[&str] =
     &["review dashboard governance warnings before promotion or apply"];
-const DASHBOARD_RESOLVE_BLOCKERS_ACTIONS: &[&str] =
-    &["resolve orphaned datasources, then mixed dashboards"];
 
 #[derive(Debug, Clone, Copy)]
 struct DashboardDomainStatusInputs<'a> {
@@ -93,16 +88,15 @@ impl<'a> StatusProducer for DashboardDomainStatusInputs<'a> {
         let dashboard_dependency_items =
             top_level_array(document, DASHBOARD_DASHBOARD_DEPENDENCIES_KEY);
 
-        let mut blockers = Vec::new();
         let mut warnings = Vec::new();
         let mut signal_keys = DASHBOARD_SIGNAL_KEYS
             .iter()
             .map(|item| (*item).to_string())
             .collect::<Vec<String>>();
         push_detail_findings(
-            &mut blockers,
+            &mut warnings,
             &mut signal_keys,
-            DASHBOARD_BLOCKER_ORPHANED_DATASOURCES,
+            DASHBOARD_WARNING_ORPHANED_DATASOURCES,
             DASHBOARD_ORPHANED_DATASOURCES_KEY,
             orphaned_datasource_items,
             &["uid", "name"],
@@ -110,15 +104,16 @@ impl<'a> StatusProducer for DashboardDomainStatusInputs<'a> {
             "summary.orphanedDatasourceCount",
         );
         push_detail_findings(
-            &mut blockers,
+            &mut warnings,
             &mut signal_keys,
-            DASHBOARD_BLOCKER_MIXED_DASHBOARDS,
+            DASHBOARD_WARNING_MIXED_DASHBOARDS,
             DASHBOARD_MIXED_DASHBOARDS_KEY,
             mixed_dashboard_items,
             &["uid", "title"],
             mixed,
             "summary.mixedDatasourceDashboardCount",
         );
+        let usage_findings = warnings.len();
         push_detail_findings_with_count(
             &mut warnings,
             &mut signal_keys,
@@ -184,16 +179,7 @@ impl<'a> StatusProducer for DashboardDomainStatusInputs<'a> {
             }
         }
 
-        let (status, reason_code, mut next_actions) = if !blockers.is_empty() {
-            (
-                PROJECT_STATUS_BLOCKED,
-                DASHBOARD_REASON_BLOCKED_BY_BLOCKERS,
-                DASHBOARD_RESOLVE_BLOCKERS_ACTIONS
-                    .iter()
-                    .map(|item| (*item).to_string())
-                    .collect::<Vec<String>>(),
-            )
-        } else if dashboards == 0 {
+        let (status, reason_code, mut next_actions) = if dashboards == 0 {
             (
                 PROJECT_STATUS_PARTIAL,
                 DASHBOARD_REASON_PARTIAL_NO_DATA,
@@ -205,7 +191,10 @@ impl<'a> StatusProducer for DashboardDomainStatusInputs<'a> {
         } else {
             (PROJECT_STATUS_READY, DASHBOARD_REASON_READY, Vec::new())
         };
-        if !warnings.is_empty() && blockers.is_empty() {
+        if usage_findings > 0 {
+            next_actions.push("check datasource usage within the scanned dashboards".to_string());
+        }
+        if warnings.len() > usage_findings {
             next_actions.extend(
                 DASHBOARD_REVIEW_GOVERNANCE_WARNINGS_ACTIONS
                     .iter()
@@ -232,7 +221,7 @@ impl<'a> StatusProducer for DashboardDomainStatusInputs<'a> {
                 .map(|item| (*item).to_string())
                 .collect(),
             signal_keys,
-            blockers,
+            blockers: Vec::new(),
             warnings,
             next_actions,
             freshness: Default::default(),

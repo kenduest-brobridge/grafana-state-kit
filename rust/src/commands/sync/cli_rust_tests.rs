@@ -162,6 +162,7 @@ fn filter_review_plan_operations_recalculates_summary_and_alert_assessment() {
 #[test]
 fn execute_sync_command_rejects_live_apply_reusable_output() {
     let error = execute_sync_command(&SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: None,
         preflight_file: None,
         bundle_preflight_file: None,

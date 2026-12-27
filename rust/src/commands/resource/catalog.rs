@@ -1,7 +1,9 @@
+use clap::ValueEnum;
 use serde::Serialize;
 
 use super::cli_defs::ResourceKind;
 use crate::common::{message, Result};
+use crate::grafana_api::{AppPlatformApiVersion, AppPlatformResource};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResourceSelector {
@@ -21,31 +23,78 @@ pub(crate) struct ResourceDescribeRecord {
     pub(crate) kind: &'static str,
     pub(crate) singular: &'static str,
     pub(crate) selector: &'static str,
-    pub(crate) list_endpoint: &'static str,
-    pub(crate) get_endpoint: &'static str,
+    pub(crate) list_endpoint: String,
+    pub(crate) get_endpoint: String,
     pub(crate) description: &'static str,
 }
 
-pub(crate) fn supported_kinds() -> [ResourceKind; 12] {
-    [
-        ResourceKind::Dashboards,
-        ResourceKind::Folders,
-        ResourceKind::Datasources,
-        ResourceKind::AlertRules,
-        ResourceKind::Orgs,
-        ResourceKind::Playlists,
-        ResourceKind::Receivers,
-        ResourceKind::RoutingTrees,
-        ResourceKind::TemplateGroups,
-        ResourceKind::TimeIntervals,
-        ResourceKind::InhibitionRules,
-        ResourceKind::SecureValues,
-    ]
+impl ResourceKind {
+    pub(super) fn fixed_api(self) -> Option<AppPlatformResource> {
+        use AppPlatformApiVersion::{V1Beta1, V1, V2};
+        const NOTIFY: &str = "notifications.alerting.grafana.app";
+        const RULES: &str = "rules.alerting.grafana.app";
+        let (group, version, plural, kind) = match self {
+            Self::Playlists => ("playlist.grafana.app", V1, "playlists", "Playlist"),
+            Self::Variables => ("dashboard.grafana.app", V2, "variables", "Variable"),
+            Self::Preferences => ("preferences.grafana.app", V1, "preferences", "Preferences"),
+            Self::Repositories => (
+                "provisioning.grafana.app",
+                V1Beta1,
+                "repositories",
+                "Repository",
+            ),
+            Self::AppAlertRules => (RULES, V1Beta1, "alertrules", "AlertRule"),
+            Self::RecordingRules => (RULES, V1Beta1, "recordingrules", "RecordingRule"),
+            Self::RuleSequences => (RULES, V1Beta1, "rulesequences", "RuleSequence"),
+            Self::Receivers => (NOTIFY, V1Beta1, "receivers", "Receiver"),
+            Self::RoutingTrees => (NOTIFY, V1Beta1, "routingtrees", "RoutingTree"),
+            Self::TemplateGroups => (NOTIFY, V1Beta1, "templategroups", "TemplateGroup"),
+            Self::TimeIntervals => (NOTIFY, V1Beta1, "timeintervals", "TimeInterval"),
+            Self::InhibitionRules => (NOTIFY, V1Beta1, "inhibitionrules", "InhibitionRule"),
+            Self::SecureValues => ("secret.grafana.app", V1Beta1, "securevalues", "SecureValue"),
+            Self::Dashboards
+            | Self::Folders
+            | Self::Datasources
+            | Self::AlertRules
+            | Self::Orgs => return None,
+        };
+        Some(AppPlatformResource::new(group, version, plural, kind))
+    }
+
+    fn endpoints(self) -> (String, String) {
+        let (list, get) = match self {
+            Self::Dashboards => ("GET /api/search", "GET /api/dashboards/uid/{uid}"),
+            Self::Folders => ("GET /api/folders", "GET /api/folders/{uid}"),
+            Self::Datasources => ("GET /api/datasources", "GET /api/datasources/uid/{uid}"),
+            Self::AlertRules => (
+                "GET /api/v1/provisioning/alert-rules",
+                "GET /api/v1/provisioning/alert-rules/{uid}",
+            ),
+            Self::Orgs => ("GET /api/orgs", "GET /api/orgs/{id}"),
+            _ => {
+                let api = self
+                    .fixed_api()
+                    .expect("catalog entry has a fixed App Platform API");
+                let list = format!("GET {}", api.collection_template());
+                let key = if self == Self::Playlists {
+                    "{uid}"
+                } else {
+                    "{name}"
+                };
+                let get = format!("{list}/{key}");
+                return (list, get);
+            }
+        };
+        (list.to_string(), get.to_string())
+    }
+}
+
+fn supported_kinds() -> impl Iterator<Item = ResourceKind> {
+    ResourceKind::value_variants().iter().copied()
 }
 
 fn supported_kind_names() -> String {
     supported_kinds()
-        .into_iter()
         .map(|kind| kind.as_str())
         .collect::<Vec<_>>()
         .join(", ")
@@ -53,7 +102,6 @@ fn supported_kind_names() -> String {
 
 pub(crate) fn supported_kind_records() -> Vec<ResourceKindRecord> {
     supported_kinds()
-        .into_iter()
         .map(|kind| ResourceKindRecord {
             kind: kind.as_str(),
             singular: kind.singular_label(),
@@ -63,18 +111,18 @@ pub(crate) fn supported_kind_records() -> Vec<ResourceKindRecord> {
 }
 
 pub(crate) fn describe_records(kind: Option<ResourceKind>) -> Vec<ResourceDescribeRecord> {
-    let kinds = kind
-        .map(|item| vec![item])
-        .unwrap_or_else(|| supported_kinds().to_vec());
-    kinds
-        .into_iter()
-        .map(|kind| ResourceDescribeRecord {
-            kind: kind.as_str(),
-            singular: kind.singular_label(),
-            selector: kind.selector_pattern(),
-            list_endpoint: kind.list_endpoint(),
-            get_endpoint: kind.get_endpoint(),
-            description: kind.description(),
+    supported_kinds()
+        .filter(|candidate| kind.is_none_or(|selected| selected == *candidate))
+        .map(|kind| {
+            let (list_endpoint, get_endpoint) = kind.endpoints();
+            ResourceDescribeRecord {
+                kind: kind.as_str(),
+                singular: kind.singular_label(),
+                selector: kind.selector_pattern(),
+                list_endpoint,
+                get_endpoint,
+                description: kind.description(),
+            }
         })
         .collect()
 }
@@ -94,26 +142,12 @@ pub(crate) fn parse_selector(input: &str) -> Result<ResourceSelector> {
             "Resource selector kind and identity cannot be empty.",
         ));
     }
-    let kind = match kind {
-        "dashboards" => ResourceKind::Dashboards,
-        "folders" => ResourceKind::Folders,
-        "datasources" => ResourceKind::Datasources,
-        "alert-rules" => ResourceKind::AlertRules,
-        "orgs" => ResourceKind::Orgs,
-        "playlists" => ResourceKind::Playlists,
-        "receivers" => ResourceKind::Receivers,
-        "routing-trees" => ResourceKind::RoutingTrees,
-        "template-groups" => ResourceKind::TemplateGroups,
-        "time-intervals" => ResourceKind::TimeIntervals,
-        "inhibition-rules" => ResourceKind::InhibitionRules,
-        "secure-values" => ResourceKind::SecureValues,
-        _ => {
-            return Err(message(format!(
-                "Unsupported resource selector kind '{kind}'. Use grafana-util status resource describe to see selector patterns. Supported kinds: {}.",
-                supported_kind_names()
-            )))
-        }
-    };
+    let kind = ResourceKind::from_str(kind, false).map_err(|_| {
+        message(format!(
+            "Unsupported resource selector kind '{kind}'. Use grafana-util status resource describe to see selector patterns. Supported kinds: {}.",
+            supported_kind_names()
+        ))
+    })?;
     Ok(ResourceSelector {
         kind,
         identity: identity.to_string(),
@@ -123,6 +157,35 @@ pub(crate) fn parse_selector(input: &str) -> Result<ResourceSelector> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_metadata_catalog_uses_distinct_routes_and_named_selectors() {
+        for (kind, api, plural) in [
+            (
+                "app-alert-rules",
+                "rules.alerting.grafana.app/v1beta1",
+                "alertrules",
+            ),
+            (
+                "recording-rules",
+                "rules.alerting.grafana.app/v1beta1",
+                "recordingrules",
+            ),
+            (
+                "rule-sequences",
+                "rules.alerting.grafana.app/v1beta1",
+                "rulesequences",
+            ),
+            ("variables", "dashboard.grafana.app/v2", "variables"),
+        ] {
+            let selector = parse_selector(&format!("{kind}/example")).unwrap();
+            let record = &describe_records(Some(selector.kind))[0];
+            let path = format!("GET /apis/{api}/namespaces/{{namespace}}/{plural}");
+            assert_eq!(record.list_endpoint, path);
+            assert_eq!(record.get_endpoint, format!("{path}/{{name}}"));
+            assert_eq!(record.selector, format!("{kind}/<name>"));
+        }
+    }
 
     #[test]
     fn parse_selector_requires_kind_and_identity() {
@@ -154,7 +217,7 @@ mod tests {
         let records = describe_records(Some(selector.kind));
         assert_eq!(records[0].selector, "playlists/<uid>");
         assert!(records[0].get_endpoint.contains("playlist.grafana.app/v1"));
-        assert_eq!(supported_kind_records().len(), 12);
+        assert_eq!(supported_kind_records().len(), 18);
     }
 
     #[test]

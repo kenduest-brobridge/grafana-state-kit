@@ -6,31 +6,59 @@
 
 use serde_json::Value;
 
-use crate::common::Result;
-use crate::review_contract::REVIEW_ACTION_WOULD_DELETE;
+use crate::common::{message, Result};
+use crate::review_contract::{is_review_apply_action, REVIEW_ACTION_WOULD_DELETE};
 use crate::sync::live::SyncApplyOperation;
 
-use super::sync_live_apply_error::refuse_live_policy_reset;
+use super::sync_live_apply_alert::validate_live_alert_payload;
+use super::sync_live_apply_dashboard::refuse_owned_dashboard_operation;
+use super::sync_live_apply_error::{
+    refuse_live_folder_delete, refuse_live_policy_reset, unsupported_sync_resource_kind,
+};
 use super::sync_live_apply_result::{
     append_live_apply_result, finish_live_apply_response, normalize_live_apply_result,
 };
 
 pub(crate) fn execute_live_apply_phase<F>(
     operations: &[SyncApplyOperation],
+    allow_folder_delete: bool,
     allow_policy_reset: bool,
     mut apply_operation: F,
 ) -> Result<Value>
 where
     F: FnMut(&SyncApplyOperation) -> Result<Value>,
 {
+    // A local refusal must never leave earlier operations partially applied.
+    for operation in operations {
+        if operation.identity.trim().is_empty() || !is_review_apply_action(&operation.action) {
+            return Err(message(
+                "Live apply requires a resource identity and a supported action.",
+            ));
+        }
+        let delete = operation.action == REVIEW_ACTION_WOULD_DELETE;
+        match operation.kind.as_str() {
+            "folder" if delete && !allow_folder_delete => {
+                return Err(refuse_live_folder_delete(&operation.identity))
+            }
+            "alert-policy" if delete && !allow_policy_reset => {
+                return Err(refuse_live_policy_reset())
+            }
+            "dashboard" => refuse_owned_dashboard_operation(operation)?,
+            "folder" | "datasource" => {}
+            "alert"
+            | "alert-contact-point"
+            | "alert-mute-timing"
+            | "alert-template"
+            | "alert-policy" => {
+                if !delete {
+                    validate_live_alert_payload(operation)?;
+                }
+            }
+            kind => return Err(unsupported_sync_resource_kind(kind)),
+        }
+    }
     let mut results = Vec::new();
     for operation in operations {
-        if operation.kind == "alert-policy"
-            && operation.action == REVIEW_ACTION_WOULD_DELETE
-            && !allow_policy_reset
-        {
-            return Err(refuse_live_policy_reset());
-        }
         let response = apply_operation(operation)?;
         let normalized = normalize_live_apply_result(operation, response);
         append_live_apply_result(&mut results, normalized);
@@ -63,7 +91,7 @@ mod tests {
             operation("alert", REVIEW_ACTION_WOULD_DELETE, "alert-a"),
         ];
         let mut visited = Vec::new();
-        let result = execute_live_apply_phase(&operations, false, |op| {
+        let result = execute_live_apply_phase(&operations, false, false, |op| {
             visited.push(format!("{}:{}:{}", op.action, op.kind, op.identity));
             Ok(json!({
                 "kind": op.kind,
@@ -97,8 +125,9 @@ mod tests {
             REVIEW_ACTION_WOULD_DELETE,
             "policies",
         )];
-        let result =
-            execute_live_apply_phase(&operations, false, |_| Ok(json!({"should_not_run": true})));
+        let result = execute_live_apply_phase(&operations, false, false, |_| {
+            Ok(json!({"should_not_run": true}))
+        });
 
         assert!(result.is_err());
         assert_eq!(

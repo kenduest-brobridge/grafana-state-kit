@@ -383,22 +383,9 @@ pub(crate) fn list_all_service_accounts_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let mut page = 1usize;
-    let mut rows = Vec::new();
-    loop {
-        let batch =
-            list_service_accounts_with_request(&mut request_json, None, page, DEFAULT_PAGE_SIZE)?;
-        if batch.is_empty() {
-            break;
-        }
-        let batch_len = batch.len();
-        rows.extend(batch);
-        if batch_len < DEFAULT_PAGE_SIZE {
-            break;
-        }
-        page += 1;
-    }
-    Ok(rows)
+    crate::grafana_api::collect_access_pages(DEFAULT_PAGE_SIZE, |page| {
+        list_service_accounts_with_request(&mut request_json, None, page, DEFAULT_PAGE_SIZE)
+    })
 }
 
 #[cfg(test)]

@@ -7,8 +7,8 @@ use super::render::{render_describe, render_get, render_kind_catalog, render_lis
 use crate::common::{message, set_json_color_choice, Result};
 use crate::dashboard::{CommonCliArgs, DEFAULT_TIMEOUT, DEFAULT_URL};
 use crate::grafana_api::{
-    expect_object, expect_object_list, AppPlatformApiVersion, AppPlatformResource, AuthInputs,
-    GrafanaApiClient, GrafanaConnection,
+    expect_object, AppPlatformApiVersion, AppPlatformResource, AuthInputs, GrafanaApiClient,
+    GrafanaConnection,
 };
 use crate::profile_config::ConnectionMergeInput;
 
@@ -16,8 +16,19 @@ use crate::profile_config::ConnectionMergeInput;
 #[path = "playlist_rust_tests.rs"]
 mod playlist_tests;
 
+#[cfg(test)]
+#[path = "metadata_rust_tests.rs"]
+mod metadata_tests;
+
 pub(crate) fn build_client(common: &CommonCliArgs) -> Result<GrafanaApiClient> {
-    let connection = GrafanaConnection::resolve(
+    GrafanaApiClient::from_connection(resolve_connection(common, false)?)
+}
+
+pub(super) fn resolve_connection(
+    common: &CommonCliArgs,
+    scoped: bool,
+) -> Result<GrafanaConnection> {
+    GrafanaConnection::resolve(
         common.profile.as_deref(),
         ConnectionMergeInput {
             url: &common.url,
@@ -39,9 +50,8 @@ pub(crate) fn build_client(common: &CommonCliArgs) -> Result<GrafanaApiClient> {
             prompt_password: common.prompt_password,
             prompt_token: common.prompt_token,
         },
-        false,
-    )?;
-    GrafanaApiClient::from_connection(connection)
+        scoped,
+    )
 }
 
 pub(crate) fn list_resource_items(
@@ -51,14 +61,7 @@ pub(crate) fn list_resource_items(
     namespace: &str,
 ) -> Result<Vec<Map<String, Value>>> {
     let legacy_dashboards = || client.dashboard().list_dashboard_summaries(500);
-    let legacy_folders = || {
-        expect_object_list(
-            client
-                .dashboard()
-                .request_json(Method::GET, "/api/folders", &[], None)?,
-            "Unexpected folder list response from Grafana.",
-        )
-    };
+    let legacy_folders = || client.dashboard().list_folders();
     match kind {
         ResourceKind::Dashboards => match api_mode {
             ResourceApiMode::Auto => fallback_on_404(
@@ -102,19 +105,7 @@ pub(crate) fn list_resource_items(
             ensure_legacy_only_mode(kind, api_mode)?;
             client.access().list_orgs()
         }
-        ResourceKind::Playlists => {
-            ensure_playlist_mode(api_mode)?;
-            list_app_resource(client, kind, AppPlatformApiVersion::V1, namespace)
-        }
-        ResourceKind::Receivers
-        | ResourceKind::RoutingTrees
-        | ResourceKind::TemplateGroups
-        | ResourceKind::TimeIntervals
-        | ResourceKind::InhibitionRules
-        | ResourceKind::SecureValues => {
-            ensure_v1beta1_mode(kind, api_mode)?;
-            list_app_resource(client, kind, AppPlatformApiVersion::V1Beta1, namespace)
-        }
+        _ => list_app_resource(client, kind, fixed_version(kind, api_mode)?, namespace),
     }
 }
 
@@ -128,30 +119,12 @@ pub(crate) fn get_resource_item(
         ResourceKind::Dashboards => {
             let legacy = || client.dashboard().fetch_dashboard(&selector.identity);
             match api_mode {
-                ResourceApiMode::Auto => fallback_on_404(
-                    &|| {
-                        get_app_resource(
-                            client,
-                            selector.kind,
-                            AppPlatformApiVersion::V2,
-                            namespace,
-                            &selector.identity,
-                        )
-                    },
-                    &|| {
-                        fallback_on_404(
-                            &|| {
-                                get_app_resource(
-                                    client,
-                                    selector.kind,
-                                    AppPlatformApiVersion::V1,
-                                    namespace,
-                                    &selector.identity,
-                                )
-                            },
-                            &legacy,
-                        )
-                    },
+                ResourceApiMode::Auto => get_auto_resource(
+                    client,
+                    selector,
+                    namespace,
+                    &[AppPlatformApiVersion::V2, AppPlatformApiVersion::V1],
+                    legacy,
                 ),
                 ResourceApiMode::Legacy => legacy(),
                 ResourceApiMode::V1 => get_app_resource(
@@ -185,17 +158,12 @@ pub(crate) fn get_resource_item(
                 )?))
             };
             match api_mode {
-                ResourceApiMode::Auto => fallback_on_404(
-                    &|| {
-                        get_app_resource(
-                            client,
-                            selector.kind,
-                            AppPlatformApiVersion::V1,
-                            namespace,
-                            &selector.identity,
-                        )
-                    },
-                    &legacy,
+                ResourceApiMode::Auto => get_auto_resource(
+                    client,
+                    selector,
+                    namespace,
+                    &[AppPlatformApiVersion::V1],
+                    legacy,
                 ),
                 ResourceApiMode::Legacy => legacy(),
                 ResourceApiMode::V1 => get_app_resource(
@@ -270,31 +238,63 @@ pub(crate) fn get_resource_item(
                 "Unexpected org payload from Grafana.",
             )?))
         }
-        ResourceKind::Playlists => {
-            ensure_playlist_mode(api_mode)?;
-            get_app_resource(
-                client,
-                selector.kind,
-                AppPlatformApiVersion::V1,
-                namespace,
-                &selector.identity,
-            )
+        kind => get_app_resource(
+            client,
+            kind,
+            fixed_version(kind, api_mode)?,
+            namespace,
+            &selector.identity,
+        ),
+    }
+}
+
+fn get_auto_resource(
+    client: &GrafanaApiClient,
+    selector: &ResourceSelector,
+    namespace: &str,
+    versions: &[AppPlatformApiVersion],
+    legacy: impl FnOnce() -> Result<Value>,
+) -> Result<Value> {
+    for &version in versions {
+        match get_app_resource(
+            client,
+            selector.kind,
+            version,
+            namespace,
+            &selector.identity,
+        ) {
+            Err(error) if error.status_code() == Some(404) => {
+                // Only a missing collection permits switching APIs.
+                if client
+                    .app_platform()
+                    .is_served(app_platform_resource(selector.kind, version)?, namespace)?
+                {
+                    return Err(error);
+                }
+            }
+            result => return result,
         }
-        ResourceKind::Receivers
-        | ResourceKind::RoutingTrees
-        | ResourceKind::TemplateGroups
-        | ResourceKind::TimeIntervals
-        | ResourceKind::InhibitionRules
-        | ResourceKind::SecureValues => {
-            ensure_v1beta1_mode(selector.kind, api_mode)?;
-            get_app_resource(
-                client,
-                selector.kind,
-                AppPlatformApiVersion::V1Beta1,
-                namespace,
-                &selector.identity,
-            )
-        }
+    }
+    legacy()
+}
+
+pub(super) fn fixed_version(
+    kind: ResourceKind,
+    mode: ResourceApiMode,
+) -> Result<AppPlatformApiVersion> {
+    let version = kind
+        .fixed_api()
+        .ok_or_else(|| message("Missing resource route."))?
+        .version();
+    match (version, mode) {
+        (AppPlatformApiVersion::V1, ResourceApiMode::Auto | ResourceApiMode::V1)
+        | (AppPlatformApiVersion::V2, ResourceApiMode::Auto | ResourceApiMode::V2)
+        | (AppPlatformApiVersion::V1Beta1, ResourceApiMode::V1Beta1) => Ok(version),
+        (AppPlatformApiVersion::V1Beta1, _) => Err(message(format!(
+            "Resource kind {} is public preview and requires --api-mode v1beta1.",
+            kind.as_str()
+        ))),
+        _ => unsupported_mode(kind, mode),
     }
 }
 
@@ -302,49 +302,29 @@ fn app_platform_resource(
     kind: ResourceKind,
     version: AppPlatformApiVersion,
 ) -> Result<AppPlatformResource> {
-    let (group, plural, resource_kind) = match kind {
-        ResourceKind::Dashboards => ("dashboard.grafana.app", "dashboards", "Dashboard"),
-        ResourceKind::Folders => ("folder.grafana.app", "folders", "Folder"),
-        ResourceKind::Playlists => ("playlist.grafana.app", "playlists", "Playlist"),
-        ResourceKind::Receivers => (
-            "notifications.alerting.grafana.app",
-            "receivers",
-            "Receiver",
-        ),
-        ResourceKind::RoutingTrees => (
-            "notifications.alerting.grafana.app",
-            "routingtrees",
-            "RoutingTree",
-        ),
-        ResourceKind::TemplateGroups => (
-            "notifications.alerting.grafana.app",
-            "templategroups",
-            "TemplateGroup",
-        ),
-        ResourceKind::TimeIntervals => (
-            "notifications.alerting.grafana.app",
-            "timeintervals",
-            "TimeInterval",
-        ),
-        ResourceKind::InhibitionRules => (
-            "notifications.alerting.grafana.app",
-            "inhibitionrules",
-            "InhibitionRule",
-        ),
-        ResourceKind::SecureValues => ("secret.grafana.app", "securevalues", "SecureValue"),
-        _ => {
-            return Err(message(format!(
-                "{} has no App Platform API.",
-                kind.as_str()
-            )))
-        }
-    };
-    Ok(AppPlatformResource::new(
-        group,
-        version,
-        plural,
-        resource_kind,
-    ))
+    match kind {
+        ResourceKind::Dashboards => Ok(AppPlatformResource::new(
+            "dashboard.grafana.app",
+            version,
+            "dashboards",
+            "Dashboard",
+        )),
+        ResourceKind::Folders => Ok(AppPlatformResource::new(
+            "folder.grafana.app",
+            version,
+            "folders",
+            "Folder",
+        )),
+        _ => kind
+            .fixed_api()
+            .filter(|api| api.version() == version)
+            .ok_or_else(|| {
+                message(format!(
+                    "{} has no matching App Platform API.",
+                    kind.as_str()
+                ))
+            }),
+    }
 }
 
 fn list_app_resource(
@@ -355,13 +335,12 @@ fn list_app_resource(
 ) -> Result<Vec<Map<String, Value>>> {
     client
         .app_platform()
-        .list_all(app_platform_resource(kind, version)?, namespace, Some(500))?
+        .list_all(app_platform_resource(kind, version)?, namespace, Some(500))
+        .map_err(|err| resource_read_error(kind, err))?
         .into_iter()
-        .map(|value| {
-            redact_secure_value(kind, value)
-                .as_object()
-                .cloned()
-                .ok_or_else(|| message("App Platform resource list item is not an object."))
+        .map(|value| match resource_output(kind, value)? {
+            Value::Object(item) => Ok(item),
+            _ => Err(message("App Platform resource list item is not an object.")),
         })
         .collect()
 }
@@ -373,20 +352,140 @@ fn get_app_resource(
     namespace: &str,
     name: &str,
 ) -> Result<Value> {
-    let value =
-        client
-            .app_platform()
-            .get(app_platform_resource(kind, version)?, namespace, name)?;
-    Ok(redact_secure_value(kind, value))
+    let value = client
+        .app_platform()
+        .get(app_platform_resource(kind, version)?, namespace, name)
+        .map_err(|err| resource_read_error(kind, err))?;
+    resource_output(kind, value)
 }
 
-fn redact_secure_value(kind: ResourceKind, mut value: Value) -> Value {
+fn resource_read_error(
+    kind: ResourceKind,
+    err: crate::common::GrafanaCliError,
+) -> crate::common::GrafanaCliError {
+    if kind != ResourceKind::Repositories {
+        return err;
+    }
+    match err.status_code() {
+        Some(code) => crate::common::api_response(
+            code,
+            "repositories",
+            match code {
+                401 | 403 => "Repository access denied",
+                404 => "Repository or provisioning API not found",
+                _ => "Repository request failed",
+            },
+        ),
+        None => {
+            message("Could not read repository status. Check the connection and response format.")
+        }
+    }
+}
+
+// Repository status is tied to this object. Job history can be missing or refer
+// to a previous repository with the same name. Never expose free-form messages.
+fn repository_status(value: &Value) -> Result<Value> {
+    let name = identity_string(&value["metadata"]["name"])?;
+    if !name.as_str().is_some_and(|s| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    }) {
+        return Err(message("Invalid repository name."));
+    }
+    let status = &value["status"];
+    let sync = &status["sync"];
+    if !(status.is_null() || status.is_object()) || !(sync.is_null() || sync.is_object()) {
+        return Err(message("Invalid repository sync status."));
+    }
+    let state = match &sync["state"] {
+        Value::Null => "unknown",
+        Value::String(s) => match s.as_str() {
+            "" => "unknown",
+            "pending" | "working" | "success" | "warning" | "error" => s.as_str(),
+            _ => return Err(message("Invalid repository sync state.")),
+        },
+        _ => return Err(message("Invalid repository sync state.")),
+    };
+    let mut summary = serde_json::json!({"state":state});
+    if matches!(state, "warning" | "error") {
+        let messages = sync["message"].as_array().into_iter().flatten();
+        let reason = messages.filter_map(Value::as_str).find_map(|text| {
+            match text.trim().to_ascii_lowercase().as_str() {
+                "permission denied" | "forbidden" => Some("access-denied"),
+                "authentication failed" | "unauthorized" => Some("authentication-failed"),
+                "context deadline exceeded" | "timeout" => Some("timeout"),
+                _ => None,
+            }
+        });
+        summary["reason"] = reason.unwrap_or("unknown").into();
+    }
+    for field in ["started", "finished"] {
+        if !sync[field].is_null() {
+            let time = sync[field]
+                .as_u64()
+                .ok_or_else(|| message("Invalid repository sync time."))?;
+            if time > 0 {
+                summary[field] = time.into();
+            }
+        }
+    }
+    Ok(serde_json::json!({
+        "apiVersion":value["apiVersion"], "kind":value["kind"],
+        "metadata":{"name":name}, "status":{"sync":summary}
+    }))
+}
+
+fn resource_output(kind: ResourceKind, mut value: Value) -> Result<Value> {
+    if kind == ResourceKind::Repositories {
+        return repository_status(&value);
+    }
+    if kind.metadata_only() {
+        let mut metadata = Map::new();
+        let fields: &[&str] = if kind == ResourceKind::Preferences {
+            &["namespace", "name", "resourceVersion"]
+        } else {
+            &["namespace", "name", "uid", "resourceVersion"]
+        };
+        for &key in fields {
+            if let Some(field) = value["metadata"].get(key) {
+                metadata.insert(key.to_string(), identity_string(field)?);
+            }
+        }
+        if let Some(annotations) = value["metadata"]
+            .get("annotations")
+            .filter(|_| kind != ResourceKind::Preferences)
+        {
+            let annotations = annotations
+                .as_object()
+                .ok_or_else(|| message("Invalid metadata.annotations."))?;
+            if let Some(folder) = annotations.get("grafana.app/folder") {
+                metadata.insert(
+                    "annotations".to_string(),
+                    serde_json::json!({"grafana.app/folder":identity_string(folder)?}),
+                );
+            }
+        }
+        return Ok(serde_json::json!({
+            "apiVersion": value["apiVersion"], "kind": value["kind"], "metadata": metadata
+        }));
+    }
     if kind == ResourceKind::SecureValues {
         if let Some(spec) = value.get_mut("spec").and_then(Value::as_object_mut) {
             spec.remove("value");
         }
     }
-    value
+    Ok(value)
+}
+
+fn identity_string(field: &Value) -> Result<Value> {
+    if !field
+        .as_str()
+        .is_some_and(|s| !s.chars().any(char::is_control))
+    {
+        return Err(message("Invalid App Platform identity field."));
+    }
+    Ok(field.clone())
 }
 
 fn fallback_on_404<T>(
@@ -411,24 +510,6 @@ fn ensure_legacy_only_mode(kind: ResourceKind, mode: ResourceApiMode) -> Result<
     match mode {
         ResourceApiMode::Auto | ResourceApiMode::Legacy => Ok(()),
         _ => unsupported_mode(kind, mode),
-    }
-}
-
-fn ensure_playlist_mode(mode: ResourceApiMode) -> Result<()> {
-    match mode {
-        ResourceApiMode::Auto | ResourceApiMode::V1 => Ok(()),
-        _ => unsupported_mode(ResourceKind::Playlists, mode),
-    }
-}
-
-fn ensure_v1beta1_mode(kind: ResourceKind, mode: ResourceApiMode) -> Result<()> {
-    if mode == ResourceApiMode::V1Beta1 {
-        Ok(())
-    } else {
-        Err(message(format!(
-            "Resource kind {} is public preview and requires --api-mode v1beta1.",
-            kind.as_str()
-        )))
     }
 }
 
@@ -470,10 +551,10 @@ fn resolve_with_api_mode<T>(
 }
 
 pub fn run_resource_cli(args: ResourceCliArgs) -> Result<()> {
-    // Resource is a pure read-only surface; dispatch only routes to renderers,
-    // with output shape determined by each command variant.
     set_json_color_choice(args.color);
     match args.command {
+        ResourceCommand::Export(inner) => super::snapshot::export(&inner),
+        ResourceCommand::Diff(inner) => super::snapshot::diff(&inner),
         ResourceCommand::Kinds(inner) => render_kind_catalog(&inner),
         ResourceCommand::Describe(inner) => render_describe(&inner),
         ResourceCommand::List(inner) => render_list(&inner),
@@ -482,7 +563,7 @@ pub fn run_resource_cli(args: ResourceCliArgs) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::io::{ErrorKind, Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -498,14 +579,16 @@ mod tests {
 
     type SequenceServer = (String, Arc<Mutex<Vec<String>>>, thread::JoinHandle<()>);
 
-    pub(super) fn http_response(status: &str, body: &str) -> String {
+    pub(in crate::resource) fn http_response(status: &str, body: &str) -> String {
         format!(
             "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         )
     }
 
-    pub(super) fn spawn_sequence_server(responses: Vec<String>) -> Option<SequenceServer> {
+    pub(in crate::resource) fn spawn_sequence_server(
+        responses: Vec<String>,
+    ) -> Option<SequenceServer> {
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(listener) => listener,
             Err(error) if error.kind() == ErrorKind::PermissionDenied => return None,
@@ -571,6 +654,55 @@ mod tests {
             kind,
             identity: identity.to_string(),
         }
+    }
+
+    #[test]
+    fn auto_lookup_preserves_item_404_when_collection_exists() {
+        let Some((url, requests, handle)) = spawn_sequence_server(vec![
+            http_response("404 Not Found", r#"{"message":"missing item"}"#),
+            http_response(
+                "200 OK",
+                r#"{"apiVersion":"dashboard.grafana.app/v2","kind":"DashboardList","items":[],"metadata":{}}"#,
+            ),
+        ]) else {
+            return;
+        };
+        let error = super::get_resource_item(
+            &build_test_api(url),
+            &selector(ResourceKind::Dashboards, "missing"),
+            ResourceApiMode::Auto,
+            "default",
+        )
+        .unwrap_err();
+        handle.join().unwrap();
+        assert_eq!(error.status_code(), Some(404));
+        assert!(requests.lock().unwrap()[1].contains("/v2/namespaces/default/dashboards?limit=1"));
+    }
+
+    #[test]
+    fn auto_lookup_preserves_continuation_404() {
+        let Some((url, requests, handle)) = spawn_sequence_server(vec![
+            http_response(
+                "200 OK",
+                r#"{"apiVersion":"dashboard.grafana.app/v2","kind":"DashboardList","items":[],"metadata":{"continue":"next"}}"#,
+            ),
+            http_response("404 Not Found", r#"{"message":"missing page"}"#),
+        ]) else {
+            return;
+        };
+        let error = super::list_resource_items(
+            &build_test_api(url),
+            ResourceKind::Dashboards,
+            ResourceApiMode::Auto,
+            "default",
+        )
+        .unwrap_err();
+        handle.join().unwrap();
+        assert!(
+            error.to_string().contains("Incomplete collection"),
+            "{error}"
+        );
+        assert!(requests.lock().unwrap()[1].contains("continue=next"));
     }
 
     #[test]
@@ -692,10 +824,63 @@ mod tests {
     }
 
     #[test]
+    fn legacy_folder_inventory_handles_flat_and_shared_views() {
+        let roots = r#"[{"id":1,"uid":"a","title":"A"},{"id":2,"uid":"b","title":"B"}]"#;
+        let shared = r#"[{"id":-1,"uid":"sharedwithme","title":"Shared with me"}]"#;
+        for (pages, expected) in [
+            (vec![roots, roots], Some(2)),
+            (vec![roots, r#"[{"id":1,"uid":"a","title":"A"}]"#], None),
+            (
+                vec![shared, r#"[{"uid":"b","parentUid":"private"}]"#, "[]"],
+                Some(1),
+            ),
+        ] {
+            let responses = pages
+                .iter()
+                .map(|body| http_response("200 OK", body))
+                .collect();
+            let Some((base_url, _, handle)) = spawn_sequence_server(responses) else {
+                return;
+            };
+            let result = build_test_api(base_url).dashboard().list_folders();
+            assert_eq!(result.as_ref().ok().map(Vec::len), expected, "{result:?}");
+            handle.join().unwrap();
+            if expected == Some(1) {
+                assert_eq!(result.unwrap()[0]["parentUid"], "private");
+            }
+        }
+    }
+
+    #[test]
+    fn upstream_guard_legacy_folders_include_children() {
+        let responses = vec![
+            http_response("200 OK", r#"[{"uid":"a","title":"A"}]"#),
+            http_response("200 OK", r#"[{"uid":"b","title":"B","parentUid":"a"}]"#),
+            http_response("200 OK", "[]"),
+        ];
+        let Some((base_url, requests, handle)) = spawn_sequence_server(responses) else {
+            return;
+        };
+        let api = build_test_api(base_url);
+        let rows = super::list_resource_items(
+            &api,
+            ResourceKind::Folders,
+            ResourceApiMode::Legacy,
+            "default",
+        )
+        .unwrap();
+        assert_eq!(rows.len(), 2);
+        handle.join().unwrap();
+        assert!(requests.lock().unwrap()[1].contains("parentUid=a"));
+        assert_eq!(rows[1]["parentUid"], "a");
+    }
+
+    #[test]
     fn folder_auto_mode_prefers_v1_then_falls_back_to_legacy() {
         let responses = vec![
             http_response("404 Not Found", r#"{"message":"not found"}"#),
             http_response("200 OK", r#"[{"uid":"infra","title":"Infra"}]"#),
+            http_response("200 OK", "[]"),
         ];
         let Some((base_url, requests, handle)) = spawn_sequence_server(responses) else {
             return;

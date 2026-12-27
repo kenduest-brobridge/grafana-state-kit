@@ -68,10 +68,7 @@ pub fn execute_dashboard_list(args: &ListArgs) -> Result<super::DashboardWebRunO
     } else if args.csv {
         list::render_dashboard_summary_csv(&summaries, &args.output_columns)
     } else if args.text {
-        let mut lines = summaries
-            .iter()
-            .map(list::format_dashboard_summary_line)
-            .collect::<Vec<String>>();
+        let mut lines = list::render_dashboard_summary_text(&summaries, &args.output_columns);
         lines.push(String::new());
         lines.push(format!("Listed {} dashboard(s).", summaries.len()));
         lines

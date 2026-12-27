@@ -5,13 +5,10 @@
 use notify::{Config, RecommendedWatcher, RecursiveMode, Watcher};
 use reqwest::Method;
 use serde_json::{Map, Value};
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::common::{message, render_json_value, string_field, value_as_object, Result};
 use crate::http::JsonHttpClient;
@@ -401,6 +398,7 @@ fn build_publish_import_args(temp_input: PathBuf, args: &PublishArgs) -> ImportA
         strict_schema: false,
         target_schema_version: None,
         import_message: args.message.clone(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: args.dry_run,
         table: args.table,
@@ -426,24 +424,14 @@ where
         false,
         None,
     )?;
-    let temp_dir = std::env::temp_dir().join(format!(
-        "grafana-dashboard-publish-{}-{}",
-        process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| message(format!("Failed to build publish temp path: {error}")))?
-            .as_nanos()
-    ));
-    fs::create_dir_all(&temp_dir)?;
-    let result = (|| -> Result<()> {
-        let staged_path = temp_dir.join("dashboard.json");
-        write_dashboard(&dashboard_input.document, &staged_path, false)?;
-        let import_args = build_publish_import_args(temp_dir.clone(), args);
-        let _ = super::import::import_dashboards_with_request(request_json, &import_args)?;
-        Ok(())
-    })();
-    let _ = fs::remove_dir_all(&temp_dir);
-    result
+    let temp_dir = tempfile::Builder::new()
+        .prefix("grafana-dashboard-publish-")
+        .tempdir()?;
+    let staged_path = temp_dir.path().join("dashboard.json");
+    write_dashboard(&dashboard_input.document, &staged_path, false)?;
+    let import_args = build_publish_import_args(temp_dir.path().to_path_buf(), args);
+    let _ = super::import::import_dashboards_with_request(request_json, &import_args)?;
+    Ok(())
 }
 
 pub(crate) fn publish_dashboard_with_request<F>(
@@ -459,16 +447,6 @@ where
 fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishArgs) -> Result<()> {
     validate_publish_args(args)?;
     let input_path = &args.input;
-    eprintln!("{}", watch_start_message(input_path));
-
-    match publish_dashboard_once_with_request(
-        &mut |method, path, params, payload| client.request_json(method, path, params, payload),
-        args,
-    ) {
-        Ok(()) => {}
-        Err(error) => eprintln!("Initial publish failed: {error}"),
-    }
-
     let (event_tx, event_rx) = mpsc::channel();
     let mut watcher = RecommendedWatcher::new(
         move |result| {
@@ -495,8 +473,15 @@ fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishAr
         })?;
 
     let mut last_seen = current_file_watch_fingerprint(input_path)?;
+    eprintln!("{}", watch_start_message(input_path));
+    if let Err(error) = publish_dashboard_once_with_request(
+        &mut |method, path, params, payload| client.request_json(method, path, params, payload),
+        args,
+    ) {
+        eprintln!("Initial publish failed: {error}");
+    }
     loop {
-        let current = match event_rx.recv_timeout(Duration::from_secs(2)) {
+        let mut current = match event_rx.recv_timeout(Duration::from_secs(2)) {
             Ok(Ok(event)) => {
                 if !watch_event_targets_input_path(&event.paths, input_path) {
                     continue;
@@ -531,13 +516,16 @@ fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishAr
 
         eprintln!("{}", watch_change_detected_message(input_path));
 
-        thread::sleep(Duration::from_millis(300));
-        let stabilized = current_file_watch_fingerprint(input_path)?;
-        if stabilized != current {
-            last_seen = stabilized;
+        // A second save during debounce still needs a publish attempt.
+        let stabilized = loop {
+            thread::sleep(Duration::from_millis(300));
+            let latest = current_file_watch_fingerprint(input_path)?;
+            if latest == current {
+                break latest;
+            }
+            current = latest;
             eprintln!("{}", watch_change_unstable_message(input_path));
-            continue;
-        }
+        };
 
         match stabilized {
             Some(_) => match publish_dashboard_once_with_request(
@@ -609,9 +597,33 @@ pub(crate) fn get_live_dashboard_to_file_with_client(
     client: &JsonHttpClient,
     args: &GetArgs,
 ) -> Result<()> {
-    let payload = fetch_dashboard(client, &args.dashboard_uid)?;
+    let uid = args
+        .uid
+        .as_deref()
+        .or(args.dashboard_uid.as_deref())
+        .filter(|uid| !uid.trim().is_empty())
+        .ok_or_else(|| message("Provide a dashboard UID from dashboard list."))?;
+    if let Some(path) = &args.output {
+        if path.try_exists()? {
+            return Err(message(format!(
+                "Refusing to overwrite {}. Choose a new --output path.",
+                path.display()
+            )));
+        }
+    }
+    let payload = fetch_dashboard(client, uid)?;
+    if args.ownership {
+        let ownership = super::list::live_dashboard_ownership(uid, &payload)?;
+        let summary = serde_json::json!({"uid": uid, "ownership": ownership});
+        println!("{}", render_json_value(&summary)?);
+        return Ok(());
+    }
     let document = build_live_dashboard_authoring_document(&payload, None, None, None)?;
-    write_dashboard(&document, &args.output, false)
+    if let Some(path) = &args.output {
+        return write_dashboard(&document, path, false);
+    }
+    println!("{}", render_json_value(&document)?);
+    Ok(())
 }
 
 pub(crate) fn clone_live_dashboard_to_file_with_client(

@@ -117,7 +117,11 @@ fn valid_list(api: &str, value: Option<Value>, namespace: &str) -> bool {
         "v2" => validate_dashboard_resource_v2_list_response(value, namespace)
             .is_ok_and(|value| valid_resource_items(&value, api, namespace)),
         "v1" => value.as_ref().is_some_and(|value| {
-            value.get("apiVersion").and_then(Value::as_str) == Some("dashboard.grafana.app/v1")
+            value
+                .as_object()
+                .is_some_and(|object| crate::grafana_api::collection_continue(object).is_ok())
+                && value.get("apiVersion").and_then(Value::as_str)
+                    == Some("dashboard.grafana.app/v1")
                 && value.get("kind").and_then(Value::as_str) == Some("DashboardList")
                 && valid_resource_items(value, api, namespace)
         }),

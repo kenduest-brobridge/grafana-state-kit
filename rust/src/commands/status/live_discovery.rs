@@ -25,7 +25,10 @@ where
     F: FnMut(reqwest::Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
     match request_json(Method::GET, "/api/health", &[], None) {
-        Ok(Some(Value::Object(health))) => {
+        Ok(Some(Value::Object(mut health))) => {
+            health.retain(|key, value| {
+                matches!(key.as_str(), "database" | "version" | "commit") && value.is_string()
+            });
             let mut instance = Map::new();
             instance.insert(
                 "source".to_string(),
@@ -40,7 +43,9 @@ where
             live_instance_payload_type(&value)
         )),
         Ok(None) => unavailable_live_instance_discovery("Grafana /api/health returned no body."),
-        Err(error) => unavailable_live_instance_discovery(error.to_string()),
+        Err(error) => {
+            unavailable_live_instance_discovery(super::project_status_live::read_diagnostic(&error))
+        }
     }
 }
 

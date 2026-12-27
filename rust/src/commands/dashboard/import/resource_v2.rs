@@ -1,5 +1,5 @@
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -60,6 +60,11 @@ fn collect_json_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
 
 fn combined_root_paths(input_dir: &Path) -> Result<Option<Vec<PathBuf>>> {
     let index_path = input_dir.join("index.json");
+    if index_path.is_symlink() {
+        return Err(message(
+            "Dashboard resource index must not be a symbolic link.",
+        ));
+    }
     if !index_path.is_file() {
         return Ok(None);
     }
@@ -76,26 +81,20 @@ fn combined_root_paths(input_dir: &Path) -> Result<Option<Vec<PathBuf>>> {
                 index_path.display()
             ))
         })?;
+    let absolute_root = std::path::absolute(input_dir)?;
     let canonical_root = fs::canonicalize(input_dir)?;
     let mut paths = Vec::new();
     for item in items {
         let Some(path_text) = item.get("resource_v2_path").and_then(Value::as_str) else {
             continue;
         };
-        let path = PathBuf::from(path_text);
-        let resolved = if path.is_absolute() {
-            path
-        } else {
-            input_dir.join(path)
-        };
-        let canonical = fs::canonicalize(&resolved)?;
-        if !canonical.starts_with(&canonical_root) {
-            return Err(message(format!(
-                "Dashboard resource path resolves outside export root: {}",
-                resolved.display()
-            )));
-        }
-        paths.push(canonical);
+        paths.push(super::auto::resolve_indexed_path(
+            &absolute_root,
+            &canonical_root,
+            path_text,
+            &index,
+            "resource_v2",
+        )?);
     }
     paths.sort();
     paths.dedup();
@@ -106,6 +105,7 @@ fn validate_resource_document(
     path: &Path,
     document: Value,
 ) -> Result<Option<ResourceV2ImportDocument>> {
+    crate::dashboard::files::check_restore_input(&document)?;
     let object = document.as_object().ok_or_else(|| {
         message(format!(
             "Dashboard resource must be a JSON object: {}",
@@ -171,6 +171,11 @@ fn validate_resource_document(
 pub(crate) fn discover_dashboard_v2_resources(
     input_dir: &Path,
 ) -> Result<Vec<ResourceV2ImportDocument>> {
+    if input_dir.is_symlink() {
+        return Err(message(
+            "Dashboard resource directory must not be a symbolic link.",
+        ));
+    }
     if !input_dir.is_dir() {
         return Err(message(format!(
             "Import directory does not exist or is not a directory: {}",
@@ -420,6 +425,13 @@ pub(crate) fn dashboard_v2_resources_equal(desired: &Value, live: &Value) -> Res
 pub(crate) fn dashboard_v2_managed_source(value: &Value) -> Option<&'static str> {
     let metadata = value.get("metadata")?.as_object()?;
     let annotations = metadata.get("annotations").and_then(Value::as_object);
+    let has_annotation = |key: &str| {
+        annotations
+            .and_then(|values| values.get(key))
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.is_empty())
+    };
+    let has_manager_id = has_annotation("grafana.app/managerId");
     let managed_by = metadata
         .get("managedBy")
         .or_else(|| annotations.and_then(|annotations| annotations.get("grafana.app/managedBy")));
@@ -442,7 +454,8 @@ pub(crate) fn dashboard_v2_managed_source(value: &Value) -> Option<&'static str>
     }) || ["managedRepository", "repository"]
         .iter()
         .any(|key| metadata.get(*key).is_some_and(|value| !value.is_null()));
-    if git_sync_managed {
+    // Grafana falls back to the legacy repository name only without a manager ID.
+    if git_sync_managed || (!has_manager_id && has_annotation("grafana.app/repoName")) {
         Some("Git Sync-managed")
     } else if metadata.get("provisioned").and_then(Value::as_bool) == Some(true)
         || metadata
@@ -455,7 +468,7 @@ pub(crate) fn dashboard_v2_managed_source(value: &Value) -> Option<&'static str>
             .is_some_and(|value| value.eq_ignore_ascii_case("true"))
     {
         Some("file-provisioned")
-    } else if has_managed_by {
+    } else if has_managed_by || has_manager_id {
         Some("managed-unknown")
     } else {
         None
@@ -532,6 +545,133 @@ where
     run_dashboard_v2_import_with_request_preflight(request, args, false)
 }
 
+fn collect_v2_datasources(node: &Value, refs: &mut Vec<Value>) -> Result<()> {
+    match node {
+        Value::Object(object) if node["kind"] == "DataQuery" => {
+            let Some(reference) = object.get("datasource").filter(|r| !r.is_null()) else {
+                return Ok(());
+            };
+            let uid = reference["name"]
+                .as_str()
+                .ok_or_else(|| message("Invalid v2 datasource reference."))?;
+            let normalized = serde_json::json!({"uid":uid,"type":node["group"]});
+            if !uid.is_empty()
+                && !crate::dashboard::export_prompt::is_placeholder_string(uid)
+                && !crate::dashboard::is_builtin_datasource_ref(&normalized)
+            {
+                refs.push(normalized);
+            }
+        }
+        Value::Object(object) => {
+            for child in object.values() {
+                collect_v2_datasources(child, refs)?;
+            }
+        }
+        Value::Array(items) => {
+            for child in items {
+                collect_v2_datasources(child, refs)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn collect_v2_panel_plugins(spec: &Value, plugins: &mut BTreeSet<String>) {
+    let Some(elements) = spec["elements"].as_object() else {
+        return;
+    };
+    for panel in elements
+        .values()
+        .filter(|element| element["kind"] == "Panel")
+    {
+        let Some(group) = panel["spec"]["vizConfig"]["group"].as_str() else {
+            continue;
+        };
+        // Published panel IDs use the -panel suffix. Core visualizations do not.
+        if group.ends_with("-panel") {
+            plugins.insert(group.to_owned());
+        }
+    }
+}
+
+fn plugin_ids(response: &Value) -> Option<BTreeSet<&str>> {
+    response
+        .as_array()?
+        .iter()
+        .map(|item| {
+            item["id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+        })
+        .collect()
+}
+
+fn v2_panel_plugin_warning(
+    required: &BTreeSet<String>,
+    inventory: Result<Option<Value>>,
+) -> Option<String> {
+    let reason = match &inventory {
+        Err(error) => error
+            .status_code()
+            .map(|status| format!("HTTP {status}"))
+            .unwrap_or_else(|| "request failed".to_string()),
+        Ok(response) => {
+            if let Some(ids) = response.as_ref().and_then(plugin_ids) {
+                let missing = required
+                    .iter()
+                    .filter(|id| !ids.contains(id.as_str()))
+                    .map(|id| redact_resource_v2_text(id))
+                    .collect::<Vec<_>>();
+                return (!missing.is_empty()).then(|| format!(
+                    "Grafana did not list these v2 panel plugins: {missing:?}. Verify installation on the target. Affected panels may not render."
+                ));
+            }
+            "unexpected response".to_string()
+        }
+    };
+    Some(format!("Could not verify v2 panel plugins via GET /api/plugins ({reason}). Verify installation on the target."))
+}
+
+fn read_v2_target<F>(request: &mut F, namespace: &str, name: &str) -> Result<Option<Value>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    let path = dashboard_resource_item_path(DashboardResourceApiVersion::V2, namespace, name)?;
+    match request(Method::GET, &path, &[], None) {
+        Ok(value) => validate_dashboard_resource_v2_response(value, namespace, name).map(Some),
+        Err(error) if error.status_code() == Some(404) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn recheck_v2_target<F>(
+    request: &mut F,
+    namespace: &str,
+    name: &str,
+    reviewed: Option<&Value>,
+) -> Result<()>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    let current = read_v2_target(request, namespace, name)?;
+    match (reviewed, current.as_ref()) {
+        (None, None) => Ok(()),
+        (Some(before), Some(after))
+            if before["metadata"]["resourceVersion"] == after["metadata"]["resourceVersion"]
+                && before["metadata"]["uid"] == after["metadata"]["uid"]
+                && dashboard_v2_managed_source(after).is_none()
+                && dashboard_v2_resources_equal(before, after)? =>
+        {
+            Ok(())
+        }
+        _ => Err(message(format!(
+            "Dashboard resource {name} changed after review. Review the target again before importing."
+        ))),
+    }
+}
+
 pub(crate) fn run_dashboard_v2_import_with_request_preflight<F>(
     request: &mut F,
     args: &crate::dashboard::ImportArgs,
@@ -540,7 +680,8 @@ pub(crate) fn run_dashboard_v2_import_with_request_preflight<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let resources = discover_dashboard_v2_resources(&args.input_dir)?;
+    let mut resources = discover_dashboard_v2_resources(&args.input_dir)?;
+    super::apply::datasource_mapping::map_v2(args, &mut resources)?;
     let namespace = args
         .resource_namespace
         .as_deref()
@@ -561,22 +702,13 @@ where
     }
 
     let mut planned = Vec::new();
+    let mut checked_libraries = BTreeSet::new();
+    let mut panel_plugins = BTreeSet::new();
+    let mut sources = super::validation::PreviewDatasources::default();
+    let mut org_checked = false;
     for resource in &resources {
-        let item_path = dashboard_resource_item_path(
-            DashboardResourceApiVersion::V2,
-            namespace,
-            &resource.name,
-        )?;
-        let live = match request(Method::GET, &item_path, &[], None) {
-            Ok(value) => Some(validate_dashboard_resource_v2_response(
-                value,
-                namespace,
-                &resource.name,
-            )?),
-            Err(error) if error.status_code() == Some(404) => None,
-            Err(error) => return Err(error),
-        };
-        let desired = normalize_dashboard_v2_create_payload(
+        let live = read_v2_target(request, namespace, &resource.name)?;
+        let mut desired = normalize_dashboard_v2_create_payload(
             &resource.document,
             namespace,
             args.import_folder_uid.as_deref(),
@@ -597,9 +729,50 @@ where
                 "blocked",
                 Some("existing resource requires --replace-existing".to_string()),
             ),
-            Some(_) => ("update", None),
+            Some(value) => {
+                desired = normalize_dashboard_v2_update_payload(
+                    &resource.document,
+                    value,
+                    namespace,
+                    args.import_folder_uid.as_deref(),
+                    &args.import_message,
+                )?;
+                ("update", None)
+            }
         };
+        if matches!(action, "create" | "update") {
+            let spec = &desired["spec"];
+            collect_v2_panel_plugins(spec, &mut panel_plugins);
+            let mut refs = Vec::new();
+            collect_v2_datasources(spec, &mut refs)?;
+            let libraries = crate::dashboard::export_prompt::collect_library_panel_uids(spec);
+            if !org_checked && (!refs.is_empty() || !libraries.is_empty()) {
+                use crate::dashboard::list::{fetch_current_org_with_request, org_id_value};
+                let org = fetch_current_org_with_request(&mut *request)?;
+                let current = crate::dashboard::export::dashboard_resource_namespace(
+                    &org_id_value(&org)?.to_string(),
+                );
+                if namespace != current {
+                    return Err(message("Cannot check dashboard dependencies outside the current organization. Select the target organization before importing."));
+                }
+                org_checked = true;
+            }
+            super::validation::check_library_panels(libraries, &mut checked_libraries, |path| {
+                request(Method::GET, path, &[], None)
+            })?;
+            sources.check_refs(refs, &resource.name, &args.input_dir, || {
+                crate::dashboard::list_datasources_with_request(&mut *request)
+            })?;
+        }
         planned.push((resource, live, desired, action, blocker));
+    }
+    if !panel_plugins.is_empty() {
+        if let Some(warning) = v2_panel_plugin_warning(
+            &panel_plugins,
+            request(Method::GET, "/api/plugins", &[], None),
+        ) {
+            eprintln!("Warning: {warning}");
+        }
     }
 
     let mut rows = planned
@@ -711,9 +884,16 @@ where
             blocker.as_deref().unwrap_or("blocked")
         )));
     }
+    if args.interactive {
+        for (resource, live, _, action, _) in &planned {
+            if matches!(*action, "create" | "update") {
+                recheck_v2_target(request, namespace, &resource.name, live.as_ref())?;
+            }
+        }
+    }
     let operations = planned
         .into_iter()
-        .map(|(resource, live, desired, action, _)| {
+        .map(|(resource, _, desired, action, _)| {
             let (action, write) = match action {
                 "create" => (
                     ResourceV2ApplyAction::Create,
@@ -723,27 +903,18 @@ where
                         payload: Some(desired),
                     },
                 ),
-                "update" => {
-                    let payload = normalize_dashboard_v2_update_payload(
-                        &resource.document,
-                        live.as_ref().unwrap(),
-                        namespace,
-                        args.import_folder_uid.as_deref(),
-                        &args.import_message,
-                    )?;
-                    (
-                        ResourceV2ApplyAction::Update,
-                        ResourceV2Write {
-                            method: Method::PUT,
-                            path: dashboard_resource_item_path(
-                                DashboardResourceApiVersion::V2,
-                                namespace,
-                                &resource.name,
-                            )?,
-                            payload: Some(payload),
-                        },
-                    )
-                }
+                "update" => (
+                    ResourceV2ApplyAction::Update,
+                    ResourceV2Write {
+                        method: Method::PUT,
+                        path: dashboard_resource_item_path(
+                            DashboardResourceApiVersion::V2,
+                            namespace,
+                            &resource.name,
+                        )?,
+                        payload: Some(desired),
+                    },
+                ),
                 _ => (
                     ResourceV2ApplyAction::NoOp,
                     ResourceV2Write {
@@ -795,3 +966,7 @@ where
         .filter(|item| item.action != ResourceV2ApplyAction::NoOp)
         .count())
 }
+
+#[cfg(test)]
+#[path = "resource_v2_review_drift_tests.rs"]
+mod resource_v2_review_drift_tests;

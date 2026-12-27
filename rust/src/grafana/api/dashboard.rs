@@ -104,6 +104,7 @@ pub(crate) fn validate_dashboard_resource_v2_list_response(
             "Unexpected dashboard resource v2 discovery payload for namespace {namespace}."
         )));
     };
+    super::collection_continue(&object)?;
     if object.get("apiVersion").and_then(Value::as_str) != Some("dashboard.grafana.app/v2")
         || object.get("kind").and_then(Value::as_str) != Some("DashboardList")
         || object.get("items").and_then(Value::as_array).is_none()
@@ -219,16 +220,90 @@ impl<'a> DashboardResourceClient<'a> {
     }
 
     pub(crate) fn list_folders(&self) -> Result<Vec<Map<String, Value>>> {
-        self.expect_object_list(
-            self.request_json(Method::GET, "/api/folders", &[], None)?,
-            "Unexpected folder list response from Grafana.",
-        )
+        // The legacy endpoint returns only immediate children, even for admins.
+        let mut parents = std::collections::VecDeque::from([(String::new(), false)]);
+        let mut seen = BTreeSet::new();
+        let mut folders: Vec<Map<String, Value>> = Vec::new();
+        const LIMIT: usize = 1000;
+        while let Some((parent, shared_view)) = parents.pop_front() {
+            for page in 1usize.. {
+                let mut params = vec![
+                    ("limit".into(), LIMIT.to_string()),
+                    ("page".into(), page.to_string()),
+                ];
+                if !parent.is_empty() {
+                    params.push(("parentUid".into(), parent.clone()));
+                }
+                let Some(Value::Array(batch)) =
+                    self.request_json(Method::GET, "/api/folders", &params, None)?
+                else {
+                    return Err(message("Unexpected folder list response from Grafana."));
+                };
+                let count = batch.len();
+                // With nesting disabled, 12.0–12.1 ignore parentUid. Only accept
+                // an exact replay of the root page on the first child lookup.
+                if page == 1
+                    && !parent.is_empty()
+                    && folders.first().and_then(|row| row["uid"].as_str()) == Some(&parent)
+                    && count == folders.len().min(LIMIT)
+                    && batch.iter().zip(&folders).all(|(entry, root)| {
+                        entry.as_object() == Some(root) && !root.contains_key("parentUid")
+                    })
+                {
+                    return Ok(folders);
+                }
+                for entry in batch {
+                    let Value::Object(mut folder) = entry else {
+                        return Err(message("Unexpected folder entry from Grafana."));
+                    };
+                    let uid = string_field(&folder, "uid", "");
+                    if uid.trim().is_empty() || !seen.insert(uid.clone()) {
+                        return Err(message(
+                            "Missing or repeated UID in Grafana folder inventory.",
+                        ));
+                    }
+                    // Grafana's virtual shared view has no persisted parent or pagination.
+                    let shared = uid == "sharedwithme"
+                        && folder.get("id").and_then(Value::as_i64) == Some(-1);
+                    parents.push_back((uid, shared));
+                    if shared {
+                        continue;
+                    }
+                    if !parent.is_empty() && !shared_view {
+                        folder
+                            .entry("parentUid")
+                            .or_insert_with(|| Value::String(parent.clone()));
+                    }
+                    folders.push(folder);
+                }
+                if shared_view || count < LIMIT {
+                    break;
+                }
+            }
+        }
+        Ok(folders)
     }
 
     pub(crate) fn list_dashboard_summaries(
         &self,
         page_size: usize,
     ) -> Result<Vec<Map<String, Value>>> {
+        Self::list_dashboard_summaries_with_request(
+            |method, path, params, payload| self.request_json(method, path, params, payload),
+            page_size,
+        )
+    }
+
+    pub(crate) fn list_dashboard_summaries_with_request<F>(
+        mut request_json: F,
+        page_size: usize,
+    ) -> Result<Vec<Map<String, Value>>>
+    where
+        F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+    {
+        if page_size == 0 {
+            return Err(message("Dashboard search page size must be positive."));
+        }
         let mut dashboards = Vec::new();
         let mut seen_uids = BTreeSet::new();
         let mut page = 1;
@@ -239,17 +314,17 @@ impl<'a> DashboardResourceClient<'a> {
                 ("limit".to_string(), page_size.to_string()),
                 ("page".to_string(), page.to_string()),
             ];
-            let response = self.request_json(Method::GET, "/api/search", &params, None)?;
+            let response = request_json(Method::GET, "/api/search", &params, None)?;
             let batch = match response {
                 Some(Value::Array(batch)) => batch,
-                Some(_) => return Err(message("Unexpected search response from Grafana.")),
-                None => Vec::new(),
+                _ => return Err(message("Unexpected search response from Grafana.")),
             };
             if batch.is_empty() {
                 break;
             }
 
             let batch_len = batch.len();
+            let previous_count = dashboards.len();
             for item in batch {
                 let object = match item {
                     Value::Object(object) => object,
@@ -260,15 +335,23 @@ impl<'a> DashboardResourceClient<'a> {
                     }
                 };
                 let uid = string_field(&object, "uid", "");
-                if uid.is_empty() || seen_uids.contains(&uid) {
-                    continue;
+                if uid.trim().is_empty() {
+                    return Err(message(format!(
+                        "Dashboard summary on search page {page} has no valid UID."
+                    )));
                 }
-                seen_uids.insert(uid);
-                dashboards.push(object);
+                if seen_uids.insert(uid) {
+                    dashboards.push(object);
+                }
             }
 
             if batch_len < page_size {
                 break;
+            }
+            if dashboards.len() == previous_count {
+                return Err(message(format!(
+                    "Dashboard search page {page} returned no new UIDs."
+                )));
             }
             page += 1;
         }
@@ -285,10 +368,9 @@ impl<'a> DashboardResourceClient<'a> {
     }
 
     pub(crate) fn list_orgs(&self) -> Result<Vec<Map<String, Value>>> {
-        self.expect_object_list(
-            self.request_json(Method::GET, "/api/orgs", &[], None)?,
-            "Unexpected org list payload from Grafana.",
-        )
+        super::list_org_pages(|method, path, params, payload| {
+            self.request_json(method, path, params, payload)
+        })
     }
 
     #[allow(dead_code)]
@@ -566,46 +648,6 @@ impl<'a> DashboardResourceClient<'a> {
                 "Unexpected empty folder delete response for UID {uid}."
             ))),
         }
-    }
-
-    pub(crate) fn latest_dashboard_version_timestamp(
-        &self,
-        dashboard_summaries: &[Map<String, Value>],
-    ) -> Option<String> {
-        let uid = dashboard_summaries.iter().find_map(|summary| {
-            summary
-                .get("uid")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-        })?;
-        let path = format!(
-            "/api/dashboards/uid/{}/versions",
-            encode_resource_path_segment(uid)
-        );
-        let params = vec![("limit".to_string(), "1".to_string())];
-        let response = self
-            .request_json(Method::GET, &path, &params, None)
-            .ok()
-            .flatten()?;
-        let versions = match &response {
-            Value::Array(items) => Some(items.as_slice()),
-            Value::Object(object) => object
-                .get("versions")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice),
-            _ => None,
-        }?;
-        versions
-            .first()
-            .and_then(Value::as_object)
-            .and_then(|object| {
-                ["updated", "updatedAt", "modified", "createdAt", "created"]
-                    .into_iter()
-                    .find_map(|key| object.get(key).and_then(Value::as_str).map(str::trim))
-                    .filter(|value| !value.is_empty())
-            })
-            .map(str::to_string)
     }
 
     pub(crate) fn list_datasources(&self) -> Result<Vec<Map<String, Value>>> {

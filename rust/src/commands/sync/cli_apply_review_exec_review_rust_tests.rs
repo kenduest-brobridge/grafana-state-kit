@@ -189,6 +189,7 @@ fn run_sync_cli_apply_rejects_missing_trace_id() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: None,
@@ -243,6 +244,7 @@ fn run_sync_cli_apply_rejects_plan_with_non_review_lineage() {
     .unwrap();
 
     let error = run_sync_cli(SyncGroupCommand::Apply(SyncApplyArgs {
+        live_plan: None,
         plan_file: Some(plan_file),
         preflight_file: None,
         bundle_preflight_file: None,

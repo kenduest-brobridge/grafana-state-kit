@@ -76,12 +76,19 @@ pub(crate) fn build_datasource_catalog(datasources: &[Map<String, Value>]) -> Da
     DatasourceCatalog { by_uid, by_name }
 }
 
-/// Purpose: implementation note.
+fn legacy_variable(value: &str) -> Option<&str> {
+    let name = value.strip_prefix("[[")?.strip_suffix("]]")?;
+    (!name.is_empty() && !name.contains(['[', ']'])).then_some(name)
+}
+
 pub(crate) fn is_placeholder_string(value: &str) -> bool {
-    value.starts_with('$')
+    value.starts_with('$') || legacy_variable(value).is_some()
 }
 
 pub(crate) fn extract_placeholder_name(value: &str) -> String {
+    if let Some(name) = legacy_variable(value) {
+        return name.to_string();
+    }
     if value.starts_with("${") && value.ends_with('}') && value.len() > 3 {
         return value[2..value.len() - 1].to_string();
     }

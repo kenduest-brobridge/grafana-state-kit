@@ -25,12 +25,12 @@ use super::profile_cli_defs::{
 };
 use super::profile_cli_render::{
     build_display_profile, detect_profile_auth_mode, detect_profile_secret_mode,
-    render_profile_csv, render_profile_current_csv, render_profile_current_json,
-    render_profile_current_table, render_profile_current_text, render_profile_current_yaml,
-    render_profile_example, render_profile_json, render_profile_table, render_profile_text,
-    render_profile_validate_csv, render_profile_validate_json, render_profile_validate_table,
-    render_profile_validate_text, render_profile_validate_yaml, render_profile_yaml,
-    ProfileCurrentDocument, ProfileValidateCheck, ProfileValidateDocument,
+    profile_display_url, render_profile_csv, render_profile_current_csv,
+    render_profile_current_json, render_profile_current_table, render_profile_current_text,
+    render_profile_current_yaml, render_profile_example, render_profile_json, render_profile_table,
+    render_profile_text, render_profile_validate_csv, render_profile_validate_json,
+    render_profile_validate_table, render_profile_validate_text, render_profile_validate_yaml,
+    render_profile_yaml, ProfileCurrentDocument, ProfileValidateCheck, ProfileValidateDocument,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,26 +284,6 @@ fn build_profile_secret_ref(
     }
 }
 
-fn upsert_profile_config(
-    config: &mut ProfileConfigFile,
-    name: &str,
-    profile: ConnectionProfile,
-    replace_existing: bool,
-    set_default: bool,
-) -> Result<bool> {
-    let existed = config.profiles.contains_key(name);
-    if existed && !replace_existing {
-        return Err(validation(format!(
-            "Profile `{name}` already exists. Use --replace-existing to overwrite it."
-        )));
-    }
-    config.profiles.insert(name.to_string(), profile);
-    if set_default || config.default_profile.is_none() || (config.profiles.len() == 1 && !existed) {
-        config.default_profile = Some(name.to_string());
-    }
-    Ok(existed)
-}
-
 pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
     args: &ProfileAddArgs,
     config_path: &Path,
@@ -316,6 +296,14 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
         ProfileConfigFile::default()
     };
 
+    let existed = config.profiles.contains_key(&args.name);
+    if existed && !args.replace_existing {
+        return Err(validation(format!(
+            "Profile `{}` already exists. Use --replace-existing to overwrite it.",
+            args.name
+        )));
+    }
+    let url = crate::profile_config::strip_url_credentials_with_warning(&args.url)?;
     let token_value = resolve_add_secret_value(
         args.token.as_deref(),
         "Grafana API token: ",
@@ -335,7 +323,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
         && (token_value.is_some() || password_value.is_some());
 
     let mut profile = ConnectionProfile {
-        url: Some(args.url.clone()),
+        url: Some(url),
         token: None,
         token_env: args.token_env.clone(),
         token_store: None,
@@ -433,13 +421,13 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
         }
     }
 
-    let existed = upsert_profile_config(
-        &mut config,
-        &args.name,
-        profile,
-        args.replace_existing,
-        args.set_default,
-    )?;
+    config.profiles.insert(args.name.clone(), profile);
+    if args.set_default
+        || config.default_profile.is_none()
+        || (config.profiles.len() == 1 && !existed)
+    {
+        config.default_profile = Some(args.name.clone());
+    }
     save_profile_config_file(config_path, &config)?;
     let gitignore_updated = if let Some(secret_file_path) = effective_secret_file_path.as_deref() {
         ensure_secret_paths_gitignored(config_path, secret_file_path)?
@@ -540,20 +528,27 @@ fn render_profile_current(
     Ok(())
 }
 
+pub(super) fn current_profile_document(
+    selected: SelectedProfile,
+) -> Result<ProfileCurrentDocument> {
+    let display_profile = build_display_profile(&selected, false, None)?;
+    Ok(ProfileCurrentDocument {
+        config_path: selected.source_path,
+        config_exists: true,
+        selected_profile: Some(selected.name),
+        auth_mode: detect_profile_auth_mode(&selected.profile).to_string(),
+        secret_mode: detect_profile_secret_mode(&selected.profile).to_string(),
+        profile: Some(display_profile),
+    })
+}
+
 // Current handler resolves effective profile and writes a diagnostic document.
 fn run_profile_current(args: ProfileCurrentArgs) -> Result<()> {
     let config_path = resolve_profile_config_path();
     let document = if config_path.exists() {
         let config = load_profile_config_file(&config_path)?;
         if let Some(selected) = select_profile(&config, args.profile.as_deref(), &config_path)? {
-            ProfileCurrentDocument {
-                config_path,
-                config_exists: true,
-                selected_profile: Some(selected.name.clone()),
-                auth_mode: detect_profile_auth_mode(&selected.profile).to_string(),
-                secret_mode: detect_profile_secret_mode(&selected.profile).to_string(),
-                profile: Some(selected.profile),
-            }
+            current_profile_document(selected)?
         } else {
             ProfileCurrentDocument {
                 config_path,
@@ -603,6 +598,29 @@ fn render_profile_validate(
 fn run_profile_validate(args: ProfileValidateArgs) -> Result<()> {
     let (config_path, config) = load_profile_config_at_resolved_path()?;
     let selected = select_profile_or_error(&config, args.profile.as_deref(), &config_path)?;
+    let document = validate_selected_profile(selected, args.live)?;
+    render_profile_validate(&document, args.output_format)
+}
+
+pub(super) fn health_check_message(health: Option<serde_json::Value>) -> Result<String> {
+    if health
+        .as_ref()
+        .and_then(|value| value.get("database"))
+        .and_then(serde_json::Value::as_str)
+        != Some("ok")
+    {
+        return Err(validation(
+            "Grafana /api/health did not report database=ok.",
+        ));
+    }
+    Ok("Grafana /api/health succeeded; database=ok.".to_string())
+}
+
+pub(super) fn validate_selected_profile(
+    selected: SelectedProfile,
+    live: bool,
+) -> Result<ProfileValidateDocument> {
+    let config_path = selected.source_path.clone();
     let auth_mode = detect_profile_auth_mode(&selected.profile).to_string();
     let secret_mode = detect_profile_secret_mode(&selected.profile).to_string();
     let resolved = resolve_connection_settings(
@@ -637,7 +655,8 @@ fn run_profile_validate(args: ProfileValidateArgs) -> Result<()> {
             status: "ok".to_string(),
             message: format!(
                 "Resolved {} authentication for {}.",
-                auth_mode, resolved.url
+                auth_mode,
+                profile_display_url(&resolved.url)
             ),
         },
         ProfileValidateCheck {
@@ -647,14 +666,14 @@ fn run_profile_validate(args: ProfileValidateArgs) -> Result<()> {
         },
     ];
 
-    if args.live {
-        let headers = resolve_auth_headers(
-            resolved.api_token.as_deref(),
-            resolved.username.as_deref(),
-            resolved.password.as_deref(),
-            false,
-            false,
-        )?;
+    let headers = resolve_auth_headers(
+        resolved.api_token.as_deref(),
+        resolved.username.as_deref(),
+        resolved.password.as_deref(),
+        false,
+        false,
+    )?;
+    if live {
         let client = if let Some(ca_cert) = resolved.ca_cert.as_deref() {
             JsonHttpClient::new_with_ca_cert(
                 JsonHttpClientConfig {
@@ -674,12 +693,7 @@ fn run_profile_validate(args: ProfileValidateArgs) -> Result<()> {
             })?
         };
         let health = client.request_json(reqwest::Method::GET, "/api/health", &[], None)?;
-        let message = health
-            .as_ref()
-            .and_then(|value| value.get("database"))
-            .and_then(serde_json::Value::as_str)
-            .map(|database| format!("Grafana /api/health succeeded; database={database}."))
-            .unwrap_or_else(|| "Grafana /api/health succeeded.".to_string());
+        let message = health_check_message(health)?;
         checks.push(ProfileValidateCheck {
             name: "live".to_string(),
             status: "ok".to_string(),
@@ -687,16 +701,15 @@ fn run_profile_validate(args: ProfileValidateArgs) -> Result<()> {
         });
     }
 
-    let document = ProfileValidateDocument {
+    Ok(ProfileValidateDocument {
         config_path,
         profile: selected.name,
         valid: true,
-        live_checked: args.live,
+        live_checked: live,
         auth_mode,
         secret_mode,
         checks,
-    };
-    render_profile_validate(&document, args.output_format)
+    })
 }
 
 // Add handler persists profile updates and prints migration/provenance hints.

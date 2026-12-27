@@ -30,7 +30,7 @@ pub fn resolve_connection_settings(
             "Grafana base URL is required. Pass --url, set GRAFANA_URL, or configure a profile with url.",
         ));
     };
-    let url = strip_url_credentials_with_warning(&url);
+    let url = strip_url_credentials_with_warning(&url)?;
     let api_token = resolve_credential_value(
         input.api_token,
         profile.and_then(|item| item.token.as_deref()),
@@ -83,19 +83,23 @@ pub fn resolve_connection_settings(
     })
 }
 
-fn strip_url_credentials_with_warning(url: &str) -> String {
-    let Ok(mut parsed) = Url::parse(url) else {
-        return url.to_string();
-    };
+pub(crate) fn strip_url_credentials_with_warning(url: &str) -> Result<String> {
+    if !url.contains('@') {
+        return Ok(url.to_string());
+    }
+    let mut parsed = Url::parse(url)
+        .ok()
+        .filter(|parsed| matches!(parsed.scheme(), "http" | "https"))
+        .ok_or_else(|| validation("Invalid Grafana base URL. Remove URL credentials."))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
         eprintln!(
             "Warning: Grafana base URL includes username or password; URL credentials are ignored. Use --basic-user with --basic-password or --prompt-password, set GRAFANA_USERNAME and GRAFANA_PASSWORD, or store credentials in a profile instead."
         );
         let _ = parsed.set_username("");
         let _ = parsed.set_password(None);
-        return parsed.to_string();
+        return Ok(parsed.to_string());
     }
-    url.to_string()
+    Ok(url.to_string())
 }
 
 fn resolve_verify_ssl(

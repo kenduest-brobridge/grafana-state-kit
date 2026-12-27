@@ -68,8 +68,18 @@ fn wrap_dashboard_root(command: DashboardRootCommand) -> DashboardCommand {
         DashboardRootCommand::EditLive(inner) => DashboardCommand::EditLive(inner),
         DashboardRootCommand::Delete(inner) => DashboardCommand::Delete(inner),
         DashboardRootCommand::Export(inner) => DashboardCommand::Export(inner),
-        DashboardRootCommand::Import(inner) => DashboardCommand::Import(inner),
-        DashboardRootCommand::Diff(inner) => DashboardCommand::Diff(inner),
+        DashboardRootCommand::Import { path, mut args } => {
+            if let Some(path) = path {
+                args.input_dir = path;
+            }
+            DashboardCommand::Import(args)
+        }
+        DashboardRootCommand::Diff { path, mut args } => {
+            if let Some(path) = path {
+                args.input_dir = path;
+            }
+            DashboardCommand::Diff(args)
+        }
         DashboardRootCommand::Plan(inner) => DashboardCommand::Plan(inner),
         DashboardRootCommand::Convert { .. } => {
             unreachable!("convert is handled before dashboard dispatch")

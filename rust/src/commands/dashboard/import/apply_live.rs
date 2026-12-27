@@ -2,8 +2,7 @@ use serde_json::Value;
 
 use crate::common::{message, Result};
 use crate::dashboard::{
-    build_import_payload, extract_dashboard_object, load_json_file, validate, ImportArgs,
-    DEFAULT_UNKNOWN_UID,
+    build_import_payload, extract_dashboard_object, validate, ImportArgs, DEFAULT_UNKNOWN_UID,
 };
 
 use super::super::lookup::{
@@ -24,9 +23,22 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
     prepared: &PreparedImportRun,
     lookup_cache: &mut ImportLookupCache,
 ) -> Result<usize> {
+    let mut progress = crate::common::ImportProgress::new(prepared.dashboard_files.len());
+    import_batch(backend, args, prepared, lookup_cache, &mut progress)
+        .inspect_err(|_| progress.report("Dashboard"))
+}
+
+fn import_batch<B: LiveImportBackend>(
+    backend: &mut B,
+    args: &ImportArgs,
+    prepared: &PreparedImportRun,
+    lookup_cache: &mut ImportLookupCache,
+    progress: &mut crate::common::ImportProgress,
+) -> Result<usize> {
     let total = prepared.dashboard_files.len();
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
     let mut imported_count = 0usize;
+    let mut unchanged_count = 0usize;
     let mut skipped_missing_count = 0usize;
     let mut skipped_folder_mismatch_count = 0usize;
     let mode = super::super::render::describe_dashboard_import_mode(
@@ -36,8 +48,14 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
     if !args.json {
         println!("Import mode: {}", mode);
     }
+    let indexed = super::super::lookup::indexed_folders(
+        args,
+        prepared.resolved_import.metadata_dir(),
+        &prepared.folders_by_uid,
+    )?;
     for (index, dashboard_file) in prepared.dashboard_files.iter().enumerate() {
-        let document = load_json_file(dashboard_file)?;
+        progress.start(index, "");
+        let document = prepared.mapped.load(dashboard_file)?;
         if args.strict_schema {
             validate::validate_dashboard_import_document(
                 &document,
@@ -50,8 +68,40 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
             crate::common::value_as_object(&document, "Dashboard payload must be a JSON object.")?;
         let dashboard = extract_dashboard_object(document_object)?;
         let uid = crate::common::string_field(dashboard, "uid", "");
+        progress.start(index, &uid);
+        if args.interactive && effective_replace_existing && !uid.is_empty() {
+            // Only focused rows have a live snapshot from the selector.
+            if let Some(reviewed) = lookup_cache.dashboards_by_uid.remove(&uid) {
+                let current = backend.fetch_existing_dashboard(lookup_cache, &uid)?;
+                let changed = match (&reviewed, &current) {
+                    (Some(before), Some(after)) => {
+                        before["dashboard"] != after["dashboard"]
+                            || [
+                                "folderUid",
+                                "canSave",
+                                "canEdit",
+                                "provisioned",
+                                "provisionedExternalId",
+                                "managedBy",
+                                "managedRepository",
+                                "repository",
+                            ]
+                            .iter()
+                            .any(|key| before["meta"][*key] != after["meta"][*key])
+                    }
+                    (None, None) => false,
+                    _ => true,
+                };
+                if changed {
+                    return Err(message(format!(
+                        "Dashboard uid={uid} changed after review. Review the target again before importing."
+                    )));
+                }
+            }
+        }
         let source_folder_path = if args.require_matching_folder_path {
-            Some(super::super::lookup::resolve_source_dashboard_folder_path(
+            Some(super::super::lookup::resolve_indexed_source_folder_path(
+                indexed.get(&uid),
                 &document,
                 dashboard_file,
                 prepared.resolved_import.dashboard_dir(),
@@ -66,12 +116,29 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
             args.import_folder_uid.as_deref(),
             effective_replace_existing,
         )?;
-        let payload = build_import_payload(
+        let mut payload = build_import_payload(
             &document,
-            folder_uid_override.as_deref(),
-            effective_replace_existing,
+            super::super::lookup::indexed_folder(
+                folder_uid_override.as_deref(),
+                args.ensure_folders,
+                &indexed,
+                &document,
+                &uid,
+                &prepared.folders_by_uid,
+                |id| {
+                    if lookup_cache.ensured_folder_uids.contains(id) {
+                        return Ok(None);
+                    }
+                    backend.fetch_folder(lookup_cache, id)
+                },
+            )?,
+            false,
             &args.import_message,
         )?;
+        // Only the target revision may authorize an update, never the backup's.
+        if let Some(dashboard) = payload["dashboard"].as_object_mut() {
+            dashboard.remove("version");
+        }
         let action = if args.update_existing_only
             || args.ensure_folders
             || args.require_matching_folder_path
@@ -167,13 +234,32 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
                         build_dashboard_target_review_reason(&review)
                     )));
                 }
+                let target = &existing_dashboard["dashboard"];
+                let version = super::super::target::target_version(target, &uid)?;
+                if super::super::compare::import_matches_live(&payload, &existing_dashboard)? {
+                    unchanged_count += 1;
+                    if args.verbose || args.progress {
+                        println!(
+                            "Skipped import uid={uid} dest=exists action=no_change file={}",
+                            dashboard_file.display()
+                        );
+                    }
+                    continue;
+                }
                 if dashboard_target_review_is_warning(&review) {
                     eprintln!(
                         "Warning: overwriting managed dashboard uid={uid}: {}",
                         build_dashboard_target_review_reason(&review)
                     );
                 }
+                payload["dashboard"]["id"] = target["id"].clone();
+                payload["dashboard"]["version"] = version.into();
             }
+        }
+        if action == Some("would-fail-existing") {
+            return Err(message(format!(
+                "Dashboard uid={uid} already exists. Review the target before using --replace-existing."
+            )));
         }
         if args.ensure_folders {
             let payload_object = crate::common::value_as_object(
@@ -184,7 +270,7 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
                 .get("folderUid")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if !folder_uid.is_empty() && action != Some("would-fail-existing") {
+            if !folder_uid.is_empty() {
                 backend.ensure_folder_inventory_entry(
                     lookup_cache,
                     &prepared.folders_by_uid,
@@ -193,6 +279,7 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
             }
         }
         backend.import_dashboard(&payload)?;
+        progress.acknowledge();
         imported_count += 1;
         if args.verbose {
             println!(
@@ -212,6 +299,9 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
                 )
             );
         }
+    }
+    if unchanged_count > 0 {
+        println!("Skipped no_change={unchanged_count}");
     }
     if args.update_existing_only && skipped_missing_count > 0 && skipped_folder_mismatch_count > 0 {
         println!(
@@ -244,3 +334,7 @@ pub(super) fn run_live_import<B: LiveImportBackend>(
     }
     Ok(imported_count)
 }
+
+#[cfg(test)]
+#[path = "apply_review_drift_tests.rs"]
+mod apply_review_drift_tests;

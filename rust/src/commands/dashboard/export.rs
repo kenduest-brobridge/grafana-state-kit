@@ -28,6 +28,8 @@ mod export_resource;
 mod export_root_bundle;
 #[path = "export_scope.rs"]
 mod export_scope;
+#[path = "export_share.rs"]
+mod export_share;
 #[path = "export_support.rs"]
 mod export_support;
 
@@ -35,6 +37,7 @@ pub use self::export_paths::{build_export_variant_dirs, build_output_path};
 use self::export_provisioning::{build_provisioning_config, write_yaml_document};
 #[allow(unused_imports)]
 pub(crate) use self::export_render::{format_export_progress_line, format_export_verbose_line};
+pub(super) use self::export_resource::dashboard_resource_namespace;
 use self::export_resource::validate_portable_v2_export_args;
 use self::export_root_bundle::write_all_orgs_root_export_bundle;
 #[allow(unused_imports)]
@@ -197,7 +200,11 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
     } else {
         let client = build_http_client(&args.common)?;
         let dashboard = DashboardResourceClient::new(&client);
-        let current_org = dashboard.fetch_current_org()?;
+        let current_org = if args.single.dashboard_uid.is_none() {
+            Some(dashboard.fetch_current_org()?)
+        } else {
+            None
+        };
         let permission_fetcher = |target: &PermissionExportTarget| {
             fetch_permission_target_with_client(&client, target, None)
         };
@@ -207,7 +214,7 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
         Ok(export_dashboards_in_scope_with_fetchers(
             &mut |method, path, params, payload| client.request_json(method, path, params, payload),
             args,
-            Some(&current_org),
+            current_org.as_ref(),
             None,
             &permission_fetcher,
             &history_version_fetcher,
@@ -384,6 +391,7 @@ mod export_tests {
             include_history: false,
             native: false,
             portable_v2: false,
+            single: Default::default(),
             resource_format: crate::dashboard::DashboardResourceFormat::None,
             resource_namespace: None,
             provisioning_provider_name: "grafana-utils-dashboards".to_string(),

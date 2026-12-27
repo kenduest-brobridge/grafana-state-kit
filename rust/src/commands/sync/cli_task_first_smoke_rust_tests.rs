@@ -592,6 +592,119 @@ fn task_first_workspace_lane_smoke_runs_from_repo_local_workspace() {
 }
 
 #[test]
+fn task_first_missing_preview_explains_recovery() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("missing.json");
+    for flag in ["--preview-file", "--live"] {
+        let args =
+            SyncCliArgs::try_parse_from(["grafana-util", "apply", flag, path.to_str().unwrap()])
+                .unwrap();
+        let error = run_sync_cli(args.command).unwrap_err();
+        assert!(matches!(&error, crate::common::GrafanaCliError::Io(_)));
+        let detail = error.to_string();
+        assert!(detail.contains(flag));
+        assert!(detail.contains(path.to_str().unwrap()));
+        assert!(detail.contains("workspace preview") && detail.contains("--save-plan"));
+    }
+}
+
+#[test]
+fn task_first_live_shortcut_requires_one_explicit_plan() {
+    for extra in [
+        vec![],
+        vec!["a", "--preview-file", "b"],
+        vec!["a", "--approve"],
+        vec!["a", "--execute-live"],
+    ] {
+        assert!(SyncCliArgs::try_parse_from(
+            ["grafana-util", "apply", "--live"].into_iter().chain(extra)
+        )
+        .is_err());
+    }
+    let args = SyncCliArgs::try_parse_from(["grafana-util", "apply", "--live", "a"]).unwrap();
+    let SyncGroupCommand::Apply(inner) = args.command else {
+        panic!("expected apply")
+    };
+    assert_eq!(inner.live_plan.as_deref(), Some(Path::new("a")));
+    assert!(!inner.allow_folder_delete && !inner.allow_policy_reset);
+}
+
+#[test]
+fn task_first_save_plan_writes_apply_json_without_changing_terminal_format() {
+    let dir = tempdir().unwrap();
+    let live = dir.path().join("live.json");
+    let plan = dir.path().join("workspace-preview.json");
+    fs::write(dir.path().join("desired.json"), "[]").unwrap();
+    fs::write(&live, "[]").unwrap();
+    let argv = [
+        "grafana-util",
+        "preview",
+        dir.path().to_str().unwrap(),
+        "--live-file",
+        live.to_str().unwrap(),
+        "--save-plan",
+        plan.to_str().unwrap(),
+    ];
+    let args = SyncCliArgs::try_parse_from(argv).unwrap();
+    let SyncGroupCommand::Preview(preview) = &args.command else {
+        panic!("expected preview");
+    };
+    assert_eq!(preview.output.output_format, SyncOutputFormat::Text);
+    assert!(preview.output.output_file.is_none());
+    run_sync_cli(args.command).unwrap();
+    let saved = fs::read_to_string(&plan).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&plan).unwrap().permissions().mode() & 0o077, 0);
+    }
+    let document: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    assert_eq!(document["kind"], "grafana-utils-sync-plan");
+    assert_eq!(document["stage"], "plan");
+    let apply = task_first_workspace_cli_args("apply", dir.path(), None, Some(&plan));
+    run_sync_cli(apply.command).unwrap();
+
+    let mut overwrite = argv.to_vec();
+    overwrite.push("--mark-reviewed");
+    let error = run_sync_cli(SyncCliArgs::try_parse_from(overwrite).unwrap().command).unwrap_err();
+    assert!(error.to_string().contains("overwrite"));
+    assert_eq!(fs::read_to_string(&plan).unwrap(), saved);
+    let mut conflicting = argv.to_vec();
+    conflicting.extend(["--output-file", "other.txt"]);
+    assert!(SyncCliArgs::try_parse_from(conflicting).is_err());
+}
+
+#[test]
+fn task_first_live_apply_requires_explicit_selection_for_multiple_previews() {
+    use super::workspace_discovery::DiscoveredChangeInputs;
+
+    let dir = tempdir().unwrap();
+    let choose = |explicit: Option<&Path>, live| {
+        DiscoveredChangeInputs::resolve_apply_preview(dir.path(), explicit, live)
+    };
+    let current = dir.path().join("workspace-preview.json");
+    let reviewed = dir.path().join("sync-plan-reviewed.json");
+    fs::write(&current, "{}").unwrap();
+    assert_eq!(choose(None, true).unwrap(), current);
+    fs::write(&reviewed, "{}").unwrap();
+    let error = choose(None, true).unwrap_err().to_string();
+    for text in [
+        "--preview-file",
+        "workspace-preview.json",
+        "sync-plan-reviewed.json",
+    ] {
+        assert!(error.contains(text), "{error}");
+    }
+    assert_eq!(choose(Some(&current), true).unwrap(), current);
+    assert_eq!(choose(None, false).unwrap(), reviewed);
+    fs::remove_file(&current).unwrap();
+    for name in ["reviewed-plan.json", "sync-plan.json"] {
+        fs::write(dir.path().join(name), "{}").unwrap();
+        assert!(choose(None, true).unwrap_err().to_string().contains(name));
+    }
+}
+
+#[test]
 fn task_first_workspace_preview_marks_reviewed_and_preserves_audit_metadata() {
     let temp = tempdir().unwrap();
     let workspace = temp.path();

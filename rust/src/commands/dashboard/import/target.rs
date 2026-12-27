@@ -2,7 +2,24 @@
 
 use serde_json::{Map, Value};
 
-use crate::common::{object_field, string_field, value_as_object, Result};
+use crate::common::{object_field, value_as_object, Result};
+
+pub(super) fn target_version(target: &Value, uid: &str) -> Result<u64> {
+    let version = target["version"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| {
+            crate::common::message(format!(
+                "Cannot verify the current version of dashboard uid={uid}."
+            ))
+        })?;
+    if target["uid"].as_str() != Some(uid) || target["id"].as_i64().is_none_or(|id| id <= 0) {
+        return Err(crate::common::message(format!(
+            "Cannot verify the current dashboard ID for uid={uid}."
+        )));
+    }
+    Ok(version)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DashboardTargetReviewKind {
@@ -37,6 +54,14 @@ pub(crate) enum DashboardTargetOwnership {
 }
 
 impl DashboardTargetOwnership {
+    pub(crate) fn edit_hint(self) -> &'static str {
+        match self {
+            Self::GitSyncManaged => "Edit the source repository.",
+            Self::FileProvisioned => "Edit the provisioning file.",
+            _ => "",
+        }
+    }
+
     pub(crate) fn label(self) -> &'static str {
         match self {
             DashboardTargetOwnership::ApiManaged => "api-managed",
@@ -136,58 +161,15 @@ fn evidence_has_ownership(evidence: &[String], ownership: DashboardTargetOwnersh
     })
 }
 
-fn summarize_scalar_value(key: &str, value: &Value) -> Option<String> {
-    match value {
-        Value::Null => None,
-        Value::Bool(flag) => Some(format!("{key}={flag}")),
-        Value::Number(number) => Some(format!("{key}={number}")),
-        Value::String(text) => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(format!("{key}={trimmed}"))
-            }
-        }
-        Value::Array(items) => {
-            let values = items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .collect::<Vec<&str>>();
-            if values.is_empty() {
-                None
-            } else {
-                Some(format!("{key}=[{}]", values.join(",")))
-            }
-        }
-        Value::Object(object) => {
-            let mut fields = Vec::new();
-            for nested_key in ["kind", "id", "name", "uid", "title", "repository", "url"] {
-                let nested_value = string_field(object, nested_key, "");
-                if !nested_value.trim().is_empty() {
-                    fields.push(format!("{nested_key}={}", nested_value.trim()));
-                }
-            }
-            if fields.is_empty() {
-                Some(format!("{key}={value}"))
-            } else {
-                Some(format!("{key}{{{}}}", fields.join(",")))
-            }
-        }
-    }
-}
-
-fn summarize_meta_field(meta: &Map<String, Value>, key: &str) -> Option<String> {
-    meta.get(key)
-        .and_then(|value| summarize_scalar_value(key, value))
-}
-
 fn is_non_empty_managed_value(value: Option<&Value>) -> bool {
-    value
-        .and_then(|value| summarize_scalar_value("managed", value))
-        .is_some()
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::String(text)) => !text.trim().is_empty(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .any(|item| is_non_empty_managed_value(Some(item))),
+        Some(_) => true,
+    }
 }
 
 fn value_has_git_sync_signal(value: &Value) -> bool {
@@ -267,12 +249,12 @@ pub(crate) fn build_dashboard_target_review(
     if let Some(value) = meta.get("provisionedExternalId").and_then(Value::as_str) {
         let value = value.trim();
         if !value.is_empty() {
-            evidence.push(format!("provisionedExternalId={value}"));
+            evidence.push("provisionedExternalId=present".to_string());
         }
     }
     for key in ["managedBy", "managedRepository", "repository"] {
-        if let Some(summary) = summarize_meta_field(meta, key) {
-            evidence.push(summary);
+        if is_non_empty_managed_value(meta.get(key)) {
+            evidence.push(format!("{key}=present"));
         }
     }
 
@@ -294,17 +276,36 @@ pub(crate) fn build_dashboard_target_review_reason(review: &DashboardTargetRevie
     if review.evidence.is_empty() {
         return dashboard_target_review_status_label(review).to_string();
     }
-    format!(
+    let mut reason = format!(
         "target={} {}",
         dashboard_target_review_status_label(review),
         review.evidence.join(" ")
-    )
+    );
+    let hint = review.ownership.edit_hint();
+    if !hint.is_empty() {
+        reason.push_str(". ");
+        reason.push_str(hint);
+    }
+    reason
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ownership_evidence_excludes_private_metadata() {
+        let review = build_dashboard_target_review(&json!({"meta":{
+            "provisionedExternalId":"/private/SENSITIVE.json",
+            "managedRepository":{"url":"https://SENSITIVE@example.invalid"},
+            "managedBy":{"token":"SENSITIVE"},
+            "repository":["SENSITIVE"]
+        }}))
+        .unwrap();
+        assert_eq!(review.kind, DashboardTargetReviewKind::Blocked);
+        assert!(!build_dashboard_target_review_reason(&review).contains("SENSITIVE"));
+    }
 
     #[test]
     fn target_review_classifies_api_managed_as_ready() {

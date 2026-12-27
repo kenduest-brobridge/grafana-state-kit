@@ -249,6 +249,7 @@ fn compare_body(desired: &SyncResourceSpec, live: &SyncResourceSpec) -> Vec<Stri
     }
     fields
         .into_iter()
+        .filter(|field| desired.kind != "dashboard" || !matches!(field.as_str(), "id" | "version"))
         .filter(|field| desired.body.get(field) != live.body.get(field))
         .collect()
 }
@@ -340,9 +341,14 @@ pub(crate) fn build_sync_alert_assessment_document(operations: &[Value]) -> Valu
         }
         let (status, live_apply_allowed, detail) = if kind == "alert" {
             let has_condition = managed_fields.iter().any(|field| field == "condition");
-            let has_plan_only_fields = managed_fields
-                .iter()
-                .any(|field| field == "contactPoints" || field == "annotations");
+            let has_plan_only_fields =
+                crate::alert_sync::has_plan_only_rule_fields(&managed_fields, &desired)
+                    || (object.get("action").and_then(Value::as_str)
+                        == Some(REVIEW_ACTION_WOULD_UPDATE)
+                        && object
+                            .get("live")
+                            .and_then(Value::as_object)
+                            .is_some_and(crate::alert_sync::has_live_rule_links));
             let condition_text = desired
                 .get("condition")
                 .and_then(Value::as_str)

@@ -36,6 +36,7 @@ fn inspect_live_dashboards_with_request_all_orgs_matches_export_root_governance_
         include_history: false,
         native: false,
         portable_v2: false,
+        single: Default::default(),
         resource_format: crate::dashboard::DashboardResourceFormat::None,
         resource_namespace: None,
         provisioning_provider_name: "grafana-utils-dashboards".to_string(),

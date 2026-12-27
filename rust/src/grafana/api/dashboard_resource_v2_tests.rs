@@ -335,10 +335,11 @@ fn classic_dashboard_api_encodes_reserved_uid_delimiters() {
     dashboard.delete_dashboard_request(uid).unwrap();
     dashboard.delete_folder_request(uid).unwrap();
     assert_eq!(
-        dashboard.latest_dashboard_version_timestamp(&[json!({"uid": uid})
-            .as_object()
-            .unwrap()
-            .clone()]),
+        crate::grafana_api::project_status_live::latest_dashboard_version_timestamp_with_request(
+            |method, path, params, payload| dashboard.request_json(method, path, params, payload),
+            &[json!({"uid": uid}).as_object().unwrap().clone()],
+        )
+        .unwrap(),
         Some("2026-10-11T00:00:00Z".to_string())
     );
     handle.join().unwrap();

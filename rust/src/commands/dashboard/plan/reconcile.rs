@@ -15,7 +15,7 @@ use crate::review_contract::{
 
 use super::super::import_target::{
     build_dashboard_target_review, dashboard_target_evidence_blocks_direct_write,
-    dashboard_target_evidence_warns_direct_write,
+    dashboard_target_evidence_warns_direct_write, dashboard_target_ownership_from_evidence,
 };
 use super::super::{
     build_datasource_catalog, build_folder_path, collect_datasource_refs, extract_dashboard_object,
@@ -25,6 +25,16 @@ use super::types::{
     DashboardPlanAction, DashboardPlanChange, DashboardPlanOrgSummary, DashboardPlanSummary,
     LiveDashboard, LocalDashboard, OrgPlanInput,
 };
+
+impl DashboardPlanAction {
+    pub(super) fn target_edit_hint(&self) -> Option<&'static str> {
+        if self.blocked_reason.as_deref() != Some(REVIEW_REASON_TARGET_PROVISIONED_OR_MANAGED) {
+            return None;
+        }
+        let hint = dashboard_target_ownership_from_evidence(&self.target_evidence)?.edit_hint();
+        (!hint.is_empty()).then_some(hint)
+    }
+}
 
 fn summarize_value(value: &Value) -> Value {
     match value {
@@ -494,6 +504,11 @@ pub(super) fn build_org_actions(org: &OrgPlanInput, prune: bool) -> Vec<Dashboar
         });
     }
 
+    for action in &mut actions {
+        if let Some(hint) = action.target_edit_hint() {
+            action.review_hints.push(hint.to_string());
+        }
+    }
     actions
 }
 

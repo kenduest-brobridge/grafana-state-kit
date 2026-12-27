@@ -38,32 +38,20 @@ pub(crate) fn iter_global_users_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let mut users = Vec::new();
-    let mut page = 1usize;
-    loop {
-        let params = vec![
-            ("page".to_string(), page.to_string()),
-            ("perpage".to_string(), page_size.to_string()),
+    crate::grafana_api::collect_access_pages(page_size, |page| {
+        let params = [
+            ("page".into(), page.to_string()),
+            ("perpage".into(), page_size.to_string()),
         ];
-        let batch = request_array(
+        request_array(
             &mut request_json,
             Method::GET,
             "/api/users",
             &params,
             None,
             "Unexpected global user list response from Grafana.",
-        )?;
-        if batch.is_empty() {
-            break;
-        }
-        let batch_len = batch.len();
-        users.extend(batch);
-        if batch_len < page_size {
-            break;
-        }
-        page += 1;
-    }
-    Ok(users)
+        )
+    })
 }
 
 pub(crate) fn list_user_teams_with_request<F>(

@@ -33,8 +33,8 @@ mod cli_defs_command_local;
 mod cli_defs_command_plan;
 
 pub use cli_defs_command_export::{
-    DashboardResourceFormat, ExportArgs, ExportLayoutArgs, ExportLayoutOutputFormat,
-    ExportLayoutVariant, RawToPromptArgs,
+    DashboardExportModel, DashboardResourceFormat, ExportArgs, ExportLayoutArgs,
+    ExportLayoutOutputFormat, ExportLayoutVariant, RawToPromptArgs, SingleDashboardExport,
 };
 pub use cli_defs_command_history::{
     DashboardHistoryArgs, DashboardHistorySource, DashboardHistorySubcommand, HistoryDiffArgs,

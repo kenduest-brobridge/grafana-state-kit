@@ -405,6 +405,84 @@ fn build_sync_apply_intent_document_requires_review_and_approval() {
 }
 
 #[test]
+fn workspace_guard_checks_plan_only_fields_in_the_actual_alert_body() {
+    let mut rule = json!({
+        "kind":"alert", "uid":"cpu", "managedFields":["condition"],
+        "body":{"uid":"cpu","title":"CPU","folderUID":"ops","ruleGroup":"G","condition":"A","data":[]}
+    });
+    let preview = |rule| build_sync_plan_document(&[rule], &[], false).unwrap();
+    let candidate = preview(rule.clone());
+    assert!(super::apply_builder::validate_live_alert_assessments(&candidate).is_ok());
+    for (key, value) in [
+        ("annotations", json!({"summary":"new"})),
+        ("contactPoints", json!(["ops"])),
+        ("receiver", json!("ops")),
+        ("notification_settings", json!({"receiver":"ops"})),
+        ("notificationSettings", json!({"receiver":"ops"})),
+    ] {
+        let mut desired = rule.clone();
+        desired["body"][key] = value;
+        let assessment = super::assess_alert_sync_specs(std::slice::from_ref(&desired)).unwrap();
+        assert_eq!(assessment["summary"]["planOnlyCount"], 1, "{key}");
+        let plan = preview(desired);
+        assert_eq!(plan["summary"]["alert_plan_only"], 1, "{key}");
+        assert!(super::apply_builder::validate_live_alert_assessments(&plan).is_err());
+    }
+    rule["body"]["annotations"] = json!({});
+    assert!(super::apply_builder::validate_live_alert_assessments(&preview(rule.clone())).is_err());
+    let generated = super::bundle_inputs_alert_specs::build_alert_sync_specs(&json!({
+        "rules":[{"document":rule["body"]}]
+    }))
+    .unwrap();
+    assert!(!generated[0]["body"]
+        .as_object()
+        .unwrap()
+        .contains_key("annotations"));
+    assert_eq!(
+        preview(generated[0].clone())["summary"]["alert_plan_only"],
+        0
+    );
+    rule["body"] = json!({
+        "kind":"grafana-alert-rule","schemaVersion":1,"condition":"A","spec":rule["body"]
+    });
+    assert!(super::apply_builder::validate_live_alert_assessments(&preview(rule)).is_err());
+}
+
+#[test]
+fn workspace_guard_defaults_to_review_and_requires_prune_permission() {
+    let mut plan = json!({
+        "kind":"grafana-utils-sync-plan","operations":[],"reviewed":false
+    });
+    assert!(build_sync_apply_intent_document(&plan, true).is_err());
+    plan["reviewRequired"] = json!("false");
+    assert!(build_sync_apply_intent_document(&plan, true).is_err());
+    plan["reviewRequired"] = json!(false);
+    assert!(build_sync_apply_intent_document(&plan, true).is_ok());
+    plan["operations"] =
+        json!([{"kind":"dashboard","identity":"old","action":"would-delete","desired":null}]);
+    assert!(build_sync_apply_intent_document(&plan, true).is_err());
+    plan["allowPrune"] = json!(false);
+    assert!(build_sync_apply_intent_document(&plan, true).is_err());
+}
+
+#[test]
+fn workspace_guard_ignores_only_server_dashboard_revision_fields() {
+    let desired = json!({"kind":"dashboard","uid":"a","body":{"id":2,"version":3,"schemaVersion":39,"panels":[{"id":1}]}});
+    let mut live = desired.clone();
+    live["body"]["version"] = json!(4);
+    live["body"]["id"] = json!(81);
+    let preview =
+        |live| build_sync_plan_document(std::slice::from_ref(&desired), &[live], false).unwrap();
+    assert_eq!(preview(live.clone())["operations"][0]["action"], "noop");
+    live["body"]["schemaVersion"] = json!(40);
+    live["body"]["panels"][0]["id"] = json!(2);
+    assert_eq!(
+        preview(live)["operations"][0]["changedFields"],
+        json!(["panels", "schemaVersion"])
+    );
+}
+
+#[test]
 fn build_sync_apply_intent_document_accepts_generated_prune_operations() {
     let mut plan = build_sync_plan_document(
         &[],

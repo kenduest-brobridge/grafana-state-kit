@@ -19,7 +19,7 @@ mod secrets;
 mod selection;
 
 pub use connection::resolve_connection_settings;
-pub(crate) use connection::url_requires_tls_verification;
+pub(crate) use connection::{strip_url_credentials_with_warning, url_requires_tls_verification};
 pub use io::{load_profile_config_file, render_profile_init_template, save_profile_config_file};
 pub use models::{
     ConnectionMergeInput, ConnectionProfile, ProfileConfigFile, ResolvedConnectionSettings,

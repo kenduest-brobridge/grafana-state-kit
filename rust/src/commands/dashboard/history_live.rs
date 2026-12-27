@@ -24,6 +24,10 @@ use super::{
 
 const HISTORY_VERSION_FETCH_CONCURRENCY: usize = 8;
 
+#[cfg(test)]
+#[path = "history_live_contract_rust_tests.rs"]
+mod history_live_contract_rust_tests;
+
 fn display_value(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
@@ -43,40 +47,58 @@ where
         "/api/dashboards/uid/{}/versions",
         encode_resource_path_segment(uid)
     );
-    let params = vec![("limit".to_string(), limit.to_string())];
-    let response = request_json(Method::GET, &path, &params, None)?;
-    let Some(value) = response else {
-        return Ok(Vec::new());
-    };
-    let versions = match value {
-        Value::Array(items) => items,
-        Value::Object(object) => object
+    let mut versions = Vec::new();
+    let mut seen_tokens = BTreeSet::new();
+    let mut params = vec![("limit".to_string(), limit.to_string())];
+    loop {
+        let response = request_json(Method::GET, &path, &params, None)?
+            .ok_or_else(|| message("Empty dashboard versions response from Grafana."))?;
+        let items = response
             .get("versions")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default(),
-        _ => {
-            return Err(message(
-                "Unexpected dashboard versions payload from Grafana.",
-            ))
-        }
-    };
-    Ok(versions
-        .into_iter()
-        .filter_map(|item| item.as_object().cloned())
-        .map(|item| DashboardHistoryVersion {
-            version: item
+            .unwrap_or(&response)
+            .as_array()
+            .ok_or_else(|| message("Unexpected dashboard versions payload from Grafana."))?;
+        for value in items {
+            let item = value
+                .as_object()
+                .ok_or_else(|| message("Dashboard version entry must be a JSON object."))?;
+            let version = item
                 .get("version")
                 .and_then(Value::as_i64)
-                .unwrap_or_default(),
-            created: item
-                .get("created")
-                .map(display_value)
-                .unwrap_or_else(|| "-".to_string()),
-            created_by: string_field(&item, "createdBy", "-"),
-            message: string_field(&item, "message", ""),
-        })
-        .collect())
+                .filter(|version| *version >= 0)
+                .ok_or_else(|| message("Dashboard history entry has an invalid version."))?;
+            versions.push(DashboardHistoryVersion {
+                version,
+                created: item
+                    .get("created")
+                    .map(display_value)
+                    .unwrap_or_else(|| "-".to_string()),
+                created_by: string_field(item, "createdBy", "-"),
+                message: string_field(item, "message", ""),
+            });
+        }
+        let token = match response.get("continueToken") {
+            None => "",
+            Some(Value::String(token)) => token.as_str(),
+            Some(_) => return Err(message("Invalid dashboard history continuation token.")),
+        };
+        // A zero limit asks Grafana for its default page size.
+        if limit == 0 {
+            break;
+        }
+        if token.is_empty() || versions.len() >= limit {
+            versions.truncate(limit);
+            break;
+        }
+        if !seen_tokens.insert(token.to_string()) {
+            return Err(message("Repeated dashboard history continuation token."));
+        }
+        params = vec![
+            ("limit".to_string(), (limit - versions.len()).to_string()),
+            ("continueToken".to_string(), token.to_string()),
+        ];
+    }
+    Ok(versions)
 }
 
 pub(crate) fn build_dashboard_history_list_document_with_request<F>(
@@ -239,24 +261,18 @@ where
             validate_dashboard_resource_history_item(resource, source, namespace, uid)?;
         }
         resources.extend(items.iter().cloned());
+        continuation = crate::grafana_api::collection_continue(&object)?.map(str::to_string);
         if resources.len() >= limit {
             resources.truncate(limit);
             break;
         }
-        continuation = object
-            .get("metadata")
-            .and_then(Value::as_object)
-            .and_then(|metadata| metadata.get("continue"))
-            .and_then(Value::as_str)
-            .filter(|token| !token.is_empty())
-            .map(str::to_string);
         let Some(token) = continuation.as_ref() else {
             break;
         };
         if !seen_tokens.insert(token.clone()) {
-            return Err(message(format!(
-                "Dashboard resource history repeated continue token `{token}`."
-            )));
+            return Err(message(
+                "Dashboard resource history repeated continue token.",
+            ));
         }
     }
     Ok(resources)
@@ -415,6 +431,8 @@ where
         fetch_dashboard_history_version_data_with_request(&mut request_json, uid, version)?;
     let restored_title = string_field(&restored_dashboard, "title", DEFAULT_DASHBOARD_TITLE);
     Ok(DashboardRestorePreview {
+        current_id: current_dashboard.get("id").and_then(Value::as_i64),
+        restored_dashboard,
         current_version,
         current_title,
         restored_title,
@@ -674,6 +692,18 @@ mod resource_history_tests {
     use super::*;
     use crate::dashboard::DashboardHistorySource;
     use serde_json::json;
+
+    #[test]
+    fn resource_paging_rejects_invalid_history_token() {
+        let result = build_dashboard_resource_history_list_document_with_request(
+            |_, _, _, _| Ok(Some(json!({"items": [], "metadata":{"continue":false}}))),
+            DashboardHistorySource::V2,
+            "default",
+            "cpu-main",
+            10,
+        );
+        assert!(result.is_err());
+    }
 
     #[test]
     fn resource_history_list_uses_generation_actor_and_total_limit() {

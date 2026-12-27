@@ -36,6 +36,24 @@ impl JsonHttpClient {
         config: JsonHttpClientConfig,
         ca_cert: Option<&std::path::Path>,
     ) -> Result<Self> {
+        Self::build(config, ca_cert, Client::builder())
+    }
+
+    pub(crate) fn single_attempt(
+        config: JsonHttpClientConfig,
+        ca_cert: Option<&std::path::Path>,
+    ) -> Result<Self> {
+        let builder = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never());
+        Self::build(config, ca_cert, builder)
+    }
+
+    fn build(
+        config: JsonHttpClientConfig,
+        ca_cert: Option<&std::path::Path>,
+        builder: reqwest::blocking::ClientBuilder,
+    ) -> Result<Self> {
         let mut headers = HeaderMap::new();
         headers.insert(ACCEPT, HeaderValue::from_static("application/json"));
         for (name, value) in config.headers {
@@ -46,7 +64,7 @@ impl JsonHttpClient {
             headers.insert(header_name, header_value);
         }
 
-        let mut builder = Client::builder()
+        let mut builder = builder
             .default_headers(headers)
             .timeout(std::time::Duration::from_secs(config.timeout_secs))
             .danger_accept_invalid_certs(!config.verify_ssl);
@@ -84,6 +102,14 @@ impl JsonHttpClient {
 
         let response = request.send()?;
         let status = response.status();
+        // This client never requests ranges. A partial body can still be valid JSON.
+        if status == StatusCode::PARTIAL_CONTENT {
+            return Err(api_response(
+                206,
+                url.to_string(),
+                "Incomplete JSON response.",
+            ));
+        }
         let body = response.bytes()?;
 
         if !status.is_success() {

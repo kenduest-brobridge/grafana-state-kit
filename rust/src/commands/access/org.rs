@@ -37,14 +37,7 @@ fn list_organizations_with_request<F>(mut request_json: F) -> Result<Vec<Map<Str
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    request_array(
-        &mut request_json,
-        Method::GET,
-        "/api/orgs",
-        &[],
-        None,
-        "Unexpected organization list response from Grafana.",
-    )
+    crate::grafana_api::list_org_pages(&mut request_json)
 }
 
 fn create_organization_with_request<F>(

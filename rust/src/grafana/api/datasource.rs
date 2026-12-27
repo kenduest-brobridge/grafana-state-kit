@@ -46,17 +46,9 @@ impl<'a> DatasourceResourceClient<'a> {
     }
 
     pub(crate) fn list_orgs(&self) -> Result<Vec<Map<String, Value>>> {
-        match self.request_json(Method::GET, "/api/orgs", &[], None)? {
-            Some(Value::Array(items)) => items
-                .into_iter()
-                .map(|item| match item {
-                    Value::Object(object) => Ok(object),
-                    _ => Err(message("Unexpected org entry in /api/orgs response.")),
-                })
-                .collect(),
-            Some(_) => Err(message("Unexpected /api/orgs payload from Grafana.")),
-            None => Ok(Vec::new()),
-        }
+        super::list_org_pages(|method, path, params, payload| {
+            self.request_json(method, path, params, payload)
+        })
     }
 
     pub(crate) fn create_org(&self, org_name: &str) -> Result<Map<String, Value>> {

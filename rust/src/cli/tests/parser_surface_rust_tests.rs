@@ -39,6 +39,55 @@ fn status_capabilities_accepts_namespace_and_json_format() {
 }
 
 #[test]
+fn dashboard_share_export_selects_one_uid_and_model() {
+    let parse = |args: &[&str]| {
+        CliArgs::try_parse_from(
+            ["grafana-util", "dashboard", "export"]
+                .into_iter()
+                .chain(args.iter().copied()),
+        )
+    };
+    for model in ["classic", "v2"] {
+        assert!(parse(&[
+            "--dashboard-uid",
+            "cpu",
+            "--model",
+            model,
+            "--share-externally"
+        ])
+        .is_ok());
+    }
+    assert!(parse(&["--model", "v2"]).is_err());
+    assert!(parse(&["--share-externally"]).is_err());
+    assert!(parse(&["--dashboard-uid", "cpu", "--native"]).is_err());
+    assert!(parse(&["--dashboard-uid", "cpu", "--all-orgs"]).is_err());
+}
+
+#[test]
+fn resource_metadata_cli_kinds_match_their_selectors() {
+    for (kind, mode) in [
+        ("app-alert-rules", "v1beta1"),
+        ("recording-rules", "v1beta1"),
+        ("rule-sequences", "v1beta1"),
+        ("variables", "v2"),
+    ] {
+        let args = CliArgs::try_parse_from([
+            "grafana-util",
+            "status",
+            "resource",
+            "list",
+            kind,
+            "--api-mode",
+            mode,
+        ])
+        .unwrap();
+        assert!(matches!(args.command, UnifiedCommand::Status {
+            command: StatusCommand::Resource {command: ResourceCommand::List(inner)}
+        } if inner.kind.as_str() == kind));
+    }
+}
+
+#[test]
 fn resource_playlist_parser_preserves_uid_and_explicit_api_mode() {
     let args = parse_cli_from([
         "grafana-util",
@@ -765,7 +814,10 @@ fn parse_cli_supports_flat_alert_surface() {
     match change_args.command {
         UnifiedCommand::Alert { command, .. } => match command {
             AlertGroupCommand::Plan(inner) => {
-                assert_eq!(inner.desired_dir, Path::new("./alerts/desired"));
+                assert_eq!(
+                    inner.desired_dir.as_deref(),
+                    Some(Path::new("./alerts/desired"))
+                );
                 assert_eq!(format!("{:?}", inner.output_format), "Json");
             }
             _ => panic!("expected alert plan"),

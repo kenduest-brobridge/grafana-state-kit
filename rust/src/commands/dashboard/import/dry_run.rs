@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use crate::common::{message, string_field, value_as_object, Result};
 use crate::dashboard::{
     build_import_payload, extract_dashboard_object, format_folder_inventory_status_line,
-    load_export_metadata, load_folder_inventory, load_json_file, validate, FolderInventoryItem,
+    load_export_metadata, load_folder_inventory, validate, FolderInventoryItem,
     FolderInventoryStatus, ImportArgs, FOLDER_INVENTORY_FILENAME,
 };
 use crate::grafana_api::DashboardResourceClient;
@@ -28,10 +28,70 @@ use super::render::{
     build_folder_inventory_dry_run_record, build_import_dry_run_record,
     describe_dashboard_import_mode, render_folder_inventory_dry_run_table, ImportDryRunReport,
 };
-use super::target::{
-    build_dashboard_target_review, build_dashboard_target_review_reason,
-    dashboard_target_review_is_blocked,
-};
+
+#[derive(Default)]
+struct PreviewChecks {
+    datasources: super::validation::PreviewDatasources,
+    plugins: Option<std::collections::BTreeSet<String>>,
+    libraries: std::collections::BTreeSet<String>,
+    failures: Vec<String>,
+}
+
+impl PreviewChecks {
+    fn check<F>(
+        &mut self,
+        dashboard: &Value,
+        uid: &str,
+        root: &std::path::Path,
+        mut request: F,
+    ) -> Result<bool>
+    where
+        F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+    {
+        let before = self.failures.len();
+        // Only known dependency problems are independent. Stop on access, transport or response errors.
+        let mut record = |result| match result {
+            Ok(()) => Ok(()),
+            Err(crate::common::GrafanaCliError::Validation(detail)) => {
+                self.failures.push(detail);
+                Ok(())
+            }
+            Err(error) => Err(error),
+        };
+        for library in crate::dashboard::export_prompt::collect_library_panel_uids(dashboard) {
+            record(
+                super::validation::check_library_panels(
+                    [library].into(),
+                    &mut self.libraries,
+                    |path| request(Method::GET, path, &[], None),
+                )
+                .map_err(|error| match error {
+                    crate::common::GrafanaCliError::Validation(reason) => {
+                        crate::common::validation(format!("Dashboard {uid:?}: {reason}"))
+                    }
+                    other => other,
+                }),
+            )?;
+        }
+        record(self.datasources.check(dashboard, uid, root, || {
+            crate::dashboard::list_datasources_with_request(&mut request)
+        }))?;
+        record(super::validation::check_panel_plugins(
+            dashboard,
+            uid,
+            &mut self.plugins,
+            || request(Method::GET, "/api/plugins", &[], None),
+        ))?;
+        Ok(self.failures.len() == before)
+    }
+
+    fn finish(self) -> Result<()> {
+        if self.failures.is_empty() {
+            return Ok(());
+        }
+        Err(crate::common::validation(self.failures.join("\n")))
+    }
+}
 
 pub(crate) fn collect_import_dry_run_report_with_request<F>(
     mut request_json: F,
@@ -109,10 +169,20 @@ where
             .unwrap_or(discovered_dashboard_files)
         }
     };
+    let mut checks = PreviewChecks::default();
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
+    let indexed =
+        super::lookup::indexed_folders(args, resolved_import.metadata_dir(), &folders_by_uid)?;
     let mut dashboard_records: Vec<[String; 8]> = Vec::new();
+    let mapped = super::apply::datasource_mapping::MappedDashboards::prepare(
+        args,
+        &dashboard_files,
+        resolved_import.metadata_dir(),
+        metadata.as_ref(),
+    )?;
+    let mut seen = BTreeMap::new();
     for dashboard_file in &dashboard_files {
-        let document = load_json_file(dashboard_file)?;
+        let document = mapped.load(dashboard_file)?;
         if args.strict_schema {
             validate::validate_dashboard_import_document(
                 &document,
@@ -125,8 +195,10 @@ where
             value_as_object(&document, "Dashboard payload must be a JSON object.")?;
         let dashboard = extract_dashboard_object(document_object)?;
         let uid = string_field(dashboard, "uid", "");
-        let source_folder_path = if args.require_matching_folder_path {
-            Some(super::lookup::resolve_source_dashboard_folder_path(
+        super::validation::record_dashboard_uid(&mut seen, &uid, dashboard_file)?;
+        let source_folder_path = if args.require_matching_folder_path || args.json || args.table {
+            Some(super::lookup::resolve_indexed_source_folder_path(
+                indexed.get(&uid),
                 &document,
                 dashboard_file,
                 resolved_import.dashboard_dir(),
@@ -144,10 +216,26 @@ where
         )?;
         let payload = build_import_payload(
             &document,
-            folder_uid_override.as_deref(),
+            super::lookup::indexed_folder(
+                folder_uid_override.as_deref(),
+                args.ensure_folders,
+                &indexed,
+                &document,
+                &uid,
+                &folders_by_uid,
+                |id| Ok(lookup_cache.folders_by_uid.get(id).cloned().flatten()),
+            )?,
             effective_replace_existing,
             &args.import_message,
         )?;
+        if !checks.check(
+            &payload["dashboard"],
+            &uid,
+            resolved_import.metadata_dir(),
+            &mut request_json,
+        )? {
+            continue;
+        }
         let action = determine_dashboard_import_action_with_request(
             &mut request_json,
             &mut lookup_cache,
@@ -177,7 +265,12 @@ where
                 true,
             )
         } else {
-            (true, "", String::new(), None::<String>)
+            (
+                true,
+                "",
+                source_folder_path.unwrap_or_default(),
+                None::<String>,
+            )
         };
         let action = apply_folder_path_guard_to_action(action, folder_paths_match);
         let existing_dashboard = if action == "would-create" {
@@ -189,23 +282,12 @@ where
                 &uid,
             )?
         };
-        let target_review = existing_dashboard
-            .as_ref()
-            .map(build_dashboard_target_review)
-            .transpose()?;
-        let target_reason = target_review
-            .as_ref()
-            .map(build_dashboard_target_review_reason)
-            .unwrap_or_default();
-        let action = if target_review
-            .as_ref()
-            .is_some_and(dashboard_target_review_is_blocked)
-            && action == "would-update"
-        {
-            "would-fail-existing"
-        } else {
-            action
-        };
+        let (action, target_reason) = super::compare::reviewed_import_action(
+            action,
+            &payload,
+            existing_dashboard.as_ref(),
+            &uid,
+        )?;
         let mut reason = folder_match_reason.to_string();
         if !target_reason.is_empty() {
             if !reason.is_empty() {
@@ -238,6 +320,7 @@ where
             &reason,
         ));
     }
+    checks.finish()?;
     Ok(ImportDryRunReport {
         mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
             .to_string(),
@@ -334,10 +417,20 @@ pub(crate) fn collect_import_dry_run_report_with_client(
             .unwrap_or(discovered_dashboard_files)
         }
     };
+    let mut checks = PreviewChecks::default();
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
+    let indexed =
+        super::lookup::indexed_folders(args, resolved_import.metadata_dir(), &folders_by_uid)?;
     let mut dashboard_records: Vec<[String; 8]> = Vec::new();
+    let mapped = super::apply::datasource_mapping::MappedDashboards::prepare(
+        args,
+        &dashboard_files,
+        resolved_import.metadata_dir(),
+        metadata.as_ref(),
+    )?;
+    let mut seen = BTreeMap::new();
     for dashboard_file in &dashboard_files {
-        let document = load_json_file(dashboard_file)?;
+        let document = mapped.load(dashboard_file)?;
         if args.strict_schema {
             validate::validate_dashboard_import_document(
                 &document,
@@ -350,8 +443,10 @@ pub(crate) fn collect_import_dry_run_report_with_client(
             value_as_object(&document, "Dashboard payload must be a JSON object.")?;
         let dashboard = extract_dashboard_object(document_object)?;
         let uid = string_field(dashboard, "uid", "");
-        let source_folder_path = if args.require_matching_folder_path {
-            Some(super::lookup::resolve_source_dashboard_folder_path(
+        super::validation::record_dashboard_uid(&mut seen, &uid, dashboard_file)?;
+        let source_folder_path = if args.require_matching_folder_path || args.json || args.table {
+            Some(super::lookup::resolve_indexed_source_folder_path(
+                indexed.get(&uid),
                 &document,
                 dashboard_file,
                 resolved_import.dashboard_dir(),
@@ -369,10 +464,26 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         )?;
         let payload = build_import_payload(
             &document,
-            folder_uid_override.as_deref(),
+            super::lookup::indexed_folder(
+                folder_uid_override.as_deref(),
+                args.ensure_folders,
+                &indexed,
+                &document,
+                &uid,
+                &folders_by_uid,
+                |id| Ok(lookup_cache.folders_by_uid.get(id).cloned().flatten()),
+            )?,
             effective_replace_existing,
             &args.import_message,
         )?;
+        if !checks.check(
+            &payload["dashboard"],
+            &uid,
+            resolved_import.metadata_dir(),
+            |method, path, params, body| dashboard_client.request_json(method, path, params, body),
+        )? {
+            continue;
+        }
         let action = determine_dashboard_import_action_with_client(
             &dashboard_client,
             &mut lookup_cache,
@@ -402,7 +513,12 @@ pub(crate) fn collect_import_dry_run_report_with_client(
                 true,
             )
         } else {
-            (true, "", String::new(), None::<String>)
+            (
+                true,
+                "",
+                source_folder_path.unwrap_or_default(),
+                None::<String>,
+            )
         };
         let action = apply_folder_path_guard_to_action(action, folder_paths_match);
         let existing_dashboard = if action == "would-create" {
@@ -414,23 +530,12 @@ pub(crate) fn collect_import_dry_run_report_with_client(
                 &uid,
             )?
         };
-        let target_review = existing_dashboard
-            .as_ref()
-            .map(build_dashboard_target_review)
-            .transpose()?;
-        let target_reason = target_review
-            .as_ref()
-            .map(build_dashboard_target_review_reason)
-            .unwrap_or_default();
-        let action = if target_review
-            .as_ref()
-            .is_some_and(dashboard_target_review_is_blocked)
-            && action == "would-update"
-        {
-            "would-fail-existing"
-        } else {
-            action
-        };
+        let (action, target_reason) = super::compare::reviewed_import_action(
+            action,
+            &payload,
+            existing_dashboard.as_ref(),
+            &uid,
+        )?;
         let mut reason = folder_match_reason.to_string();
         if !target_reason.is_empty() {
             if !reason.is_empty() {
@@ -463,6 +568,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
             &reason,
         ));
     }
+    checks.finish()?;
     Ok(ImportDryRunReport {
         mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
             .to_string(),

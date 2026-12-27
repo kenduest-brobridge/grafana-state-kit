@@ -16,6 +16,9 @@ pub fn execute_sync_command(
     command: &SyncGroupCommand,
 ) -> Result<super::output::SyncCommandOutput> {
     match command {
+        SyncGroupCommand::ImportResource(_) => Err(message(
+            "Resource import requires the reviewed CLI workflow.",
+        )),
         SyncGroupCommand::Preview(_) => Err(message(
             "Task-first preview is not exposed through reusable execution output.",
         )),
@@ -50,6 +53,7 @@ pub fn run_sync_cli(command: SyncGroupCommand) -> Result<()> {
     // Interactive/run-time path: each variant chooses either staged plan/render
     // outputs or live mutation behavior, but all exits as a single CLI result.
     match command {
+        SyncGroupCommand::ImportResource(args) => crate::resource::run_import(&args),
         SyncGroupCommand::Inspect(args) => run_sync_inspect(args),
         SyncGroupCommand::Check(args) => run_sync_check(args),
         SyncGroupCommand::Preview(args) => run_sync_preview(args),

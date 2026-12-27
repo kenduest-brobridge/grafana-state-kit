@@ -11,13 +11,128 @@ use super::alert_compare_support::{
 };
 use super::alert_linkage_support::rewrite_rule_dashboard_linkage;
 use super::alert_support::{
-    build_import_operation, discover_alert_resource_files, load_alert_resource_file,
-    normalize_compare_payload, AlertLinkageMappings,
+    discover_alert_export_files, normalize_compare_payload, AlertLinkageMappings,
 };
 use super::{
     build_alert_diff_document, build_alert_import_dry_run_document, build_auth_context,
     AlertCliArgs, CONTACT_POINT_KIND, MUTE_TIMING_KIND, POLICIES_KIND, RULE_KIND, TEMPLATE_KIND,
 };
+
+#[cfg(test)]
+#[test]
+fn journey_alert_export_root_requires_an_exact_inventory() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let raw = root.join("raw/rules");
+    std::fs::create_dir_all(&raw).unwrap();
+    let file = raw.join("cpu.json");
+    std::fs::write(&file, "{}").unwrap();
+    let mut index = super::alert_support::build_empty_root_index();
+    index.insert("rules".into(), json!([{"path":file,"kind":RULE_KIND}]));
+    assert!(discover_alert_export_files(root).is_err());
+    std::fs::write(root.join("index.json"), json!(index).to_string()).unwrap();
+    let files = discover_alert_export_files(root).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, file);
+    let relative = root.file_name().unwrap().to_str().unwrap();
+    for prefix in ["../escape", "unrelated", relative] {
+        let path = format!("{prefix}/raw/rules/cpu.json");
+        index.insert("rules".into(), json!([{"path":path,"kind":RULE_KIND}]));
+        std::fs::write(root.join("index.json"), json!(index).to_string()).unwrap();
+        assert_eq!(
+            discover_alert_export_files(root).is_ok(),
+            prefix == relative
+        );
+    }
+    std::fs::write(raw.join("extra.json"), "{}").unwrap();
+    assert!(discover_alert_export_files(root).is_err());
+}
+
+#[test]
+fn journey_alert_export_root_rejects_retargeted_documents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let raw = root.join("raw/rules");
+    std::fs::create_dir_all(&raw).unwrap();
+    let file = raw.join("cpu.json");
+    let mut index = super::alert_support::build_empty_root_index();
+    index.insert(
+        "rules".into(),
+        json!([{"path":file,"kind":RULE_KIND,"uid":"cpu","title":"CPU High",
+                "folderUID":"infra","ruleGroup":"alerts"}]),
+    );
+    std::fs::write(root.join("index.json"), json!(index).to_string()).unwrap();
+    let mut rule = super::build_rule_export_document(
+        json!({"uid":"cpu","title":"CPU High","folderUID":"infra","ruleGroup":"alerts",
+               "condition":"C","data":[]})
+        .as_object()
+        .unwrap(),
+    );
+    std::fs::write(&file, rule.to_string()).unwrap();
+    let files = discover_alert_export_files(root).unwrap();
+    assert_eq!(files[0].load().unwrap().2["uid"], "cpu");
+    rule["spec"]["uid"] = json!("different-rule");
+    let policy =
+        super::build_policies_export_document(json!({"receiver":"ops"}).as_object().unwrap());
+    let mut accepted = Vec::new();
+    for document in [rule, policy] {
+        std::fs::write(&file, document.to_string()).unwrap();
+        if let Ok((_, kind, payload)) = files[0].load() {
+            accepted.push((kind, payload.get("uid").cloned()));
+        }
+    }
+    assert!(
+        accepted.is_empty(),
+        "accepted mismatched targets {accepted:?}"
+    );
+}
+
+#[test]
+fn journey_alert_export_root_checks_names_and_uids_but_not_policy_receiver() {
+    for (dir, kind, field, body) in [
+        (
+            "contact-points",
+            CONTACT_POINT_KIND,
+            "uid",
+            json!({"uid":"ops","name":"Support","type":"email","settings":{}}),
+        ),
+        (
+            "mute-timings",
+            MUTE_TIMING_KIND,
+            "name",
+            json!({"name":"ops","time_intervals":[]}),
+        ),
+        (
+            "templates",
+            TEMPLATE_KIND,
+            "name",
+            json!({"name":"ops","template":"test"}),
+        ),
+        (
+            "policies",
+            POLICIES_KIND,
+            "receiver",
+            json!({"receiver":"ops"}),
+        ),
+    ] {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let raw = root.join("raw").join(dir);
+        std::fs::create_dir_all(&raw).unwrap();
+        let file = raw.join("ops.json");
+        let mut index = super::alert_support::build_empty_root_index();
+        index.insert(dir.into(), json!([{"path":file,"kind":kind,(field):"ops"}]));
+        std::fs::write(root.join("index.json"), json!(index).to_string()).unwrap();
+        let mut doc = json!({"apiVersion":super::TOOL_API_VERSION,"kind":kind,"spec":body});
+        std::fs::write(&file, doc.to_string()).unwrap();
+        let files = discover_alert_export_files(root).unwrap();
+        assert_eq!(files[0].load().unwrap().1, kind);
+        doc["spec"][field] = json!("changed");
+        std::fs::write(&file, doc.to_string()).unwrap();
+        assert_eq!(files[0].load().is_ok(), kind == POLICIES_KIND, "{kind}");
+        assert!(discover_alert_export_files(&raw).unwrap()[0].load().is_ok());
+    }
+}
 
 fn count_policy_documents(kind: &str, policies_seen: usize) -> Result<usize> {
     if kind != POLICIES_KIND {
@@ -326,13 +441,47 @@ fn import_resource_document(
     }
 }
 
+#[test]
+fn migration_checks_unbundled_empty_receiver_before_import() {
+    let no_contact = || Ok(Vec::new());
+    assert!(check_empty_receiver("grafana-default-email", no_contact)
+        .unwrap_err()
+        .to_string()
+        .contains("raw/rules"));
+    check_empty_receiver("empty", || unreachable!()).unwrap();
+    check_empty_receiver("other", || {
+        Ok(vec![json!({"name":"empty"}).as_object().unwrap().clone()])
+    })
+    .unwrap();
+    let denied = check_empty_receiver("other", || {
+        Err(crate::common::api_response(403, "contacts", "denied"))
+    })
+    .unwrap_err();
+    assert_eq!(denied.status_code(), Some(403));
+}
+
+// Some Grafana versions export an implicit "empty" receiver which older targets reject.
+fn check_empty_receiver(
+    current: &str,
+    contacts: impl FnOnce() -> Result<Vec<Map<String, Value>>>,
+) -> Result<()> {
+    if current == "empty"
+        || contacts()?
+            .iter()
+            .any(|row| row.get("name").and_then(Value::as_str) == Some("empty"))
+    {
+        return Ok(());
+    }
+    Err(message("The target lacks the exported notification receiver 'empty'. Import the raw/rules directory for rules only, or configure a valid receiver before retrying."))
+}
+
 pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let client = GrafanaAlertClient::new(&build_auth_context(args)?)?;
     let input_dir = args
         .input_dir
         .as_ref()
         .ok_or_else(|| message("Import directory is required for alerting import."))?;
-    let resource_files = discover_alert_resource_files(input_dir)?;
+    let resource_files = discover_alert_export_files(input_dir)?;
     let linkage_mappings = AlertLinkageMappings::load(
         args.dashboard_uid_map.as_deref(),
         args.panel_id_map.as_deref(),
@@ -346,9 +495,10 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         ));
     }
 
-    for resource_file in &resource_files {
-        let document = load_alert_resource_file(resource_file, "Alerting resource")?;
-        let (kind, payload) = build_import_operation(&document)?;
+    let mut prepared = Vec::with_capacity(resource_files.len());
+    for file in &resource_files {
+        let (document, kind, payload) = file.load()?;
+        policies_seen = count_policy_documents(&kind, policies_seen)?;
         let payload = prepare_import_payload_for_target(
             &client,
             &kind,
@@ -356,7 +506,21 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
             &document,
             &linkage_mappings,
         )?;
-        policies_seen = count_policy_documents(&kind, policies_seen)?;
+        prepared.push((&file.path, kind, payload));
+    }
+
+    if prepared.iter().any(|(_, kind, body)| {
+        kind == POLICIES_KIND && body.get("receiver").and_then(Value::as_str) == Some("empty")
+    }) && !prepared.iter().any(|(_, kind, body)| {
+        kind == CONTACT_POINT_KIND && body.get("name").and_then(Value::as_str) == Some("empty")
+    }) {
+        let current = client.get_notification_policies()?;
+        check_empty_receiver(&string_field(&current, "receiver", ""), || {
+            client.list_contact_points()
+        })?;
+    }
+    let mut progress = crate::common::ImportProgress::new(prepared.len());
+    for (index, (resource_file, kind, payload)) in prepared.into_iter().enumerate() {
         let identity = build_resource_identity(&kind, &payload);
         if args.dry_run {
             let action = determine_import_action(&client, &kind, &payload, args.replace_existing)?;
@@ -379,7 +543,10 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
             continue;
         }
 
-        let (action, identity) = import_resource_document(&client, &kind, &payload, args)?;
+        progress.start(index, &format!("{kind}/{identity}"));
+        let (action, identity) = import_resource_document(&client, &kind, &payload, args)
+            .inspect_err(|_| progress.report("Alert"))?;
+        progress.acknowledge();
         println!(
             "Imported {} -> kind={} id={} action={}",
             resource_file.display(),
@@ -418,7 +585,7 @@ pub(crate) fn diff_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         .diff_dir
         .as_ref()
         .ok_or_else(|| message("Diff directory is required for alerting diff."))?;
-    let resource_files = discover_alert_resource_files(diff_dir)?;
+    let resource_files = discover_alert_export_files(diff_dir)?;
     let linkage_mappings = AlertLinkageMappings::load(
         args.dashboard_uid_map.as_deref(),
         args.panel_id_map.as_deref(),
@@ -427,9 +594,9 @@ pub(crate) fn diff_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let mut differences = 0usize;
     let mut diff_rows: Vec<Value> = Vec::new();
 
-    for resource_file in &resource_files {
-        let document = load_alert_resource_file(resource_file, "Alerting resource")?;
-        let (kind, payload) = build_import_operation(&document)?;
+    for file in &resource_files {
+        let resource_file = &file.path;
+        let (document, kind, payload) = file.load()?;
         let payload = prepare_import_payload_for_target(
             &client,
             &kind,
@@ -544,9 +711,14 @@ pub(crate) fn diff_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         )));
     }
 
-    println!(
-        "No alerting differences across {} files.",
-        resource_files.len()
-    );
+    if !matches!(
+        args.diff_output,
+        Some(crate::common::DiffOutputFormat::Json)
+    ) {
+        println!(
+            "No alerting differences across {} files.",
+            resource_files.len()
+        );
+    }
     Ok(())
 }

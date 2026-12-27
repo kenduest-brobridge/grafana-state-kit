@@ -21,6 +21,19 @@ pub(crate) fn normalize_folder_path(path: Option<&str>) -> String {
     }
 }
 
+pub(crate) fn resolve_indexed_source_folder_path(
+    indexed_folder_uid: Option<&String>,
+    document: &Value,
+    dashboard_file: &Path,
+    input_dir: &Path,
+    folders_by_uid: &BTreeMap<String, FolderInventoryItem>,
+) -> Result<String> {
+    if let Some(folder) = indexed_folder_uid.and_then(|uid| folders_by_uid.get(uid)) {
+        return Ok(folder.path.clone());
+    }
+    resolve_source_dashboard_folder_path(document, dashboard_file, input_dir, folders_by_uid)
+}
+
 pub(crate) fn resolve_source_dashboard_folder_path(
     document: &Value,
     dashboard_file: &Path,
@@ -82,13 +95,6 @@ where
     if !preserve_existing_folder || uid.is_empty() {
         return Ok(None);
     }
-    if let Some(folder_uid) =
-        super::import_lookup_cache::dashboard_summary_folder_uid(request_json, cache, uid)?
-    {
-        if !folder_uid.is_empty() {
-            return Ok(Some(folder_uid));
-        }
-    }
     let Some(existing_payload) =
         super::import_lookup_cache::fetch_dashboard_if_exists_cached(request_json, cache, uid)?
     else {
@@ -118,13 +124,6 @@ pub(crate) fn determine_import_folder_uid_override_with_client(
     }
     if !preserve_existing_folder || uid.is_empty() {
         return Ok(None);
-    }
-    if let Some(folder_uid) =
-        super::import_lookup_cache::dashboard_summary_folder_uid_with_client(client, cache, uid)?
-    {
-        if !folder_uid.is_empty() {
-            return Ok(Some(folder_uid));
-        }
     }
     let Some(existing_payload) =
         super::import_lookup_cache::fetch_dashboard_if_exists_cached_with_client(
@@ -398,7 +397,7 @@ fn cached_parent_uid_from_folder(folder: &Map<String, Value>) -> Option<String> 
         .filter(|uid| !uid.is_empty())
 }
 
-fn build_cached_folder_inventory_status(
+pub(super) fn build_cached_folder_inventory_status(
     folder: &FolderInventoryItem,
     destination_folder: Option<&Map<String, Value>>,
 ) -> FolderInventoryStatus {

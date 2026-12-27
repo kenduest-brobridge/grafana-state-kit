@@ -32,13 +32,13 @@ fn build_dashboard_domain_status_uses_shared_contract_fields() {
     let domain = serde_json::to_value(domain).unwrap();
 
     assert_dashboard_domain_contract(&domain);
-    assert_eq!(domain["status"], json!("blocked"));
-    assert_eq!(domain["reasonCode"], json!("blocked-by-blockers"));
+    assert_eq!(domain["status"], json!("ready"));
+    assert_eq!(domain["reasonCode"], json!("ready"));
     assert_eq!(domain["primaryCount"], json!(5));
-    assert_eq!(domain["blockerCount"], json!(3));
-    assert_eq!(domain["warningCount"], json!(0));
+    assert_eq!(domain["blockerCount"], json!(0));
+    assert_eq!(domain["warningCount"], json!(3));
     assert_eq!(
-        domain["blockers"],
+        domain["warnings"],
         json!([
             {
                 "kind": "orphaned-datasources",
@@ -52,10 +52,10 @@ fn build_dashboard_domain_status_uses_shared_contract_fields() {
             }
         ])
     );
-    assert_eq!(domain["warnings"], json!([]));
+    assert_eq!(domain["blockers"], json!([]));
     assert_eq!(
         domain["nextActions"],
-        json!(["resolve orphaned datasources, then mixed dashboards"])
+        json!(["check datasource usage within the scanned dashboards"])
     );
 }
 

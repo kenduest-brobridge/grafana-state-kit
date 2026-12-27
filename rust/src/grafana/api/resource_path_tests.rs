@@ -62,8 +62,13 @@ where
             let body = (body_size > 0).then(|| {
                 serde_json::from_slice(&bytes[header_end..header_end + body_size]).unwrap()
             });
+            let response = if request_line.starts_with("GET /api/datasources/uid/") {
+                json!({"uid": IDENTITY}).to_string()
+            } else {
+                "{}".to_owned()
+            };
             requests.push((request_line, body));
-            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", response.len(), response).unwrap();
         }
         requests
     });

@@ -417,13 +417,19 @@ fn import_dashboards_with_use_export_org_round_trips_combined_export_root_into_s
             run_id: None,
             input_format: crate::dashboard::DashboardImportInputFormat::Raw,
             import_folder_uid: Some(folder_uid.to_string()),
+            ignore_version: false,
             context_lines: 3,
             output_format: crate::common::DiffOutputFormat::Text,
         };
         let differences = diff_dashboards_with_request(
             |_method, path, _params, _payload| {
                 let uid = path.trim_start_matches("/api/dashboards/uid/");
-                Ok(stored.get(uid).cloned())
+                Ok(stored.get(uid).map(|payload| {
+                    json!({
+                        "dashboard": payload["dashboard"],
+                        "meta": {"folderUid": payload["folderUid"].as_str().unwrap_or("")}
+                    })
+                }))
             },
             &diff_args,
         )

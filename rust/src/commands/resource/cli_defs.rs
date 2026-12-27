@@ -2,8 +2,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
 use super::resource_help::{
-    RESOURCE_DESCRIBE_AFTER_HELP, RESOURCE_GET_AFTER_HELP, RESOURCE_KINDS_AFTER_HELP,
-    RESOURCE_LIST_AFTER_HELP,
+    RESOURCE_DESCRIBE_AFTER_HELP, RESOURCE_DIFF_AFTER_HELP, RESOURCE_EXPORT_AFTER_HELP,
+    RESOURCE_GET_AFTER_HELP, RESOURCE_KINDS_AFTER_HELP, RESOURCE_LIST_AFTER_HELP,
 };
 use crate::common::CliColorChoice;
 use crate::dashboard::CommonCliArgs;
@@ -46,9 +46,26 @@ pub enum ResourceKind {
     InhibitionRules,
     #[value(name = "secure-values")]
     SecureValues,
+    Variables,
+    AppAlertRules,
+    RecordingRules,
+    RuleSequences,
+    Preferences,
+    Repositories,
 }
 
 impl ResourceKind {
+    pub(super) fn metadata_only(self) -> bool {
+        self == Self::Preferences || self.supports_snapshot()
+    }
+
+    pub(super) fn supports_snapshot(self) -> bool {
+        matches!(
+            self,
+            Self::Variables | Self::AppAlertRules | Self::RecordingRules | Self::RuleSequences
+        )
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Dashboards => "dashboards",
@@ -63,6 +80,12 @@ impl ResourceKind {
             Self::TimeIntervals => "time-intervals",
             Self::InhibitionRules => "inhibition-rules",
             Self::SecureValues => "secure-values",
+            Self::Variables => "variables",
+            Self::AppAlertRules => "app-alert-rules",
+            Self::RecordingRules => "recording-rules",
+            Self::RuleSequences => "rule-sequences",
+            Self::Preferences => "preferences",
+            Self::Repositories => "repositories",
         }
     }
 
@@ -80,6 +103,12 @@ impl ResourceKind {
             Self::TimeIntervals => "time-interval",
             Self::InhibitionRules => "inhibition-rule",
             Self::SecureValues => "secure-value",
+            Self::Variables => "variable",
+            Self::AppAlertRules => "app-alert-rule",
+            Self::RecordingRules => "recording-rule",
+            Self::RuleSequences => "rule-sequence",
+            Self::Preferences => "preference",
+            Self::Repositories => "repository",
         }
     }
 
@@ -99,6 +128,12 @@ impl ResourceKind {
             Self::TimeIntervals => "Grafana Alerting time intervals from notifications.alerting.grafana.app/v1beta1.",
             Self::InhibitionRules => "Grafana Alerting inhibition rules from notifications.alerting.grafana.app/v1beta1.",
             Self::SecureValues => "Grafana secret metadata from secret.grafana.app/v1beta1; secret values are never returned.",
+            Self::Variables => "Global and folder-scoped variable metadata from dashboard.grafana.app/v2.",
+            Self::AppAlertRules => "App Platform alert rule metadata. Requires --api-mode v1beta1.",
+            Self::RecordingRules => "Recording rule metadata. Requires --api-mode v1beta1.",
+            Self::RuleSequences => "Rule sequence metadata. Requires --api-mode v1beta1.",
+            Self::Preferences => "Visible preference metadata from preferences.grafana.app/v1. Names may identify owners. Read-only.",
+            Self::Repositories => "Read-only repository sync status. Requires --api-mode v1beta1.",
         }
     }
 
@@ -116,40 +151,12 @@ impl ResourceKind {
             Self::TimeIntervals => "time-intervals/<name>",
             Self::InhibitionRules => "inhibition-rules/<name>",
             Self::SecureValues => "secure-values/<name>",
-        }
-    }
-
-    pub(crate) fn list_endpoint(self) -> &'static str {
-        match self {
-            Self::Dashboards => "GET /api/search",
-            Self::Folders => "GET /api/folders",
-            Self::Datasources => "GET /api/datasources",
-            Self::AlertRules => "GET /api/v1/provisioning/alert-rules",
-            Self::Orgs => "GET /api/orgs",
-            Self::Playlists => "GET /apis/playlist.grafana.app/v1/namespaces/{namespace}/playlists",
-            Self::Receivers => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/receivers",
-            Self::RoutingTrees => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/routingtrees",
-            Self::TemplateGroups => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/templategroups",
-            Self::TimeIntervals => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/timeintervals",
-            Self::InhibitionRules => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/inhibitionrules",
-            Self::SecureValues => "GET /apis/secret.grafana.app/v1beta1/namespaces/{namespace}/securevalues",
-        }
-    }
-
-    pub(crate) fn get_endpoint(self) -> &'static str {
-        match self {
-            Self::Dashboards => "GET /api/dashboards/uid/{uid}",
-            Self::Folders => "GET /api/folders/{uid}",
-            Self::Datasources => "GET /api/datasources/uid/{uid}",
-            Self::AlertRules => "GET /api/v1/provisioning/alert-rules/{uid}",
-            Self::Orgs => "GET /api/orgs/{id}",
-            Self::Playlists => "GET /apis/playlist.grafana.app/v1/namespaces/{namespace}/playlists/{uid}",
-            Self::Receivers => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/receivers/{name}",
-            Self::RoutingTrees => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/routingtrees/{name}",
-            Self::TemplateGroups => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/templategroups/{name}",
-            Self::TimeIntervals => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/timeintervals/{name}",
-            Self::InhibitionRules => "GET /apis/notifications.alerting.grafana.app/v1beta1/namespaces/{namespace}/inhibitionrules/{name}",
-            Self::SecureValues => "GET /apis/secret.grafana.app/v1beta1/namespaces/{namespace}/securevalues/{name}",
+            Self::Variables => "variables/<name>",
+            Self::AppAlertRules => "app-alert-rules/<name>",
+            Self::RecordingRules => "recording-rules/<name>",
+            Self::RuleSequences => "rule-sequences/<name>",
+            Self::Preferences => "preferences/<name>",
+            Self::Repositories => "repositories/<name>",
         }
     }
 }
@@ -243,8 +250,54 @@ pub struct ResourceGetArgs {
     pub namespace: String,
 }
 
+#[derive(Debug, Clone, Args)]
+pub struct ResourceExportArgs {
+    #[command(flatten)]
+    pub common: CommonCliArgs,
+    #[arg(value_parser = super::snapshot::parse_kind, help = "variables, app-alert-rules, recording-rules or rule-sequences")]
+    pub kind: ResourceKind,
+    #[arg(long, value_enum, default_value_t = ResourceApiMode::Auto, help = "Use auto or v2 for variables. Rules require v1beta1.")]
+    pub api_mode: ResourceApiMode,
+    #[arg(long, default_value = "default")]
+    pub namespace: String,
+    #[arg(
+        long,
+        help = "Non-secret alias identifying the instance, org and read scope."
+    )]
+    pub source_id: String,
+    #[arg(
+        long,
+        help = "New JSON file. Failed reads write only a failure record and exit nonzero."
+    )]
+    pub output_file: std::path::PathBuf,
+}
+
+#[derive(Debug, Clone, Args)]
+pub struct ResourceDiffArgs {
+    #[arg(long, help = "Earlier resource export JSON.")]
+    pub before: std::path::PathBuf,
+    #[arg(long, help = "Later resource export JSON from the same scope.")]
+    pub after: std::path::PathBuf,
+    #[arg(
+        long,
+        help = "Confirm both reads had full visibility so missing names count as deleted."
+    )]
+    pub full_visibility: bool,
+}
+
 #[derive(Debug, Clone, Subcommand)]
 pub enum ResourceCommand {
+    #[command(
+        visible_alias = "summary",
+        about = "Export a redacted, non-importable resource inventory for offline review.",
+        after_help = RESOURCE_EXPORT_AFTER_HELP
+    )]
+    Export(ResourceExportArgs),
+    #[command(
+        about = "Compare two resource inventories offline and print JSON.",
+        after_help = RESOURCE_DIFF_AFTER_HELP
+    )]
+    Diff(ResourceDiffArgs),
     #[command(
         name = "kinds",
         about = "List the resource kinds supported by the generic read-only resource query surface.",

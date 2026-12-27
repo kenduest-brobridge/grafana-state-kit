@@ -12,7 +12,7 @@ use super::render::{
     map_get_text, normalize_org_role, normalize_service_account_row, normalize_team_row,
     normalize_user_row, scalar_text,
 };
-use super::{request_array, AccessBrowseArgs, Scope};
+use super::{AccessBrowseArgs, Scope};
 
 #[cfg(feature = "tui")]
 use std::time::Duration;
@@ -365,14 +365,7 @@ where
         items.extend(teams.iter().map(shape_team_item));
     }
     if enabled(args, args.include_orgs) {
-        let orgs = request_array(
-            &mut request_json,
-            Method::GET,
-            "/api/orgs",
-            &[],
-            None,
-            "Unexpected organization list response from Grafana.",
-        )?;
+        let orgs = crate::grafana_api::list_org_pages(&mut request_json)?;
         items.extend(orgs.iter().map(shape_org_item));
     }
     if enabled(args, args.include_service_accounts) {

@@ -195,6 +195,7 @@ pub(crate) struct InteractiveImportSummaryCounts {
     pub(crate) blocked: usize,
     pub(crate) create: usize,
     pub(crate) update: usize,
+    pub(crate) no_change: usize,
     pub(crate) skip_missing: usize,
     pub(crate) skip_folder: usize,
 }
@@ -263,6 +264,7 @@ impl InteractiveImportState {
             InteractiveImportReviewState::Resolved(review) => match review.action_label.as_str() {
                 "create" => "Create".to_string(),
                 "update" => "Update".to_string(),
+                "no_change" => "No Change".to_string(),
                 "skip-missing" => "Skip Missing".to_string(),
                 "skip-folder-mismatch" => "Skip Folder Mismatch".to_string(),
                 "blocked-existing" => "Blocked Existing".to_string(),
@@ -289,6 +291,7 @@ impl InteractiveImportState {
                     match review.action_label.as_str() {
                         "create" => counts.create += 1,
                         "update" => counts.update += 1,
+                        "no_change" => counts.no_change += 1,
                         "skip-missing" => counts.skip_missing += 1,
                         "skip-folder-mismatch" => counts.skip_folder += 1,
                         "blocked-existing" => counts.blocked += 1,
@@ -569,6 +572,16 @@ impl InteractiveImportState {
             KeyCode::Char('s') => self.cycle_summary_scope(),
             KeyCode::Char('d') => self.cycle_diff_depth(),
             KeyCode::Enter => {
+                if let Some(item) = self.items.iter().find(|item| {
+                    matches!(item.review, InteractiveImportReviewState::Failed(_))
+                        && self.selected_paths.contains(&item.path)
+                }) {
+                    self.status = format!(
+                        "Review failed for uid={}. Deselect it or restart import to retry.",
+                        item.uid
+                    );
+                    return InteractiveImportAction::Continue;
+                }
                 let files = self.selected_files();
                 if files.is_empty() {
                     self.status = if self.dry_run {

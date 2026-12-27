@@ -122,6 +122,7 @@ fn import_dependency_preflight_rejects_dashboard_v2_resource_before_availability
             Err(crate::common::message(format!("unexpected path {path}")))
         },
         &input_dir,
+        &Default::default(),
         false,
         None,
     )

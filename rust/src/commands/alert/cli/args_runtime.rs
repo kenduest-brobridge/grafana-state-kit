@@ -41,10 +41,25 @@ pub struct AlertImportArgs {
     #[command(flatten)]
     pub common: AlertCommonArgs,
     #[arg(
-        long = "input-dir",
-        help = "Import alerting resource JSON from this directory instead of exporting. Point this to the raw/ export directory explicitly."
+        value_name = "PATH",
+        conflicts_with = "input_dir",
+        help = "Complete indexed alert export or its raw/ directory."
     )]
-    pub input_dir: PathBuf,
+    pub path: Option<PathBuf>,
+    #[arg(
+        required_unless_present = "path",
+        long = "input-dir",
+        help = "Import an indexed alert export or a resource directory."
+    )]
+    pub input_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_enum,
+        requires = "dry_run",
+        conflicts_with = "json",
+        help = "Render the dry run as text or JSON."
+    )]
+    pub output_format: Option<AlertCommandOutputFormat>,
     #[arg(
         long,
         default_value_t = false,
@@ -81,10 +96,17 @@ pub struct AlertDiffArgs {
     #[command(flatten)]
     pub common: AlertCommonArgs,
     #[arg(
-        long,
-        help = "Compare alerting resource JSON from this directory against Grafana. Point this to the raw/ export directory explicitly."
+        value_name = "PATH",
+        conflicts_with = "diff_dir",
+        help = "Complete indexed alert export or its raw/ directory."
     )]
-    pub diff_dir: PathBuf,
+    pub path: Option<PathBuf>,
+    #[arg(
+        required_unless_present = "path",
+        long,
+        help = "Compare an indexed alert export or a resource directory against Grafana."
+    )]
+    pub diff_dir: Option<PathBuf>,
     #[arg(
         long,
         default_value_t = false,
@@ -191,10 +213,23 @@ pub struct AlertPlanArgs {
     #[command(flatten)]
     pub common: AlertCommonArgs,
     #[arg(
+        value_name = "PATH",
+        conflicts_with = "desired_dir",
+        help = "Desired alert definitions directory."
+    )]
+    pub path: Option<PathBuf>,
+    #[arg(
+        required_unless_present = "path",
         long,
         help = "Directory containing the desired alert resource definitions to plan from."
     )]
-    pub desired_dir: PathBuf,
+    pub desired_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        help = "Save a new JSON plan for alert apply while keeping the terminal preview."
+    )]
+    pub save_plan: Option<PathBuf>,
     #[arg(
         long,
         default_value_t = false,

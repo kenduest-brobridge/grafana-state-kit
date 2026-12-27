@@ -19,6 +19,14 @@ pub fn resource_subdir_by_kind() -> BTreeMap<&'static str, &'static str> {
     ])
 }
 
+fn resource_directory(output_dir: &Path, name: &str) -> PathBuf {
+    if name.eq_ignore_ascii_case("index.json") {
+        output_dir.join(format!("{name}__resource"))
+    } else {
+        output_dir.join(name)
+    }
+}
+
 pub fn build_rule_output_path(output_dir: &Path, rule: &Map<String, Value>, flat: bool) -> PathBuf {
     let folder_uid = sanitize_path_component(&string_field(rule, "folderUID", "general"));
     let rule_group = sanitize_path_component(&string_field(rule, "ruleGroup", "default"));
@@ -28,7 +36,9 @@ pub fn build_rule_output_path(output_dir: &Path, rule: &Map<String, Value>, flat
     if flat {
         output_dir.join(file_name)
     } else {
-        output_dir.join(folder_uid).join(rule_group).join(file_name)
+        resource_directory(output_dir, &folder_uid)
+            .join(rule_group)
+            .join(file_name)
     }
 }
 
@@ -43,7 +53,21 @@ pub fn build_contact_point_output_path(
     if flat {
         output_dir.join(file_name)
     } else {
-        output_dir.join(&name).join(file_name)
+        resource_directory(output_dir, &name).join(file_name)
+    }
+}
+
+fn named_resource_path(output_dir: &Path, name: String, flat: bool) -> PathBuf {
+    // Every index.json is reserved for manifests, including in nested directories.
+    let file_name = if name.eq_ignore_ascii_case("index") {
+        format!("{name}__resource.json")
+    } else {
+        format!("{name}.json")
+    };
+    if flat {
+        output_dir.join(file_name)
+    } else {
+        resource_directory(output_dir, &name).join(file_name)
     }
 }
 
@@ -53,12 +77,7 @@ pub fn build_mute_timing_output_path(
     flat: bool,
 ) -> PathBuf {
     let name = sanitize_path_component(&string_field(mute_timing, "name", "mute-timing"));
-    let file_name = format!("{name}.json");
-    if flat {
-        output_dir.join(file_name)
-    } else {
-        output_dir.join(&name).join(file_name)
-    }
+    named_resource_path(output_dir, name, flat)
 }
 
 pub fn build_policies_output_path(output_dir: &Path) -> PathBuf {
@@ -71,12 +90,7 @@ pub fn build_template_output_path(
     flat: bool,
 ) -> PathBuf {
     let name = sanitize_path_component(&string_field(template, "name", "template"));
-    let file_name = format!("{name}.json");
-    if flat {
-        output_dir.join(file_name)
-    } else {
-        output_dir.join(&name).join(file_name)
-    }
+    named_resource_path(output_dir, name, flat)
 }
 
 pub fn build_resource_dirs(raw_dir: &Path) -> BTreeMap<&'static str, PathBuf> {

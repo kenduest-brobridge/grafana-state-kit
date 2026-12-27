@@ -59,6 +59,14 @@ pub struct ChangePreviewArgs {
     pub inputs: ChangeStagedInputsArgs,
     #[arg(
         long,
+        value_name = "FILE",
+        conflicts_with = "output_file",
+        help = "Save a new JSON plan for workspace apply and keep the terminal preview.",
+        help_heading = "Output Options"
+    )]
+    pub save_plan: Option<PathBuf>,
+    #[arg(
+        long,
         help = "Optional staged target inventory JSON used by bundle or promotion preview.",
         help_heading = "Input Options"
     )]
@@ -113,7 +121,7 @@ pub struct ChangePreviewArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Stamp the preview artifact as reviewed so it can flow directly into workspace apply.",
+        help = "Optional audit marker for a shared plan. Normal apply accepts a saved preview directly.",
         help_heading = "Review Options"
     )]
     pub mark_reviewed: bool,
@@ -163,9 +171,17 @@ pub struct ChangePreviewArgs {
 #[derive(Debug, Clone, Args)]
 pub struct SyncApplyArgs {
     #[arg(
+        long = "live",
+        value_name = "PLAN",
+        conflicts_with_all = ["plan_file", "approve", "execute_live"],
+        help = "Apply this JSON plan to Grafana now. Folder deletion and policy reset still require their own flags.",
+        help_heading = "Live Options"
+    )]
+    pub live_plan: Option<PathBuf>,
+    #[arg(
         long = "preview-file",
         alias = "plan-file",
-        help = "Optional JSON file containing the staged preview/plan document. When omitted, workspace apply looks for a common preview path such as ./workspace-preview.json or ./sync-plan-reviewed.json.",
+        help = "JSON plan saved by workspace preview. Required for live apply when multiple preview files are found.",
         help_heading = "Input Options"
     )]
     pub plan_file: Option<PathBuf>,
@@ -244,6 +260,11 @@ pub struct SyncApplyArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum SyncGroupCommand {
     #[command(
+        about = "Preview or apply one native App Platform resource after reviewing its target and version.",
+        after_help = "Examples:\n    grafana-util workspace import-resource region.json --profile lab\n    grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json"
+    )]
+    ImportResource(crate::resource::ResourceImportArgs),
+    #[command(
         name = "scan",
         about = "Scan the staged workspace package from discovered or explicit inputs.",
         after_help = SYNC_SCAN_HELP_TEXT
@@ -263,7 +284,7 @@ pub enum SyncGroupCommand {
     Preview(ChangePreviewArgs),
     #[command(
         name = "apply",
-        about = "Apply a reviewed staged workspace with explicit approval.",
+        about = "Use --live PLAN to write a saved workspace preview to Grafana.",
         after_help = SYNC_APPLY_HELP_TEXT
     )]
     Apply(SyncApplyArgs),

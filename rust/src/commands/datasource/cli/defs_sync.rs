@@ -70,9 +70,11 @@ pub struct DatasourceExportArgs {
 pub struct DatasourceImportArgs {
     #[command(flatten)]
     pub common: CommonCliArgs,
+    #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local"], help = "Datasource inventory directory or provisioning path.")]
+    pub path: Option<PathBuf>,
     #[arg(
         long = "input-dir",
-        required_unless_present = "local",
+        required_unless_present_any = ["local", "path"],
         conflicts_with = "local",
         help = "Import datasource inventory from this path. For inventory input, point this at the datasource export root that contains datasources.json and export-metadata.json. For provisioning input, point this at the export root, provisioning directory, or concrete datasources.yaml file.",
         help_heading = "Input Options"
@@ -230,9 +232,11 @@ pub struct DatasourceImportArgs {
 pub struct DatasourceDiffArgs {
     #[command(flatten)]
     pub common: CommonCliArgs,
+    #[arg(value_name = "PATH", conflicts_with_all = ["diff_dir", "local"], help = "Datasource inventory directory or provisioning path.")]
+    pub path: Option<PathBuf>,
     #[arg(
         long,
-        required_unless_present = "local",
+        required_unless_present_any = ["local", "path"],
         conflicts_with = "local",
         help = "Compare datasource inventory from this directory against live Grafana and print an operator-summary diff report. For provisioning input, point this at the export root, provisioning directory, or concrete datasources.yaml file.",
         help_heading = "Input Options"

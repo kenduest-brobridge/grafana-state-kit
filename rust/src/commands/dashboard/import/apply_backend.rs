@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::datasource_mapping::MappedDashboards;
 use crate::common::Result;
 use crate::dashboard::{
     import_dashboard_request_with_request, ExportMetadata, FolderInventoryItem, ImportArgs,
@@ -33,6 +34,7 @@ pub(super) trait LiveImportBackend {
     fn validate_dependencies(
         &mut self,
         input_dir: &Path,
+        mapped: &MappedDashboards,
         strict_schema: bool,
         target_schema_version: Option<i64>,
     ) -> Result<()>;
@@ -72,6 +74,11 @@ pub(super) trait LiveImportBackend {
         folder_uid: &str,
     ) -> Result<()>;
 
+    fn fetch_folder(
+        &mut self,
+        cache: &mut ImportLookupCache,
+        uid: &str,
+    ) -> Result<Option<serde_json::Map<String, Value>>>;
     fn import_dashboard(&mut self, payload: &Value) -> Result<()>;
 }
 
@@ -115,12 +122,14 @@ where
     fn validate_dependencies(
         &mut self,
         input_dir: &Path,
+        mapped: &MappedDashboards,
         strict_schema: bool,
         target_schema_version: Option<i64>,
     ) -> Result<()> {
         validate_dashboard_import_dependencies_with_request(
             &mut *self.request_json,
             input_dir,
+            mapped,
             strict_schema,
             target_schema_version,
         )
@@ -188,6 +197,14 @@ where
         )
     }
 
+    fn fetch_folder(
+        &mut self,
+        cache: &mut ImportLookupCache,
+        uid: &str,
+    ) -> Result<Option<serde_json::Map<String, Value>>> {
+        super::super::lookup::fetch_folder_if_exists_cached(&mut *self.request_json, cache, uid)
+    }
+
     fn import_dashboard(&mut self, payload: &Value) -> Result<()> {
         let _ = import_dashboard_request_with_request(&mut *self.request_json, payload)?;
         Ok(())
@@ -226,12 +243,14 @@ impl LiveImportBackend for ClientImportBackend<'_> {
     fn validate_dependencies(
         &mut self,
         input_dir: &Path,
+        mapped: &MappedDashboards,
         strict_schema: bool,
         target_schema_version: Option<i64>,
     ) -> Result<()> {
         super::super::validation::validate_dashboard_import_dependencies_with_client(
             &self.dashboard,
             input_dir,
+            mapped,
             strict_schema,
             target_schema_version,
         )
@@ -301,6 +320,14 @@ impl LiveImportBackend for ClientImportBackend<'_> {
             folders_by_uid,
             folder_uid,
         )
+    }
+
+    fn fetch_folder(
+        &mut self,
+        cache: &mut ImportLookupCache,
+        uid: &str,
+    ) -> Result<Option<serde_json::Map<String, Value>>> {
+        super::super::lookup::fetch_folder_if_exists_cached_with_client(&self.dashboard, cache, uid)
     }
 
     fn import_dashboard(&mut self, payload: &Value) -> Result<()> {

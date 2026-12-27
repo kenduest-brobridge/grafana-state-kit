@@ -209,6 +209,7 @@ pub(super) fn run_datasource_export(mut args: super::DatasourceExportArgs) -> Re
 }
 
 pub(super) fn run_datasource_import(mut args: super::DatasourceImportArgs) -> Result<()> {
+    args.input_dir = args.input_dir.or(args.path.take());
     if args.local && args.input_dir.is_none() {
         args.input_dir = Some(
             super::datasource_runtime_artifacts::resolve_datasource_artifact_input_dir(
@@ -259,6 +260,7 @@ pub(super) fn run_datasource_import(mut args: super::DatasourceImportArgs) -> Re
 }
 
 pub(super) fn run_datasource_diff(mut args: super::DatasourceDiffArgs) -> Result<()> {
+    args.diff_dir = args.diff_dir.or(args.path.take());
     if args.local && args.diff_dir.is_none() {
         args.diff_dir = Some(
             super::datasource_runtime_artifacts::resolve_datasource_artifact_input_dir(
@@ -283,10 +285,12 @@ pub(super) fn run_datasource_diff(mut args: super::DatasourceDiffArgs) -> Result
             differences, compared_count
         )));
     }
-    println!(
-        "No datasource differences across {} exported datasource(s).",
-        compared_count
-    );
+    if matches!(args.output_format, crate::common::DiffOutputFormat::Text) {
+        println!(
+            "No datasource differences across {} exported datasource(s).",
+            compared_count
+        );
+    }
     Ok(())
 }
 
@@ -393,6 +397,7 @@ pub(super) fn datasource_plan_to_import_args(
     args: &super::DatasourcePlanArgs,
 ) -> super::DatasourceImportArgs {
     super::DatasourceImportArgs {
+        path: None,
         common: args.common.clone(),
         input_dir: args.input_dir.clone(),
         local: args.local,

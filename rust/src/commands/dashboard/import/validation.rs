@@ -9,8 +9,9 @@ mod org_scope;
 
 pub(crate) use auth::build_import_auth_context;
 pub(crate) use dependencies::{
+    check_library_panels, check_panel_plugins, record_dashboard_uid,
     validate_dashboard_import_dependencies_with_client,
-    validate_dashboard_import_dependencies_with_request,
+    validate_dashboard_import_dependencies_with_request, PreviewDatasources,
 };
 pub(crate) use org_scope::{
     discover_export_org_import_scopes, resolve_target_org_plan_for_export_scope_with_request,

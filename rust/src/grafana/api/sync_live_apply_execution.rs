@@ -18,11 +18,10 @@ use super::SyncLiveClient;
 pub(super) fn apply_live_operation_with_client(
     client: &SyncLiveClient<'_>,
     operation: &SyncApplyOperation,
-    allow_folder_delete: bool,
 ) -> Result<Value> {
     let kind = operation.kind.as_str();
     match kind {
-        "folder" => apply_folder_operation_with_client(client, operation, allow_folder_delete),
+        "folder" => apply_folder_operation_with_client(client, operation),
         "dashboard" => apply_dashboard_operation_with_client(client, operation),
         "datasource" => apply_datasource_operation_with_client(client, operation),
         "alert"

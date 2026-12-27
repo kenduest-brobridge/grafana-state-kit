@@ -1,5 +1,14 @@
 //! Long-form resource CLI help text constants.
 
+pub(crate) const RESOURCE_EXPORT_AFTER_HELP: &str = r#"Examples:
+    grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file before.json
+    grafana-util status resource export app-alert-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json"#;
+
+pub(crate) const RESOURCE_DIFF_AFTER_HELP: &str = r#"Examples:
+    grafana-util status resource diff --before before.json --after after.json
+
+  A missing name defaults to unknown. Use --full-visibility only after confirming both inventories were fully visible."#;
+
 pub(crate) const RESOURCE_KINDS_AFTER_HELP: &str = r#"Examples:
 
   Show supported resource kinds as a table:

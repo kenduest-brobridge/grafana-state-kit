@@ -132,7 +132,7 @@ fn materialize_dashboard_required_artifact_input(
             return Ok(());
         }
         return Err(message(format!(
-            "{command_name} requires --input-dir or artifact workspace selection with --local, --run, or --run-id."
+            "{command_name} requires PATH, --input-dir or artifact workspace selection with --local, --run, or --run-id."
         )));
     }
     Ok(())

@@ -7,7 +7,6 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::common::{
@@ -206,23 +205,18 @@ pub(crate) fn write_yaml_file<T: Serialize>(
     payload: &T,
     overwrite: bool,
 ) -> Result<()> {
-    if output_path.exists() && !overwrite {
-        return Err(message(format!(
-            "Refusing to overwrite existing file: {}",
-            output_path.display()
-        )));
-    }
-    if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let rendered = serde_yaml::to_string(payload).map_err(|error| {
         message(format!(
             "Failed to serialize YAML document for {}: {error}",
             output_path.display()
         ))
     })?;
-    fs::write(output_path, rendered)?;
-    Ok(())
+    crate::common::write_artifact_bytes(output_path, rendered.as_bytes(), overwrite, || {
+        message(format!(
+            "Refusing to overwrite existing file: {}",
+            output_path.display()
+        ))
+    })
 }
 
 #[allow(dead_code)]

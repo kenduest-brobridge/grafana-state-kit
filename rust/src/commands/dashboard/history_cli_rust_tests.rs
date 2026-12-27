@@ -160,6 +160,45 @@ fn dashboard_history_restore_requires_yes_without_dry_run() {
 }
 
 #[test]
+fn dashboard_history_restore_refuses_target_changed_since_preview() {
+    for recreated in [false, true] {
+        let args = HistoryRestoreArgs {
+            common: make_history_common_args(),
+            dashboard_uid: "cpu-main".into(),
+            version: Some(17),
+            prompt: false,
+            dry_run: false,
+            output_format: HistoryOutputFormat::Json,
+            message: None,
+            yes: true,
+        };
+        let mut current = 20;
+        let mut writes = 0;
+        let result = run_dashboard_history_restore(
+            |method, path, _, _| match (method.as_str(), path) {
+                ("GET", "/api/dashboards/uid/cpu-main") => {
+                    current += 1;
+                    Ok(Some(
+                        json!({"dashboard":{"id":if recreated {current} else {1},"uid":"cpu-main","version":if recreated {1} else {current}},"meta":{}}),
+                    ))
+                }
+                ("GET", "/api/dashboards/uid/cpu-main/versions/17") => Ok(Some(json!({
+                    "data":{"uid":"cpu-main","title":"Original"}
+                }))),
+                ("POST", "/api/dashboards/db") => {
+                    writes += 1;
+                    Ok(Some(json!({"status":"success"})))
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            },
+            &args,
+        );
+        assert_eq!(writes, 0);
+        assert!(result.unwrap_err().to_string().contains("changed"));
+    }
+}
+
+#[test]
 fn dashboard_history_restore_rejects_source_owned_targets_without_writes() {
     for meta in [
         json!({"provisioned": true, "folderUid": "infra"}),

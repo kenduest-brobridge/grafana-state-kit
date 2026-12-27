@@ -8,13 +8,12 @@ use crate::review_contract::{
 };
 use crate::sync::live::SyncApplyOperation;
 
-use super::sync_live_apply_error::{refuse_live_folder_delete, unsupported_folder_sync_action};
+use super::sync_live_apply_error::unsupported_folder_sync_action;
 use super::SyncLiveClient;
 
 pub(crate) fn apply_folder_operation_with_client(
     client: &SyncLiveClient<'_>,
     operation: &SyncApplyOperation,
-    allow_folder_delete: bool,
 ) -> Result<Value> {
     let action = operation.action.as_str();
     let identity = operation.identity.as_str();
@@ -36,12 +35,7 @@ pub(crate) fn apply_folder_operation_with_client(
                 .into_iter()
                 .collect(),
         )),
-        REVIEW_ACTION_WOULD_DELETE => {
-            if !allow_folder_delete {
-                return Err(refuse_live_folder_delete(identity));
-            }
-            Ok(client.delete_folder(identity)?)
-        }
+        REVIEW_ACTION_WOULD_DELETE => Ok(client.delete_folder(identity)?),
         _ => Err(unsupported_folder_sync_action(action)),
     }
 }
@@ -50,7 +44,6 @@ pub(crate) fn apply_folder_operation_with_client(
 pub(crate) fn apply_folder_operation_with_request<F>(
     request_json: &mut F,
     operation: &SyncApplyOperation,
-    allow_folder_delete: bool,
 ) -> Result<Value>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
@@ -75,18 +68,13 @@ where
             Some(&Value::Object(desired.clone())),
         )?
         .unwrap_or(Value::Null)),
-        REVIEW_ACTION_WOULD_DELETE => {
-            if !allow_folder_delete {
-                return Err(refuse_live_folder_delete(identity));
-            }
-            Ok(request_json(
-                Method::DELETE,
-                &format!("/api/folders/{identity}"),
-                &[("forceDeleteRules".to_string(), "false".to_string())],
-                None,
-            )?
-            .unwrap_or(Value::Null))
-        }
+        REVIEW_ACTION_WOULD_DELETE => Ok(request_json(
+            Method::DELETE,
+            &format!("/api/folders/{identity}"),
+            &[("forceDeleteRules".to_string(), "false".to_string())],
+            None,
+        )?
+        .unwrap_or(Value::Null)),
         _ => Err(unsupported_folder_sync_action(action)),
     }
 }

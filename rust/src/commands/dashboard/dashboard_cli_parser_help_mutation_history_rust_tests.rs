@@ -376,8 +376,8 @@ fn parse_cli_supports_dashboard_get_and_clone_live_commands() {
     match get_args.command {
         DashboardCommand::Get(args) => {
             assert_eq!(args.common.profile.as_deref(), Some("prod"));
-            assert_eq!(args.dashboard_uid, "cpu-main");
-            assert_eq!(args.output, PathBuf::from("./cpu-main.json"));
+            assert_eq!(args.dashboard_uid.as_deref(), Some("cpu-main"));
+            assert_eq!(args.output, Some(PathBuf::from("./cpu-main.json")));
         }
         _ => panic!("expected get command"),
     }

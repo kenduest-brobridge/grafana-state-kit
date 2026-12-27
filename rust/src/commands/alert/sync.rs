@@ -78,6 +78,44 @@ fn normalize_managed_fields(value: Option<&Value>) -> Result<Vec<String>> {
     Ok(managed_fields)
 }
 
+const PLAN_ONLY_FIELDS: &[&str] = &[
+    "annotations",
+    "contactPoints",
+    "receiver",
+    "notificationSettings",
+    "notification_settings",
+];
+
+fn rule_payload(body: &Map<String, Value>) -> &Map<String, Value> {
+    if body.get("kind").and_then(Value::as_str) == Some(crate::alert::RULE_KIND) {
+        body.get("spec").and_then(Value::as_object).unwrap_or(body)
+    } else {
+        body
+    }
+}
+
+pub(crate) fn has_live_rule_links(body: &Map<String, Value>) -> bool {
+    let payload = rule_payload(body);
+    PLAN_ONLY_FIELDS.iter().any(|key| match payload.get(*key) {
+        None | Some(Value::Null) => false,
+        Some(Value::Object(map)) => !map.is_empty(),
+        Some(Value::Array(items)) => !items.is_empty(),
+        Some(Value::String(text)) => !text.is_empty(),
+        Some(_) => true,
+    })
+}
+
+pub(crate) fn has_plan_only_rule_fields(
+    managed_fields: &[String],
+    body: &Map<String, Value>,
+) -> bool {
+    // Live import sends the full rule. Even an explicit empty map can clear annotations.
+    let payload = rule_payload(body);
+    PLAN_ONLY_FIELDS
+        .iter()
+        .any(|&key| payload.contains_key(key) || managed_fields.iter().any(|field| field == key))
+}
+
 /// assess alert sync specs.
 pub fn assess_alert_sync_specs(alert_specs: &[Value]) -> Result<Value> {
     let mut assessments = Vec::new();
@@ -129,10 +167,7 @@ pub fn assess_alert_sync_specs(alert_specs: &[Value]) -> Result<Value> {
                 live_apply_allowed: false,
                 detail: "Alert sync must manage condition explicitly before live apply can be considered.".to_string(),
             }
-        } else if managed_fields
-            .iter()
-            .any(|field| field == "contactPoints" || field == "annotations")
-        {
+        } else if has_plan_only_rule_fields(&managed_fields, body) {
             AlertSyncAssessment {
                 identity,
                 title,

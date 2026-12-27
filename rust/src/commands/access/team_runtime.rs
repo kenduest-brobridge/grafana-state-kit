@@ -182,7 +182,7 @@ pub(crate) fn lookup_team_by_name<F>(mut request_json: F, name: &str) -> Result<
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let teams = list_teams_with_request(&mut request_json, Some(name), 1, DEFAULT_PAGE_SIZE)?;
+    let teams = iter_teams_with_request(&mut request_json, Some(name))?;
     teams
         .into_iter()
         .find(|team| string_field(team, "name", "") == name)
@@ -196,18 +196,9 @@ pub(crate) fn iter_teams_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let mut teams = Vec::new();
-    let mut page = 1usize;
-    loop {
-        let batch = list_teams_with_request(&mut request_json, query, page, DEFAULT_PAGE_SIZE)?;
-        let batch_len = batch.len();
-        teams.extend(batch);
-        if batch_len < DEFAULT_PAGE_SIZE {
-            break;
-        }
-        page += 1;
-    }
-    Ok(teams)
+    crate::grafana_api::collect_access_pages(DEFAULT_PAGE_SIZE, |page| {
+        list_teams_with_request(&mut request_json, query, page, DEFAULT_PAGE_SIZE)
+    })
 }
 
 pub(crate) fn validate_team_modify_args(args: &TeamModifyArgs) -> Result<()> {

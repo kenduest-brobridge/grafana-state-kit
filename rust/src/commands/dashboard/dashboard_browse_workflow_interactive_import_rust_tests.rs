@@ -36,6 +36,18 @@ fn interactive_import_loads_dashboard_titles_and_folder_paths() {
 }
 
 #[test]
+fn interactive_import_client_preserves_selected_source_path() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().join("raw");
+    let original = root.join("infra/cpu.json");
+    let discovered = [original.clone()];
+    let selected = client_selected_paths(Some(vec![original.clone()]), &discovered).unwrap();
+    assert_eq!(selected, Some(vec![original]));
+    assert_eq!(client_selected_paths(None, &discovered).unwrap(), None);
+    assert!(client_selected_paths(Some(vec!["infra/cpu.json".into()]), &discovered).is_err());
+}
+
+#[test]
 fn interactive_import_state_toggles_and_confirms_selected_files() {
     let items = vec![
         crate::dashboard::import_interactive::InteractiveImportItem {
@@ -74,6 +86,36 @@ fn interactive_import_state_toggles_and_confirms_selected_files() {
         state.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         InteractiveImportAction::Confirm(vec![PathBuf::from("a.json"), PathBuf::from("b.json")])
     );
+}
+
+#[test]
+fn interactive_import_rejects_selected_failed_review_without_dropping_pending_rows() {
+    let row = |uid: &str, review| InteractiveImportItem {
+        path: PathBuf::from(format!("{uid}.json")),
+        uid: uid.to_string(),
+        title: uid.to_string(),
+        folder_path: "Infra".to_string(),
+        file_label: format!("{uid}.json"),
+        review,
+    };
+    for dry_run in [false, true] {
+        let items = vec![
+            row("a", InteractiveImportReviewState::Pending),
+            row("b", InteractiveImportReviewState::Failed("HTTP 403".into())),
+        ];
+        let mut state = InteractiveImportState::new(items, "create-or-update".into(), dry_run);
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        state.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+        assert_eq!(state.handle_key(enter), InteractiveImportAction::Continue);
+        assert_eq!(state.selected_files().len(), 2);
+        assert!(state.status.contains("uid=b"));
+        state.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        state.handle_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE));
+        assert_eq!(
+            state.handle_key(enter),
+            InteractiveImportAction::Confirm(vec![PathBuf::from("a.json")])
+        );
+    }
 }
 
 #[test]

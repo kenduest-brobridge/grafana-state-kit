@@ -36,6 +36,100 @@ type SequenceTestClient = (
 );
 
 #[test]
+fn upstream_guard_status_reports_history_failures_except_optional_404() {
+    for (code, body, expected) in [
+        ("403 Forbidden", "{}", "403"),
+        ("503 Service Unavailable", "{}", "503"),
+        ("200 OK", "{}", "Unexpected"),
+        ("404 Not Found", "{}", ""),
+    ] {
+        let responses = vec![
+            http_response(
+                "200 OK",
+                r#"[{"uid":"cpu","title":"CPU","type":"dash-db"}]"#,
+            ),
+            http_response("200 OK", "[]"),
+            http_response("200 OK", "[]"),
+            http_response("200 OK", r#"{"id":1,"name":"Main"}"#),
+            http_response(code, body),
+        ];
+        let Some((client, _, handle)) = build_sequence_test_client(responses) else {
+            return;
+        };
+        let (dashboard, _) = build_live_dashboard_and_datasource_statuses(&client);
+        handle.join().unwrap();
+        let actions = dashboard.next_actions.join(" ");
+        assert_eq!(
+            actions.contains("last live read error"),
+            !expected.is_empty()
+        );
+        assert!(actions.contains(expected));
+    }
+}
+
+#[test]
+fn upstream_guard_live_alert_keeps_failures_distinct_from_optional_absence() {
+    let responses = vec![
+        http_response("403 Forbidden", r#"{"message":"PRIVATE_DETAIL"}"#),
+        http_response("404 Not Found", "{}"),
+        http_response("500 Internal Server Error", "{}"),
+        http_response("200 OK", "[]"),
+        http_response("200 OK", "null"),
+    ];
+    let Some((client, _, handle)) = build_sequence_test_client(responses) else {
+        return;
+    };
+    let status = super::live_domains::build_live_alert_status(&client);
+    handle.join().unwrap();
+    let diagnostics = status.next_actions.join(" ");
+    assert_eq!(status.reason_code, "live-read-failed");
+    assert!(diagnostics.contains("403") && diagnostics.contains("500"));
+    assert!(diagnostics.contains("/policies"));
+    assert!(!diagnostics.contains("PRIVATE_DETAIL"));
+    assert!(!diagnostics.contains("404"));
+}
+
+#[test]
+fn malformed_rules_with_readable_support_data_are_not_empty_inventory() {
+    let responses = vec![
+        http_response("200 OK", "{}"),
+        http_response("200 OK", "[]"),
+        http_response("200 OK", "[]"),
+        http_response("200 OK", r#"{"receiver":"ops"}"#),
+        http_response("200 OK", "[]"),
+    ];
+    let Some((client, _, handle)) = build_sequence_test_client(responses) else {
+        return;
+    };
+    let status = super::live_domains::build_live_alert_status(&client);
+    handle.join().unwrap();
+    assert_eq!(status.status, "partial");
+    assert_eq!(status.reason_code, "live-read-failed");
+    assert!(status.next_actions[0].contains("unexpected Grafana response"));
+    assert!(!status.next_actions.join(" ").contains("capture at least"));
+}
+
+#[test]
+fn optional_policy_absence_does_not_block_standalone_rules() {
+    let responses = vec![
+        http_response("200 OK", r#"[{"uid":"cpu"}]"#),
+        http_response("200 OK", r#"[{"uid":"ops"}]"#),
+        http_response("200 OK", "[]"),
+        http_response("404 Not Found", "{}"),
+        http_response("200 OK", "null"),
+    ];
+    let Some((client, _, handle)) = build_sequence_test_client(responses) else {
+        return;
+    };
+    let status = super::live_domains::build_live_alert_status(&client);
+    handle.join().unwrap();
+    assert_eq!(status.status, "ready");
+    assert!(status.blockers.is_empty());
+    assert_eq!(status.warnings.len(), 1);
+    assert_eq!(status.warnings[0].kind, "missing-alert-policy");
+}
+
+#[test]
 fn build_live_instance_discovery_records_api_health_payload() {
     let mut calls = 0usize;
     let discovery = build_live_instance_discovery_with_request(
@@ -48,7 +142,8 @@ fn build_live_instance_discovery_records_api_health_payload() {
             Ok(Some(json!({
                 "database": "ok",
                 "version": "12.4.0",
-                "commit": "abc123"
+                "commit": "abc123",
+                "extra": "PRIVATE_DETAIL"
             })))
         },
     );
@@ -59,22 +154,42 @@ fn build_live_instance_discovery_records_api_health_payload() {
     assert_eq!(discovery["health"]["database"], "ok");
     assert_eq!(discovery["health"]["version"], "12.4.0");
     assert_eq!(discovery["health"]["commit"], "abc123");
+    assert!(!discovery.to_string().contains("PRIVATE_DETAIL"));
 }
 
 #[test]
 fn build_live_instance_discovery_records_health_failure_without_erroring() {
     let discovery =
         build_live_instance_discovery_with_request(&mut |_method, _path, _params, _payload| {
-            Err(crate::common::message("health read failed"))
+            Err(crate::common::api_response(
+                429,
+                "/api/health",
+                "PRIVATE_DETAIL",
+            ))
         });
 
     assert_eq!(discovery["source"], "api-health");
     assert_eq!(discovery["status"], "unavailable");
-    assert!(discovery["error"]
-        .as_str()
-        .unwrap()
-        .contains("health read failed"));
+    assert!(discovery["error"].as_str().unwrap().contains("429"));
+    assert!(!discovery.to_string().contains("PRIVATE_DETAIL"));
     assert!(discovery.get("health").is_none());
+}
+
+#[test]
+fn live_workflow_scope_names_the_invalid_input() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("mapping.json");
+    for contents in [None, Some("{"), Some("[]")] {
+        if let Some(data) = contents {
+            fs::write(&path, data).unwrap();
+        }
+        let error = super::load_optional_project_status_document_with_metadata(
+            Some(&path),
+            "Project status mapping input",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("mapping.json"));
+    }
 }
 
 #[test]
@@ -518,12 +633,12 @@ fn build_live_dashboard_and_datasource_statuses_preserves_datasource_read_error(
     assert!(dashboard.next_actions.iter().any(|action| {
         action.starts_with("last live read error:")
             && action.contains("403")
-            && action.contains("datasource denied")
+            && !action.contains("datasource denied")
     }));
     assert!(datasource.next_actions.iter().any(|action| {
         action.starts_with("last live read error:")
             && action.contains("403")
-            && action.contains("datasource denied")
+            && !action.contains("datasource denied")
     }));
 }
 

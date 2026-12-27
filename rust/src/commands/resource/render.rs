@@ -61,6 +61,44 @@ fn list_row(kind: ResourceKind, item: &Map<String, Value>) -> Vec<String> {
             string_field(item, "name", ""),
             string_field(item, "address", ""),
         ],
+        ResourceKind::Repositories => {
+            let sync = &item["status"]["sync"];
+            vec![
+                resource_name,
+                match sync["reason"].as_str() {
+                    Some(reason) => {
+                        format!("{} ({reason})", sync["state"].as_str().unwrap_or("unknown"))
+                    }
+                    None => sync["state"].as_str().unwrap_or("unknown").to_string(),
+                },
+                sync["finished"]
+                    .as_u64()
+                    .map(|time| time.to_string())
+                    .unwrap_or_else(|| "-".into()),
+            ]
+        }
+        ResourceKind::Preferences => vec![
+            resource_name,
+            metadata
+                .map(|m| string_field(m, "namespace", ""))
+                .unwrap_or_default(),
+            metadata
+                .map(|m| string_field(m, "resourceVersion", ""))
+                .unwrap_or_default(),
+        ],
+        ResourceKind::Variables
+        | ResourceKind::AppAlertRules
+        | ResourceKind::RecordingRules
+        | ResourceKind::RuleSequences => vec![
+            resource_name,
+            metadata
+                .and_then(|m| m.get("annotations")?.get("grafana.app/folder")?.as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            metadata
+                .map(|m| string_field(m, "resourceVersion", ""))
+                .unwrap_or_default(),
+        ],
         ResourceKind::Playlists => vec![
             resource_name,
             spec_title,
@@ -87,6 +125,12 @@ fn list_headers(kind: ResourceKind) -> [&'static str; 3] {
         ResourceKind::Datasources => ["uid", "name", "type"],
         ResourceKind::AlertRules => ["uid", "title", "folder_uid"],
         ResourceKind::Orgs => ["id", "name", "address"],
+        ResourceKind::Repositories => ["name", "sync_state", "finished"],
+        ResourceKind::Preferences => ["name", "namespace", "resource_version"],
+        ResourceKind::Variables
+        | ResourceKind::AppAlertRules
+        | ResourceKind::RecordingRules
+        | ResourceKind::RuleSequences => ["name", "folder_uid", "resource_version"],
         ResourceKind::Playlists => ["uid", "title", "interval"],
         ResourceKind::Receivers
         | ResourceKind::RoutingTrees
@@ -255,6 +299,14 @@ pub(crate) fn render_get(args: &ResourceGetArgs) -> Result<()> {
             let object = value
                 .as_object()
                 .ok_or_else(|| message("Resource get text output requires a JSON object."))?;
+            if selector.kind.metadata_only() || selector.kind == ResourceKind::Repositories {
+                let rows = list_headers(selector.kind)
+                    .into_iter()
+                    .zip(list_row(selector.kind, object))
+                    .collect::<Vec<_>>();
+                print_lines(&render_summary_table(&rows));
+                return Ok(());
+            }
             let summary = [
                 ("kind", selector.kind.as_str().to_string()),
                 ("identity", selector.identity.clone()),

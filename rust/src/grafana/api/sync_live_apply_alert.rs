@@ -4,7 +4,7 @@ use crate::alert::{
     build_contact_point_import_payload, build_mute_timing_import_payload,
     build_policies_import_payload, build_rule_import_payload, build_template_import_payload,
 };
-use crate::common::Result;
+use crate::common::{message, Result};
 use crate::review_contract::{
     REVIEW_ACTION_WOULD_CREATE, REVIEW_ACTION_WOULD_DELETE, REVIEW_ACTION_WOULD_UPDATE,
 };
@@ -15,6 +15,27 @@ use super::sync_live_apply_error::{
     unsupported_alert_sync_action, unsupported_alert_sync_kind,
 };
 use super::SyncLiveClient;
+
+pub(super) fn validate_live_alert_payload(operation: &SyncApplyOperation) -> Result<()> {
+    let desired = &operation.desired;
+    let (payload, key) = match operation.kind.as_str() {
+        "alert" => (build_rule_import_payload(desired)?, "uid"),
+        "alert-contact-point" => (build_contact_point_import_payload(desired)?, "uid"),
+        "alert-mute-timing" => (build_mute_timing_import_payload(desired)?, "name"),
+        "alert-template" => (build_template_import_payload(desired)?, "name"),
+        "alert-policy" => return build_policies_import_payload(desired).map(|_| ()),
+        kind => return Err(unsupported_alert_sync_kind(kind)),
+    };
+    if let Some(value) = payload.get(key) {
+        if value.as_str() != Some(operation.identity.as_str()) {
+            return Err(message(format!(
+                "Refusing live {} write: payload {key} does not match reviewed identity {}.",
+                operation.kind, operation.identity
+            )));
+        }
+    }
+    Ok(())
+}
 
 pub(crate) fn apply_alert_operation_with_client(
     client: &SyncLiveClient<'_>,

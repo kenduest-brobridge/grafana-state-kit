@@ -127,14 +127,7 @@ fn annotate_global_membership_summaries<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let orgs = request_array(
-        &mut *request_json,
-        Method::GET,
-        "/api/orgs",
-        &[],
-        None,
-        "Unexpected organization list response from Grafana.",
-    )?;
+    let orgs = crate::grafana_api::list_org_pages(&mut *request_json)?;
     let mut summaries = BTreeMap::<String, Vec<String>>::new();
     let mut roles = BTreeMap::<String, BTreeSet<String>>::new();
     let mut org_counts = BTreeMap::<String, usize>::new();
@@ -219,14 +212,7 @@ where
         })
         .collect::<BTreeMap<_, _>>();
 
-    let orgs = request_array(
-        &mut *request_json,
-        Method::GET,
-        "/api/orgs",
-        &[],
-        None,
-        "Unexpected organization list response from Grafana.",
-    )?;
+    let orgs = crate::grafana_api::list_org_pages(&mut *request_json)?;
 
     let mut raw_orgs: Vec<RawOrgUsers> = Vec::new();
     let mut summaries: BTreeMap<String, Vec<String>> = BTreeMap::new();

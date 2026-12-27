@@ -76,6 +76,7 @@ fn artifact_test_import_args() -> crate::dashboard::ImportArgs {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -98,6 +99,7 @@ fn artifact_test_diff_args(run_id: &str) -> crate::dashboard::DiffArgs {
         run_id: Some(run_id.to_string()),
         input_format: DashboardImportInputFormat::Raw,
         import_folder_uid: None,
+        ignore_version: false,
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     }

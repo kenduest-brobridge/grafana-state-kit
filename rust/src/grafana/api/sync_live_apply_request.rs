@@ -26,24 +26,24 @@ pub(crate) fn execute_live_apply_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    execute_live_apply_phase(operations, allow_policy_reset, |operation| {
-        apply_live_operation_with_request(&mut request_json, operation, allow_folder_delete)
-    })
+    execute_live_apply_phase(
+        operations,
+        allow_folder_delete,
+        allow_policy_reset,
+        |operation| apply_live_operation_with_request(&mut request_json, operation),
+    )
 }
 
 fn apply_live_operation_with_request<F>(
     request_json: &mut F,
     operation: &SyncApplyOperation,
-    allow_folder_delete: bool,
 ) -> Result<Value>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
     let kind = operation.kind.as_str();
     match kind {
-        "folder" => {
-            apply_folder_operation_with_request(request_json, operation, allow_folder_delete)
-        }
+        "folder" => apply_folder_operation_with_request(request_json, operation),
         "dashboard" => apply_dashboard_operation_with_request(request_json, operation),
         "datasource" => apply_datasource_operation_with_request(request_json, operation),
         "alert"

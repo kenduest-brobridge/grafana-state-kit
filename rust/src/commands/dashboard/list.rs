@@ -95,6 +95,7 @@ impl<'a> DashboardListResourceClients<'a> {
     fn attach_dashboard_sources(
         &self,
         summaries: &[Map<String, Value>],
+        check_ownership: bool,
     ) -> Result<Vec<Map<String, Value>>> {
         let datasource_catalog = build_datasource_catalog(&self.datasource.list_datasources()?);
         summaries
@@ -108,6 +109,9 @@ impl<'a> DashboardListResourceClients<'a> {
                     return Ok(item);
                 }
                 let payload = self.dashboard.fetch_dashboard(&uid)?;
+                if check_ownership {
+                    validate_ownership_payload(&uid, &payload)?;
+                }
                 let ownership = collect_dashboard_ownership_provenance(&payload)?;
                 let (sources, source_uids) =
                     collect_dashboard_source_metadata(&payload, &datasource_catalog)?;
@@ -198,17 +202,7 @@ pub(crate) fn list_orgs_with_request<F>(mut request_json: F) -> Result<Vec<Map<S
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    match request_json(Method::GET, "/api/orgs", &[], None)? {
-        Some(Value::Array(values)) => values
-            .into_iter()
-            .map(|value| {
-                let object = value_as_object(&value, "Unexpected org list payload from Grafana.")?;
-                Ok(object.clone())
-            })
-            .collect(),
-        Some(_) => Err(message("Unexpected org list payload from Grafana.")),
-        None => Ok(Vec::new()),
-    }
+    crate::grafana_api::list_org_pages(&mut request_json)
 }
 
 /// attach dashboard org metadata.
@@ -238,18 +232,61 @@ pub(crate) fn org_id_value(org: &Map<String, Value>) -> Result<i64> {
 
 fn dashboard_list_needs_sources(args: &ListArgs) -> bool {
     args.show_sources
-        || args.text
-        || args.json
-        || args.yaml
+        || ((args.output_columns.is_empty()
+            || crate::common::requested_columns_include_all(&args.output_columns))
+            && (args.text || args.json || args.yaml))
         || args
             .output_columns
             .iter()
             .any(|column| matches!(column.as_str(), "sources" | "source_uids"))
 }
 
+fn validate_ownership_payload(uid: &str, payload: &Value) -> Result<()> {
+    if payload.pointer("/dashboard/uid").and_then(Value::as_str) != Some(uid)
+        || !payload.get("meta").is_some_and(Value::is_object)
+    {
+        return Err(message(format!(
+            "Expected dashboard UID {uid} and metadata for the ownership check."
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn live_dashboard_ownership(uid: &str, payload: &Value) -> Result<String> {
+    validate_ownership_payload(uid, payload)?;
+    Ok(collect_dashboard_ownership_provenance(payload)?.ownership)
+}
+
+fn ownership_requested(args: &ListArgs) -> bool {
+    args.output_columns
+        .iter()
+        .any(|column| column == "ownership")
+        || (crate::common::requested_columns_include_all(&args.output_columns)
+            && dashboard_list_needs_sources(args))
+}
+
+fn attach_requested_ownership(
+    args: &ListArgs,
+    mut summaries: Vec<Map<String, Value>>,
+    mut fetch: impl FnMut(&str) -> Result<Value>,
+) -> Result<Vec<Map<String, Value>>> {
+    if ownership_requested(args) {
+        for row in &mut summaries {
+            let uid = string_field(row, "uid", "");
+            if uid.trim().is_empty() {
+                return Err(message("Missing dashboard UID for the ownership check."));
+            }
+            let ownership = live_dashboard_ownership(&uid, &fetch(&uid)?)?;
+            row.insert("ownership".into(), Value::String(ownership));
+        }
+    }
+    Ok(summaries)
+}
+
 fn attach_dashboard_sources_with_request<F>(
     mut request_json: F,
     summaries: &[Map<String, Value>],
+    check_ownership: bool,
 ) -> Result<Vec<Map<String, Value>>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
@@ -267,6 +304,9 @@ where
                 return Ok(item);
             }
             let payload = fetch_dashboard_with_request(&mut request_json, &uid)?;
+            if check_ownership {
+                validate_ownership_payload(&uid, &payload)?;
+            }
             let ownership = collect_dashboard_ownership_provenance(&payload)?;
             let (sources, source_uids) =
                 collect_dashboard_source_metadata(&payload, &datasource_catalog)?;
@@ -307,12 +347,13 @@ fn collect_list_dashboards_with_client(
     };
     let summaries = resources.attach_dashboard_folder_paths(&dashboard_summaries)?;
     let summaries = attach_dashboard_org_metadata(&summaries, &current_org);
-    let summaries = if dashboard_list_needs_sources(args) && !summaries.is_empty() {
-        resources.attach_dashboard_sources(&summaries)?
+    if dashboard_list_needs_sources(args) && !summaries.is_empty() {
+        resources.attach_dashboard_sources(&summaries, ownership_requested(args))
     } else {
-        summaries
-    };
-    Ok(summaries)
+        attach_requested_ownership(args, summaries, |uid| {
+            resources.dashboard.fetch_dashboard(uid)
+        })
+    }
 }
 
 pub(crate) fn collect_list_dashboards_with_request<F>(
@@ -345,12 +386,17 @@ where
     let summaries =
         attach_dashboard_folder_paths_with_request(&mut scoped_request, &dashboard_summaries)?;
     let summaries = attach_dashboard_org_metadata(&summaries, &current_org);
-    let summaries = if dashboard_list_needs_sources(args) && !summaries.is_empty() {
-        attach_dashboard_sources_with_request(&mut scoped_request, &summaries)?
+    if dashboard_list_needs_sources(args) && !summaries.is_empty() {
+        attach_dashboard_sources_with_request(
+            &mut scoped_request,
+            &summaries,
+            ownership_requested(args),
+        )
     } else {
-        summaries
-    };
-    Ok(summaries)
+        attach_requested_ownership(args, summaries, |uid| {
+            fetch_dashboard_with_request(&mut scoped_request, uid)
+        })
+    }
 }
 
 fn render_dashboard_list_output(
@@ -378,7 +424,7 @@ fn render_dashboard_list_output(
             println!("{line}");
         }
     } else if args.text {
-        for line in render_dashboard_summary_text(summaries) {
+        for line in render_dashboard_summary_text(summaries, &args.output_columns) {
             println!("{line}");
         }
     } else {

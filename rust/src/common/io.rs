@@ -51,30 +51,61 @@ pub fn load_json_object_file(path: &Path, object_label: &str) -> Result<Value> {
     Ok(value)
 }
 
-/// Write JSON to disk with an explicit overwrite gate.
-pub fn write_json_file(path: &Path, payload: &Value, overwrite: bool) -> Result<()> {
-    let rendered = format!("{}\n", serde_json::to_string_pretty(payload)?);
+pub(crate) fn save_new_plan(path: &Path, document: &Value) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|error| match error.kind() {
+        ErrorKind::AlreadyExists => validation(format!(
+            "Refusing to overwrite {}. Choose a new --save-plan path.",
+            path.display()
+        )),
+        _ => error.into(),
+    })?;
+    serde_json::to_writer_pretty(&mut file, document)?;
+    file.write_all(b"\n")?;
+    Ok(())
+}
+
+pub(crate) fn write_artifact_bytes(
+    path: &Path,
+    bytes: &[u8],
+    overwrite: bool,
+    exists: impl FnOnce() -> super::GrafanaCliError,
+) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     if overwrite {
-        fs::write(path, rendered)?;
+        fs::write(path, bytes)?;
     } else {
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(path)
-            .map_err(|error| {
-                if error.kind() == ErrorKind::AlreadyExists {
-                    validation(format!(
-                        "Refusing to overwrite existing file: {}. Use --overwrite.",
-                        path.display()
-                    ))
-                } else {
-                    error.into()
-                }
+            .map_err(|error| match error.kind() {
+                ErrorKind::AlreadyExists => exists(),
+                _ => error.into(),
             })?;
-        file.write_all(rendered.as_bytes())?;
+        file.write_all(bytes)?;
     }
     Ok(())
+}
+
+/// Write JSON to disk with an explicit overwrite gate.
+pub fn write_json_file(path: &Path, payload: &Value, overwrite: bool) -> Result<()> {
+    let rendered = format!("{}\n", serde_json::to_string_pretty(payload)?);
+    write_artifact_bytes(path, rendered.as_bytes(), overwrite, || {
+        validation(format!(
+            "Refusing to overwrite existing file: {}. Use --overwrite.",
+            path.display()
+        ))
+    })
 }

@@ -103,6 +103,9 @@ pub(super) fn run_alert_plan_cli(args: &AlertCliArgs) -> Result<()> {
         desired_dir,
         args.prune,
     )?;
+    if let Some(path) = &args.save_plan {
+        crate::common::save_new_plan(path, &document)?;
+    }
     print_alert_action_document(
         "Alert plan",
         &document,

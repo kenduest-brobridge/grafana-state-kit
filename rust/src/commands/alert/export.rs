@@ -6,8 +6,10 @@
 //! - Build and write root and per-kind manifest indexes used by import/diff/review.
 //! - Keep alert export output deterministic for downstream snapshot and sync consumers.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::common::{message, string_field, write_json_file, Result};
 
@@ -24,6 +26,25 @@ use super::{
     MUTE_TIMINGS_SUBDIR, MUTE_TIMING_KIND, POLICIES_KIND, POLICIES_SUBDIR, RAW_EXPORT_SUBDIR,
     RULES_SUBDIR, RULE_KIND, TEMPLATES_SUBDIR, TEMPLATE_KIND,
 };
+
+fn plan_export_paths(
+    dir: &Path,
+    items: &[Map<String, Value>],
+    flat: bool,
+    build_path: fn(&Path, &Map<String, Value>, bool) -> PathBuf,
+) -> Result<Vec<PathBuf>> {
+    let mut seen = BTreeSet::new();
+    items.iter().map(|item| {
+        let path = build_path(dir, item, flat);
+        if !seen.insert(path.to_string_lossy().to_lowercase()) {
+            return Err(message(format!(
+                "Multiple alert resources map to {}. Refusing to overwrite another resource in this export.",
+                path.display()
+            )));
+        }
+        Ok(path)
+    }).collect()
+}
 
 pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let client = GrafanaAlertClient::new(&build_auth_context(args)?)?;
@@ -42,9 +63,34 @@ pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let policies = client.get_notification_policies()?;
     let templates = client.list_templates()?;
 
+    let rule_paths = plan_export_paths(
+        &resource_dirs[RULE_KIND],
+        &rules,
+        args.flat,
+        build_rule_output_path,
+    )?;
+    let contact_paths = plan_export_paths(
+        &resource_dirs[CONTACT_POINT_KIND],
+        &contact_points,
+        args.flat,
+        build_contact_point_output_path,
+    )?;
+    let mute_paths = plan_export_paths(
+        &resource_dirs[MUTE_TIMING_KIND],
+        &mute_timings,
+        args.flat,
+        build_mute_timing_output_path,
+    )?;
+    let template_paths = plan_export_paths(
+        &resource_dirs[TEMPLATE_KIND],
+        &templates,
+        args.flat,
+        build_template_output_path,
+    )?;
+
     let mut root_index = build_empty_root_index();
 
-    for rule in rules {
+    for (rule, output_path) in rules.into_iter().zip(rule_paths) {
         let mut normalized_rule = rule.clone();
         if let Some(linked_dashboard) =
             super::alert_linkage_support::build_linked_dashboard_metadata(&client, &rule)?
@@ -58,7 +104,6 @@ pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         let spec = document["spec"]
             .as_object()
             .ok_or_else(|| message("Rule export spec must be an object."))?;
-        let output_path = build_rule_output_path(&resource_dirs[RULE_KIND], spec, args.flat);
         write_json_file(&output_path, &document, args.overwrite)?;
         append_root_index_item(
             &mut root_index,
@@ -79,13 +124,11 @@ pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         );
     }
 
-    for contact_point in contact_points {
+    for (contact_point, output_path) in contact_points.into_iter().zip(contact_paths) {
         let document = build_contact_point_export_document(&contact_point);
         let spec = document["spec"]
             .as_object()
             .ok_or_else(|| message("Contact-point export spec must be an object."))?;
-        let output_path =
-            build_contact_point_output_path(&resource_dirs[CONTACT_POINT_KIND], spec, args.flat);
         write_json_file(&output_path, &document, args.overwrite)?;
         append_root_index_item(
             &mut root_index,
@@ -105,13 +148,11 @@ pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         );
     }
 
-    for mute_timing in mute_timings {
+    for (mute_timing, output_path) in mute_timings.into_iter().zip(mute_paths) {
         let document = build_mute_timing_export_document(&mute_timing);
         let spec = document["spec"]
             .as_object()
             .ok_or_else(|| message("Mute-timing export spec must be an object."))?;
-        let output_path =
-            build_mute_timing_output_path(&resource_dirs[MUTE_TIMING_KIND], spec, args.flat);
         write_json_file(&output_path, &document, args.overwrite)?;
         append_root_index_item(
             &mut root_index,
@@ -149,13 +190,11 @@ pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         policies_path.display()
     );
 
-    for template in templates {
+    for (template, output_path) in templates.into_iter().zip(template_paths) {
         let document = build_template_export_document(&template);
         let spec = document["spec"]
             .as_object()
             .ok_or_else(|| message("Template export spec must be an object."))?;
-        let output_path =
-            build_template_output_path(&resource_dirs[TEMPLATE_KIND], spec, args.flat);
         write_json_file(&output_path, &document, args.overwrite)?;
         append_root_index_item(
             &mut root_index,
@@ -178,4 +217,21 @@ pub(crate) fn export_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     write_json_file(&index_path, &Value::Object(root_index.clone()), true)?;
     println!("{}", format_export_summary(&root_index, &index_path));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resource_guard_alert_colliding_names_are_rejected_before_export() {
+        let items =
+            ["Ops team", "Ops_team"].map(|name| json!({"name":name}).as_object().unwrap().clone());
+        for flat in [false, true] {
+            for builder in [build_template_output_path, build_mute_timing_output_path] {
+                let error = plan_export_paths(Path::new("raw"), &items, flat, builder).unwrap_err();
+                assert!(error.to_string().contains("Ops_team.json"));
+            }
+        }
+    }
 }

@@ -309,6 +309,23 @@ fn access_resource_client_lists_orgs_and_current_org() {
 }
 
 #[test]
+fn upstream_guard_access_rejects_stalled_or_malformed_pages() {
+    for bad in ["{}", r#"{"teams":null}"#] {
+        let (base_url, _, handle) = sequence_server_or_skip!(vec![http_response("200 OK", bad)]);
+        let api = build_test_api(base_url);
+        assert!(api.access().iter_teams(None, 2).is_err());
+        handle.join().unwrap();
+    }
+    let full = http_response("200 OK", r#"{"serviceAccounts":[{"id":1}]}"#);
+    let (base_url, requests, handle) = sequence_server_or_skip!(vec![full.clone(), full]);
+    let api = build_test_api(base_url);
+    let error = api.access().list_service_accounts(1).unwrap_err();
+    handle.join().unwrap();
+    assert!(error.to_string().contains("repeated"));
+    assert_eq!(requests.lock().unwrap().len(), 2);
+}
+
+#[test]
 fn access_resource_client_lists_users_teams_and_service_accounts() {
     let responses = vec![
         http_response(
@@ -850,6 +867,27 @@ fn app_platform_list_all_follows_continue_tokens() {
 }
 
 #[test]
+fn app_platform_list_rejects_malformed_continuation_metadata() {
+    for metadata in [r#"{"continue":42}"#, "[]", r#"{"continue":null}"#] {
+        let response = format!(
+            r#"{{"apiVersion":"dashboard.grafana.app/v2","kind":"DashboardList","items":[],"metadata":{metadata}}}"#
+        );
+        let (base_url, _, handle) =
+            sequence_server_or_skip!(vec![http_response("200 OK", &response)]);
+        let api = build_test_api(base_url);
+        let resource = AppPlatformResource::new(
+            "dashboard.grafana.app",
+            AppPlatformApiVersion::V2,
+            "dashboards",
+            "Dashboard",
+        );
+        let result = api.app_platform().list_all(resource, "default", Some(1));
+        handle.join().unwrap();
+        assert!(result.unwrap_err().to_string().contains("metadata"));
+    }
+}
+
+#[test]
 fn app_platform_list_rejects_an_item_with_the_wrong_kind() {
     let responses = vec![http_response(
         "200 OK",
@@ -1028,6 +1066,7 @@ fn app_platform_get_and_history_use_resource_version_contract() {
 fn dashboard_resource_client_lists_and_updates_folders() {
     let responses = vec![
         http_response("200 OK", r#"[{"uid":"ops","title":"Operations"}]"#),
+        http_response("200 OK", "[]"),
         http_response("200 OK", r#"{"uid":"ops","title":"Operations"}"#),
     ];
     let (base_url, requests, handle) = sequence_server_or_skip!(responses);
@@ -1052,9 +1091,10 @@ fn dashboard_resource_client_lists_and_updates_folders() {
     assert_eq!(updated["uid"], "ops");
 
     let requests = requests.lock().unwrap().clone();
-    assert_eq!(requests.len(), 2);
-    assert!(requests[0].starts_with("GET /api/folders "));
-    assert!(requests[1].starts_with("PUT /api/folders/ops "));
+    assert_eq!(requests.len(), 3);
+    assert!(requests[0].starts_with("GET /api/folders?limit=1000&page=1 "));
+    assert!(requests[1].contains("parentUid=ops"));
+    assert!(requests[2].starts_with("PUT /api/folders/ops "));
 }
 
 #[test]

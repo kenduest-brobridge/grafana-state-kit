@@ -156,6 +156,50 @@ fn access_workspace_dirs(
     )
 }
 
+fn reviewed_plan_paths(root: &Path) -> [PathBuf; 3] {
+    [
+        root.join("sync-plan-reviewed.json"),
+        root.join("reviewed-plan.json"),
+        root.join("sync-plan.json"),
+    ]
+}
+
+impl DiscoveredChangeInputs {
+    pub(crate) fn resolve_apply_preview(
+        current_dir: &Path,
+        explicit: Option<&Path>,
+        execute_live: bool,
+    ) -> crate::common::Result<PathBuf> {
+        if let Some(path) = explicit {
+            return Ok(path.to_path_buf());
+        }
+        let root = infer_workspace_root(current_dir);
+        let mut candidates: Vec<_> = reviewed_plan_paths(&root)
+            .into_iter()
+            .filter(|path| path.is_file())
+            .collect();
+        let preview = current_dir.join("workspace-preview.json");
+        if preview.is_file() {
+            candidates.push(preview);
+        }
+        if execute_live && candidates.len() > 1 {
+            let paths = candidates
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(crate::common::message(format!(
+                "Multiple workspace previews found. Select one with --preview-file before live apply: {paths}"
+            )));
+        }
+        candidates.into_iter().next().ok_or_else(|| {
+            crate::common::message(
+                "Workspace apply could not find a preview artifact. Provide --preview-file or keep ./workspace-preview.json or ./sync-plan-reviewed.json in the current directory.",
+            )
+        })
+    }
+}
+
 pub(crate) fn discover_from_workspace_root(base_dir: &Path) -> DiscoveredChangeInputs {
     let datasources_dir = base_dir.join("datasources");
     let alerts_dir = base_dir.join("alerts");
@@ -200,11 +244,7 @@ pub(crate) fn discover_from_workspace_root(base_dir: &Path) -> DiscoveredChangeI
             base_dir.join("promotion-mapping.json"),
             base_dir.join("mapping.json"),
         ]),
-        reviewed_plan_file: first_existing(&[
-            base_dir.join("sync-plan-reviewed.json"),
-            base_dir.join("reviewed-plan.json"),
-            base_dir.join("sync-plan.json"),
-        ]),
+        reviewed_plan_file: first_existing(&reviewed_plan_paths(base_dir)),
         git_sync_root: git_sync_layout.map(|_| base_dir.to_path_buf()),
         git_sync_folder_metadata: git_sync_layout
             .and_then(|_| first_named_file(base_dir, "_folder.json")),

@@ -19,7 +19,7 @@ pub enum GrafanaCliError {
     HeaderValue { name: String, details: String },
     #[error("Failed to parse {target}: {details}")]
     Parse { target: String, details: String },
-    #[error("HTTP error {status_code} for {url}: {body}")]
+    #[error("HTTP error {status_code} for {}: {}", diagnostic_url(.url), diagnostic_body(.body))]
     ApiResponse {
         status_code: u16,
         url: String,
@@ -36,7 +36,73 @@ pub enum GrafanaCliError {
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
     #[error("HTTP client error: {0}")]
-    Http(#[from] reqwest::Error),
+    Http(#[source] reqwest::Error),
+}
+
+impl From<reqwest::Error> for GrafanaCliError {
+    fn from(mut error: reqwest::Error) -> Self {
+        if let Some(url) = error.url_mut() {
+            sanitize_url(url);
+        }
+        Self::Http(error)
+    }
+}
+
+fn sanitize_url(url: &mut reqwest::Url) {
+    let _ = url.set_username("");
+    let _ = url.set_password(None);
+    url.set_query(None);
+    url.set_fragment(None);
+}
+
+fn diagnostic_url(raw: &str) -> String {
+    let Ok(mut url) = reqwest::Url::parse(raw) else {
+        if raw.contains('@') {
+            return "invalid URL".to_string();
+        }
+        return raw.split(['?', '#']).next().unwrap_or_default().to_owned();
+    };
+    sanitize_url(&mut url);
+    url.to_string()
+}
+
+fn diagnostic_body(body: &str) -> String {
+    // Preserve the typed error for callers, without printing echoed payloads.
+    let parsed = serde_json::from_str::<serde_json::Value>(body);
+    let detail = match &parsed {
+        Ok(value) => value
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("No error message"),
+        Err(_) => body,
+    };
+    let lower = detail
+        .to_ascii_lowercase()
+        .replace(char::is_whitespace, " ");
+    if [
+        "password",
+        "token",
+        "authorization",
+        "secret",
+        "bearer ",
+        "basic ",
+        "glsa_",
+        "apikey",
+        "api_key",
+        "://",
+        "{",
+        "<",
+    ]
+    .iter()
+    .any(|key| lower.contains(key))
+    {
+        return "Response details redacted".to_string();
+    }
+    detail
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(500)
+        .collect()
 }
 
 /// Repository-wide result alias using [`GrafanaCliError`].

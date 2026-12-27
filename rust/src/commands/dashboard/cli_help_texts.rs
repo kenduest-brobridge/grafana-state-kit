@@ -28,6 +28,9 @@ Related commands:
 
 Examples:
 
+  Print a draft for a UID from dashboard list:
+    grafana-util dashboard get cpu-main --profile dev
+
   Fetch one live dashboard and write a local draft file:
     grafana-util dashboard get --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --dashboard-uid cpu-main --output ./cpu-main.json
 
@@ -106,6 +109,9 @@ Examples:
     grafana-util dashboard edit-live --profile prod --dashboard-uid cpu-main"#;
 
 pub(crate) const DASHBOARD_EXPORT_AFTER_HELP: &str = r#"Notes:
+  Use --dashboard-uid for one JSON file. Add --share-externally to prepare datasource selection on import.
+    grafana-util dashboard export --profile lab --dashboard-uid cpu --model classic --output-dir ./out
+    grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --share-externally --output-dir ./out
   - Writes raw/, prompt/, and provisioning/ by default.
   - Use Basic auth with --all-orgs.
   - Non-flat raw/ and prompt/ exports mirror Grafana folder paths.

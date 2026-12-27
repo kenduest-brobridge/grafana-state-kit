@@ -40,8 +40,11 @@ fn build_next_actions(readings: &[LiveScopeReading], total_count: usize) -> Vec<
     let unreadable_labels = readings
         .iter()
         .filter(|reading| !reading.is_readable())
-        .map(|reading| reading.label)
-        .collect::<Vec<&str>>();
+        .map(|reading| match &reading.diagnostic {
+            Some(detail) => format!("{} ({detail})", reading.label),
+            None => reading.label.to_string(),
+        })
+        .collect::<Vec<_>>();
     let mut next_actions = Vec::new();
     if !unreadable_labels.is_empty() {
         next_actions.push(format!(

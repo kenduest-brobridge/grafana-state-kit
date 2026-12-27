@@ -251,9 +251,27 @@ pub(crate) fn prepare_inspect_export_import_dir_for_variant(
     input_dir: &Path,
     expected_variant: &'static str,
 ) -> Result<PathBuf> {
-    // Root exports need one synthetic raw tree so offline inspect sees the same layout
-    // whether the source was a live all-org fetch or a prebuilt export archive.
+    // Single-org exports already have a usable variant. Only aggregate roots need merging.
     let root_manifest = resolve_dashboard_export_root(input_dir)?;
+    if let Some(root) = &root_manifest {
+        let scope = root.manifest.scope_kind;
+        if scope.is_root() && !scope.is_aggregate() {
+            let base = &root.metadata_dir;
+            let direct = base.join(expected_variant);
+            let classic = base.join("classic").join(expected_variant);
+            let mut candidates = [direct, classic].into_iter().filter(|p| p.is_dir());
+            if let Some(path) = candidates.next() {
+                if candidates.next().is_some()
+                    || path.is_symlink()
+                    || (path.starts_with(base.join("classic")) && base.join("classic").is_symlink())
+                {
+                    return Err(message(format!("Ambiguous or linked {expected_variant} directory. Select an explicit export directory.")));
+                }
+                super::super::import::verify_export_variant(base, &path, expected_variant)?;
+                return Ok(path);
+            }
+        }
+    }
     if root_manifest
         .as_ref()
         .map(|resolved| resolved.manifest.scope_kind.is_root())

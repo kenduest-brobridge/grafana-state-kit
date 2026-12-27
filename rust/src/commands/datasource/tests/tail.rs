@@ -278,6 +278,7 @@ fn discover_export_org_import_scopes_reads_selected_multi_org_root() {
         ],
     );
     let args = DatasourceImportArgs {
+        path: None,
         common: test_datasource_common_args(),
         input_dir: Some(import_root),
         local: false,
@@ -359,6 +360,7 @@ fn discover_export_org_import_scopes_accepts_workspace_root_and_sorts_children()
     )
     .unwrap();
     let args = DatasourceImportArgs {
+        path: None,
         common: test_datasource_common_args(),
         input_dir: Some(workspace_root),
         local: false,
@@ -413,6 +415,7 @@ fn discover_export_org_import_scopes_errors_when_selected_org_missing() {
         )],
     );
     let args = DatasourceImportArgs {
+        path: None,
         common: test_datasource_common_args(),
         input_dir: Some(import_root),
         local: false,

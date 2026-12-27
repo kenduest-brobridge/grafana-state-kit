@@ -113,6 +113,14 @@ fn render_summary_line(
     target_warning_count: usize,
     target_blocked_count: usize,
 ) {
+    let unchanged = report
+        .dashboard_records
+        .iter()
+        .filter(|row| row[2] == "no_change")
+        .count();
+    if unchanged > 0 {
+        println!("Dry-run no_change={unchanged}");
+    }
     if args.update_existing_only
         && report.skipped_missing_count > 0
         && report.skipped_folder_mismatch_count > 0

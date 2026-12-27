@@ -232,25 +232,40 @@ pub(crate) fn run_sync_review(args: SyncReviewArgs) -> Result<()> {
     )
 }
 
-pub(crate) fn run_sync_apply(args: SyncApplyArgs) -> Result<()> {
+pub(crate) fn run_sync_apply(mut args: SyncApplyArgs) -> Result<()> {
+    let preview_flag = if let Some(plan) = args.live_plan.take() {
+        args.plan_file = Some(plan);
+        args.execute_live = true;
+        args.approve = true;
+        "--live"
+    } else {
+        "--preview-file"
+    };
     // Apply is the branch point for either dry-run intent output (default) or live execution.
     // The input is always converted into a reviewed/apply-intent document before execution,
     // so both code paths stay audit-friendly.
-    let discovered = discover_change_staged_inputs(None)?;
-    let preview_file = args
-        .plan_file
-        .clone()
-        .or(discovered.reviewed_plan_file)
-        .or_else(|| {
-            let default_preview = PathBuf::from("./workspace-preview.json");
-            default_preview.is_file().then_some(default_preview)
-        })
-        .ok_or_else(|| {
-            message(
-                "Workspace apply could not find a preview artifact. Provide --preview-file or keep ./workspace-preview.json or ./sync-plan-reviewed.json in the current directory.",
-            )
-        })?;
-    let preview = load_json_value(&preview_file, "Workspace preview input")?;
+    let preview_file = super::workspace_discovery::DiscoveredChangeInputs::resolve_apply_preview(
+        &std::env::current_dir()?,
+        args.plan_file.as_deref(),
+        args.execute_live,
+    )?;
+    let preview = load_json_value(&preview_file, "Workspace preview input").map_err(|error| {
+        let crate::common::GrafanaCliError::Io(source) = error else {
+            return error;
+        };
+        let hint = if source.kind() == std::io::ErrorKind::NotFound {
+            " Check the path or rerun workspace preview with --save-plan plan.json."
+        } else {
+            ""
+        };
+        crate::common::GrafanaCliError::Io(std::io::Error::new(
+            source.kind(),
+            format!(
+                "Cannot read workspace preview {preview_flag} {}: {source}.{hint}",
+                preview_file.display()
+            ),
+        ))
+    })?;
     let trace_id = require_trace_id(&preview, "Workspace preview document")?;
     let plan = match require_optional_stage(
         &preview,
@@ -277,6 +292,7 @@ pub(crate) fn run_sync_apply(args: SyncApplyArgs) -> Result<()> {
         &trace_id,
     )?;
     if args.execute_live {
+        super::apply_builder::validate_live_alert_assessments(&plan)?;
         // Keep the reviewed plan document intact even when executing
         // live so the emitted payload remains the audit trail.
         let operations = load_apply_intent_operations(&document)?;

@@ -9,7 +9,7 @@ use crate::common::{message, string_field, Result};
 
 use super::super::cli_defs::{DashboardImportInputFormat, InspectExportInputType};
 use super::super::files::resolve_dashboard_export_root;
-use super::super::import_lookup::ImportLookupCache;
+use super::super::import_lookup::{validate_dashboard_target, ImportLookupCache};
 use super::super::import_validation::{
     resolve_target_org_plan_for_export_scope_with_request, ExportOrgImportScope,
 };
@@ -20,7 +20,7 @@ use super::super::{
     load_json_file, DEFAULT_PAGE_SIZE, PROMPT_EXPORT_SUBDIR, RAW_EXPORT_SUBDIR,
 };
 use super::reconcile::{build_live_dashboard_with_request, build_local_dashboard};
-use super::types::{DashboardPlanInput, OrgPlanInput, PlanLiveState};
+use super::types::{DashboardPlanInput, LocalDashboard, OrgPlanInput, PlanLiveState};
 use super::{
     permissions::{collect_live_folder_permission_resources, load_folder_permission_resources},
     types,
@@ -355,6 +355,7 @@ fn build_export_routing_import_args(args: &super::super::PlanArgs) -> super::sup
         strict_schema: false,
         target_schema_version: None,
         import_message: String::new(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: false,
@@ -411,6 +412,7 @@ fn load_local_org_plan_input(
 fn collect_live_org_state_with_request<F>(
     request_json: &mut F,
     collect_folders: bool,
+    local_dashboards: &[LocalDashboard],
 ) -> Result<PlanLiveState>
 where
     F: FnMut(reqwest::Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
@@ -431,6 +433,21 @@ where
             continue;
         }
         let payload = super::super::fetch_dashboard_with_request(&mut *request_json, &uid)?;
+        validate_dashboard_target(&payload, &uid)?;
+        live_dashboards.push(build_live_dashboard_with_request(request_json, &payload)?);
+    }
+    // A search omission does not establish that an import target is absent.
+    for local in local_dashboards {
+        let uid = &local.dashboard_uid;
+        if uid.is_empty() || !seen_uids.insert(uid.clone()) {
+            continue;
+        }
+        let Some(payload) =
+            super::super::live::fetch_dashboard_if_exists_with_request(&mut *request_json, uid)?
+        else {
+            continue;
+        };
+        validate_dashboard_target(&payload, uid)?;
         live_dashboards.push(build_live_dashboard_with_request(request_json, &payload)?);
     }
     Ok(types::PlanLiveState {
@@ -507,8 +524,11 @@ where
             "current-org".to_string()
         },
     )?;
-    let live_state =
-        collect_live_org_state_with_request(request_json, args.include_folder_permissions)?;
+    let live_state = collect_live_org_state_with_request(
+        request_json,
+        args.include_folder_permissions,
+        &org.local_dashboards,
+    )?;
     attach_live_state(
         &mut org,
         live_state,
@@ -542,8 +562,8 @@ pub(super) fn collect_export_org_scope_with_request<F>(
 where
     F: FnMut(reqwest::Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    collect_export_org_scope_with_live_collector(args, request_json, |_, request_json| {
-        collect_live_org_state_with_request(request_json, args.include_folder_permissions)
+    collect_export_org_scope_with_live_collector(args, request_json, |_, request_json, local| {
+        collect_live_org_state_with_request(request_json, args.include_folder_permissions, local)
     })
 }
 
@@ -554,7 +574,7 @@ fn collect_export_org_scope_with_live_collector<F, G>(
 ) -> Result<DashboardPlanInput>
 where
     F: FnMut(reqwest::Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-    G: FnMut(i64, &mut F) -> Result<PlanLiveState>,
+    G: FnMut(i64, &mut F, &[LocalDashboard]) -> Result<PlanLiveState>,
 {
     let export_args = build_export_routing_import_args(args);
     let mut lookup_cache = ImportLookupCache::default();
@@ -589,7 +609,8 @@ where
             target_plan.org_action.to_string(),
         )?;
         if let Some(target_org_id) = target_plan.target_org_id {
-            let live_state = collect_live_for_org(target_org_id, request_json)?;
+            let live_state =
+                collect_live_for_org(target_org_id, request_json, &org.local_dashboards)?;
             attach_live_state(
                 &mut org,
                 live_state,
@@ -655,7 +676,7 @@ pub(super) fn collect_plan_input(args: &super::super::PlanArgs) -> Result<Dashbo
         return collect_export_org_scope_with_live_collector(
             args,
             &mut request_json,
-            |target_org_id, _request_json| {
+            |target_org_id, _request_json, local| {
                 let scoped_client = build_http_client_for_org(&args.common, target_org_id)?;
                 let mut scoped_request_json =
                     |method: reqwest::Method,
@@ -667,6 +688,7 @@ pub(super) fn collect_plan_input(args: &super::super::PlanArgs) -> Result<Dashbo
                 collect_live_org_state_with_request(
                     &mut scoped_request_json,
                     args.include_folder_permissions,
+                    local,
                 )
             },
         );

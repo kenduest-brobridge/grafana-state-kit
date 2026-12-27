@@ -73,6 +73,7 @@ fn import_dashboards_with_client_imports_discovered_files() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: false,
         table: false,
@@ -90,6 +91,9 @@ fn import_dashboards_with_client_imports_discovered_files() {
             json!([]),
             json!([]),
             |_method, path, _params, payload| {
+                if path == "/api/dashboards/uid/abc" {
+                    return Err(crate::common::api_response(404, path, "missing"));
+                }
                 assert_eq!(path, "/api/dashboards/db");
                 posted_payloads.push(payload.cloned().unwrap());
                 Ok(Some(json!({"status": "success"})))
@@ -129,6 +133,7 @@ fn import_dashboards_with_org_id_requires_basic_auth() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: false,
@@ -472,6 +477,7 @@ fn build_import_auth_context_adds_org_header_for_basic_auth_imports() {
         strict_schema: false,
         target_schema_version: None,
         import_message: "sync dashboards".to_string(),
+        map_datasource: Vec::new(),
         interactive: false,
         dry_run: true,
         table: false,

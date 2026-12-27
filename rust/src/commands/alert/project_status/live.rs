@@ -6,14 +6,12 @@
 //! - Keep the producer conservative and document-driven; it should only rely on
 //!   stable counts from the live API responses that the alert domain already
 //!   knows how to read.
-//! - Rule linkage stays the primary readiness signal; missing linked rules or
-//!   policy coverage can block readiness, and empty supporting surfaces can add
-//!   conservative coverage warnings when they are directly visible.
+//! - Dashboard links, templates and mute timings are optional. Inventory
+//!   readiness says nothing about successful notification delivery.
 //! - Support-only live surfaces do not make the alert domain ready on their own.
 
 use serde_json::Value;
 
-use super::value_to_string;
 use crate::project_status::{
     status_finding, ProjectDomainStatus, PROJECT_STATUS_PARTIAL, PROJECT_STATUS_READY,
 };
@@ -24,7 +22,6 @@ const ALERT_SCOPE: &str = "live";
 const ALERT_MODE: &str = "live-alert-surfaces";
 const ALERT_REASON_READY: &str = PROJECT_STATUS_READY;
 const ALERT_REASON_PARTIAL_NO_DATA: &str = "partial-no-data";
-const ALERT_REASON_BLOCKED_BY_BLOCKERS: &str = "blocked-by-blockers";
 const ALERT_REASON_LIVE_READ_FAILED: &str = "live-read-failed";
 
 const ALERT_SOURCE_KINDS: &[&str] = &[
@@ -46,37 +43,6 @@ const ALERT_SIGNAL_KEYS: &[&str] = &[
 ];
 const ALERT_PRIMARY_SIGNAL_KEY: &str = "live.alertRuleCount";
 
-const ALERT_EXPORT_AT_LEAST_ONE_ACTIONS: &[&str] = &["capture at least one live alert resource"];
-const ALERT_LINK_AT_LEAST_ONE_RULE_ACTIONS: &[&str] = &[
-    "link at least one live alert rule to a dashboard before re-running the live alert snapshot",
-];
-const ALERT_CAPTURE_POLICY_ACTIONS: &[&str] =
-    &["capture at least one live alert policy before re-running the live alert snapshot"];
-const ALERT_LINK_REMAINING_RULES_ACTIONS: &[&str] =
-    &["link remaining live alert rules to dashboards before re-running the live alert snapshot"];
-const ALERT_MISSING_CONTACT_POINTS_ACTIONS: &[&str] =
-    &["capture at least one live contact point before re-running the live alert snapshot"];
-const ALERT_MISSING_MUTE_TIMINGS_ACTIONS: &[&str] =
-    &["capture at least one live mute timing before re-running the live alert snapshot"];
-const ALERT_MISSING_TEMPLATES_ACTIONS: &[&str] =
-    &["capture at least one live notification template before re-running the live alert snapshot"];
-const ALERT_REFRESH_AFTER_CHANGES_ACTIONS: &[&str] =
-    &["re-run the live alert snapshot after provisioning changes"];
-const ALERT_WARNING_MISSING_CONTACT_POINTS: &str = "missing-contact-points";
-const ALERT_WARNING_MISSING_MUTE_TIMINGS: &str = "missing-mute-timings";
-const ALERT_WARNING_MISSING_TEMPLATES: &str = "missing-templates";
-const ALERT_WARNING_MISSING_PANEL_LINKS: &str = "missing-panel-links";
-const ALERT_BLOCKER_MISSING_LINKED_RULES: &str = "missing-linked-alert-rules";
-const ALERT_BLOCKER_MISSING_POLICY: &str = "missing-alert-policy";
-
-fn blocker_actions(kind: &str) -> &'static [&'static str] {
-    match kind {
-        ALERT_BLOCKER_MISSING_LINKED_RULES => ALERT_LINK_AT_LEAST_ONE_RULE_ACTIONS,
-        ALERT_BLOCKER_MISSING_POLICY => ALERT_CAPTURE_POLICY_ACTIONS,
-        _ => &[],
-    }
-}
-
 fn array_count(document: &Value) -> usize {
     document.as_array().map(Vec::len).unwrap_or(0)
 }
@@ -86,88 +52,6 @@ fn object_count(document: &Value) -> usize {
         1
     } else {
         0
-    }
-}
-
-fn rule_linkage_panel_counts(document: &Value) -> (usize, usize, usize) {
-    let Some(rules) = document.as_array() else {
-        return (0, 0, 0);
-    };
-
-    let mut linked_rules = 0;
-    let mut panel_linked_rules = 0;
-
-    for rule in rules {
-        let Some(rule) = rule.as_object() else {
-            continue;
-        };
-        let Some(annotations) = rule.get("annotations").and_then(Value::as_object) else {
-            continue;
-        };
-
-        let has_dashboard_uid = annotations
-            .get("__dashboardUid__")
-            .map(value_to_string)
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
-        if !has_dashboard_uid {
-            continue;
-        }
-
-        linked_rules += 1;
-        let has_panel_id = annotations
-            .get("__panelId__")
-            .map(value_to_string)
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
-        if has_panel_id {
-            panel_linked_rules += 1;
-        }
-    }
-
-    (linked_rules, panel_linked_rules, rules.len())
-}
-
-fn push_next_actions(next_actions: &mut Vec<String>, actions: &[&str]) {
-    for action in actions {
-        if !next_actions.iter().any(|item| item == action) {
-            next_actions.push((*action).to_string());
-        }
-    }
-}
-
-fn add_missing_surface_signal(
-    warnings: &mut Vec<crate::project_status::ProjectStatusFinding>,
-    next_actions: &mut Vec<String>,
-    has_linked_rules: bool,
-    count: usize,
-    warning_kind: &str,
-    source_key: &str,
-    action: &[&str],
-) {
-    if has_linked_rules && count == 0 {
-        warnings.push(status_finding(warning_kind, 1, source_key));
-        push_next_actions(next_actions, action);
-    }
-}
-
-fn add_missing_panel_link_signal(
-    warnings: &mut Vec<crate::project_status::ProjectStatusFinding>,
-    next_actions: &mut Vec<String>,
-    has_linked_rules: bool,
-    linked_rules: usize,
-    panel_linked_rules: usize,
-) {
-    if has_linked_rules && panel_linked_rules < linked_rules {
-        warnings.push(status_finding(
-            ALERT_WARNING_MISSING_PANEL_LINKS,
-            linked_rules - panel_linked_rules,
-            "live.rulePanelMissingCount",
-        ));
-        push_next_actions(
-            next_actions,
-            &["capture panel IDs for linked live alert rules before promotion handoff"],
-        );
     }
 }
 
@@ -189,10 +73,6 @@ pub fn build_alert_live_project_status_domain(
 impl<'a> StatusProducer for AlertLiveProjectStatusInputs<'a> {
     fn status_reading(self) -> Option<StatusReading> {
         let rules = self.rules_document.map(array_count).unwrap_or(0);
-        let (linked_rules, panel_linked_rules, rule_count) = self
-            .rules_document
-            .map(rule_linkage_panel_counts)
-            .unwrap_or((0, 0, 0));
         let contact_points = self.contact_points_document.map(array_count).unwrap_or(0);
         let mute_timings = self.mute_timings_document.map(array_count).unwrap_or(0);
         let policies = self.policies_document.map(object_count).unwrap_or(0);
@@ -215,104 +95,37 @@ impl<'a> StatusProducer for AlertLiveProjectStatusInputs<'a> {
         }
 
         let primary_count = rules + contact_points + mute_timings + policies + templates;
-        let unlinked_rules = rule_count.saturating_sub(linked_rules);
-        let has_linked_rules = linked_rules > 0;
-        let mut blockers = Vec::new();
         let mut warnings = Vec::new();
-        if rules > 0 && !has_linked_rules {
-            blockers.push(status_finding(
-                ALERT_BLOCKER_MISSING_LINKED_RULES,
-                1,
-                "live.ruleLinkedCount",
-            ));
-        } else if unlinked_rules > 0 {
-            warnings.push(status_finding(
-                "unlinked-alert-rules",
-                unlinked_rules,
-                "live.ruleUnlinkedCount",
-            ));
-        }
-        if has_linked_rules && policies == 0 {
-            blockers.push(status_finding(
-                ALERT_BLOCKER_MISSING_POLICY,
-                1,
-                "live.policyCount",
-            ));
-        }
-
-        let (status, reason_code, mut next_actions) = if rules == 0 {
-            (
-                PROJECT_STATUS_PARTIAL,
-                ALERT_REASON_PARTIAL_NO_DATA,
-                ALERT_EXPORT_AT_LEAST_ONE_ACTIONS
-                    .iter()
-                    .map(|item| (*item).to_string())
-                    .collect::<Vec<String>>(),
-            )
-        } else if !blockers.is_empty() {
-            (
-                crate::project_status::PROJECT_STATUS_BLOCKED,
-                ALERT_REASON_BLOCKED_BY_BLOCKERS,
-                blockers
-                    .iter()
-                    .flat_map(|finding| blocker_actions(finding.kind.as_str()))
-                    .map(|item| (*item).to_string())
-                    .collect::<Vec<String>>(),
-            )
-        } else if unlinked_rules > 0 {
-            (
-                PROJECT_STATUS_READY,
-                ALERT_REASON_READY,
-                ALERT_LINK_REMAINING_RULES_ACTIONS
-                    .iter()
-                    .map(|item| (*item).to_string())
-                    .collect::<Vec<String>>(),
-            )
+        let mut next_actions = Vec::new();
+        let (status, reason_code) = if rules == 0 {
+            next_actions.push("capture at least one live alert resource".to_string());
+            (PROJECT_STATUS_PARTIAL, ALERT_REASON_PARTIAL_NO_DATA)
         } else {
-            (
-                PROJECT_STATUS_READY,
-                ALERT_REASON_READY,
-                ALERT_REFRESH_AFTER_CHANGES_ACTIONS
-                    .iter()
-                    .map(|item| (*item).to_string())
-                    .collect::<Vec<String>>(),
-            )
+            if policies == 0 {
+                warnings.push(status_finding(
+                    "missing-alert-policy",
+                    1,
+                    "live.policyCount",
+                ));
+                next_actions
+                    .push("notification policy unavailable, verify routing separately".into());
+            }
+            if self.contact_points_document.is_some() && contact_points == 0 {
+                warnings.push(status_finding(
+                    "missing-contact-points",
+                    1,
+                    "live.contactPointCount",
+                ));
+                next_actions.push(
+                    "no contact points visible, check notification delivery if expected".into(),
+                );
+            }
+            if next_actions.is_empty() {
+                next_actions
+                    .push("re-run the live alert snapshot after provisioning changes".to_string());
+            }
+            (PROJECT_STATUS_READY, ALERT_REASON_READY)
         };
-
-        add_missing_surface_signal(
-            &mut warnings,
-            &mut next_actions,
-            has_linked_rules,
-            contact_points,
-            ALERT_WARNING_MISSING_CONTACT_POINTS,
-            "live.contactPointCount",
-            ALERT_MISSING_CONTACT_POINTS_ACTIONS,
-        );
-        add_missing_surface_signal(
-            &mut warnings,
-            &mut next_actions,
-            has_linked_rules,
-            mute_timings,
-            ALERT_WARNING_MISSING_MUTE_TIMINGS,
-            "live.muteTimingCount",
-            ALERT_MISSING_MUTE_TIMINGS_ACTIONS,
-        );
-        add_missing_surface_signal(
-            &mut warnings,
-            &mut next_actions,
-            has_linked_rules,
-            templates,
-            ALERT_WARNING_MISSING_TEMPLATES,
-            "live.templateCount",
-            ALERT_MISSING_TEMPLATES_ACTIONS,
-        );
-        add_missing_panel_link_signal(
-            &mut warnings,
-            &mut next_actions,
-            has_linked_rules,
-            linked_rules,
-            panel_linked_rules,
-        );
 
         Some(StatusReading {
             id: ALERT_DOMAIN_ID.to_string(),
@@ -326,7 +139,7 @@ impl<'a> StatusProducer for AlertLiveProjectStatusInputs<'a> {
                 .iter()
                 .map(|item| (*item).to_string())
                 .collect(),
-            blockers: blockers.into_iter().map(Into::into).collect(),
+            blockers: Vec::new(),
             warnings: warnings.into_iter().map(Into::into).collect(),
             next_actions,
             freshness: Default::default(),
@@ -365,9 +178,7 @@ mod alert_live_project_status_rust_tests {
         build_alert_live_project_status_domain, build_alert_live_read_failed_domain_status,
         AlertLiveProjectStatusInputs,
     };
-    use crate::project_status::{
-        status_finding, PROJECT_STATUS_BLOCKED, PROJECT_STATUS_PARTIAL, PROJECT_STATUS_READY,
-    };
+    use crate::project_status::{status_finding, PROJECT_STATUS_PARTIAL, PROJECT_STATUS_READY};
     use serde_json::json;
 
     #[test]
@@ -488,7 +299,7 @@ mod alert_live_project_status_rust_tests {
     }
 
     #[test]
-    fn build_alert_live_project_status_domain_blocks_when_no_rules_are_linked() {
+    fn standalone_rules_need_no_dashboard_or_panel() {
         let rules = json!([
             {"uid": "cpu-high"},
             {"uid": "mem-high"}
@@ -498,38 +309,20 @@ mod alert_live_project_status_rust_tests {
             rules_document: Some(&rules),
             contact_points_document: None,
             mute_timings_document: None,
-            policies_document: None,
+            policies_document: Some(&json!({"receiver":"default"})),
             templates_document: None,
         })
         .unwrap();
         let value = serde_json::to_value(domain).unwrap();
 
-        assert_eq!(value["status"], json!(PROJECT_STATUS_BLOCKED));
-        assert_eq!(value["reasonCode"], json!("blocked-by-blockers"));
-        assert_eq!(value["primaryCount"], json!(2));
-        assert_eq!(value["blockerCount"], json!(1));
-        assert_eq!(value["warningCount"], json!(0));
-        assert_eq!(
-            value["blockers"],
-            json!([
-                {
-                    "kind": "missing-linked-alert-rules",
-                    "count": 1,
-                    "source": "live.ruleLinkedCount",
-                }
-            ])
-        );
+        assert_eq!(value["status"], json!(PROJECT_STATUS_READY));
+        assert_eq!(value["primaryCount"], json!(3));
+        assert_eq!(value["blockers"], json!([]));
         assert_eq!(value["warnings"], json!([]));
-        assert_eq!(
-            value["nextActions"],
-            json!([
-                "link at least one live alert rule to a dashboard before re-running the live alert snapshot"
-            ])
-        );
     }
 
     #[test]
-    fn build_alert_live_project_status_domain_warns_when_some_rules_are_unlinked() {
+    fn mixed_rule_links_and_optional_features_are_neutral() {
         let rules = json!([
             {
                 "uid": "cpu-high",
@@ -560,39 +353,15 @@ mod alert_live_project_status_rust_tests {
         assert_eq!(value["status"], json!(PROJECT_STATUS_READY));
         assert_eq!(value["reasonCode"], json!(PROJECT_STATUS_READY));
         assert_eq!(value["primaryCount"], json!(4));
-        assert_eq!(value["warningCount"], json!(3));
-        assert_eq!(
-            value["warnings"],
-            json!([
-                {
-                    "kind": "unlinked-alert-rules",
-                    "count": 1,
-                    "source": "live.ruleUnlinkedCount",
-                },
-                {
-                    "kind": "missing-mute-timings",
-                    "count": 1,
-                    "source": "live.muteTimingCount",
-                },
-                {
-                    "kind": "missing-templates",
-                    "count": 1,
-                    "source": "live.templateCount",
-                }
-            ])
-        );
+        assert_eq!(value["warnings"], json!([]));
         assert_eq!(
             value["nextActions"],
-            json!([
-                "link remaining live alert rules to dashboards before re-running the live alert snapshot",
-                "capture at least one live mute timing before re-running the live alert snapshot",
-                "capture at least one live notification template before re-running the live alert snapshot"
-            ])
+            json!(["re-run the live alert snapshot after provisioning changes"])
         );
     }
 
     #[test]
-    fn build_alert_live_project_status_domain_blocks_when_policy_surface_is_missing() {
+    fn unavailable_policy_is_a_warning_without_blocking_inventory() {
         let rules = json!([
             {
                 "uid": "cpu-high",
@@ -616,25 +385,20 @@ mod alert_live_project_status_rust_tests {
         .unwrap();
         let value = serde_json::to_value(domain).unwrap();
 
-        assert_eq!(value["status"], json!(PROJECT_STATUS_BLOCKED));
-        assert_eq!(value["reasonCode"], json!("blocked-by-blockers"));
-        assert_eq!(value["blockerCount"], json!(1));
+        assert_eq!(value["status"], json!(PROJECT_STATUS_READY));
+        assert_eq!(value["blockerCount"], json!(0));
         assert_eq!(
-            value["blockers"],
-            json!([
-                {
-                    "kind": "missing-alert-policy",
-                    "count": 1,
-                    "source": "live.policyCount",
-                }
-            ])
+            value["warnings"],
+            json!([status_finding(
+                "missing-alert-policy",
+                1,
+                "live.policyCount"
+            )])
         );
-        assert_eq!(
-            value["nextActions"],
-            json!([
-                "capture at least one live alert policy before re-running the live alert snapshot"
-            ])
-        );
+        assert!(value["nextActions"][0]
+            .as_str()
+            .unwrap()
+            .contains("routing"));
     }
 
     #[test]
@@ -666,36 +430,13 @@ mod alert_live_project_status_rust_tests {
         let value = serde_json::to_value(domain).unwrap();
 
         assert_eq!(value["status"], json!(PROJECT_STATUS_READY));
-        assert_eq!(value["reasonCode"], json!(PROJECT_STATUS_READY));
-        assert_eq!(value["warningCount"], json!(3));
         assert_eq!(
             value["warnings"],
-            json!([
-                {
-                    "kind": "missing-contact-points",
-                    "count": 1,
-                    "source": "live.contactPointCount",
-                },
-                {
-                    "kind": "missing-mute-timings",
-                    "count": 1,
-                    "source": "live.muteTimingCount",
-                },
-                {
-                    "kind": "missing-templates",
-                    "count": 1,
-                    "source": "live.templateCount",
-                }
-            ])
-        );
-        assert_eq!(
-            value["nextActions"],
-            json!([
-                "re-run the live alert snapshot after provisioning changes",
-                "capture at least one live contact point before re-running the live alert snapshot",
-                "capture at least one live mute timing before re-running the live alert snapshot",
-                "capture at least one live notification template before re-running the live alert snapshot"
-            ])
+            json!([status_finding(
+                "missing-contact-points",
+                1,
+                "live.contactPointCount"
+            )])
         );
     }
 

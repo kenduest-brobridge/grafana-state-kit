@@ -1,9 +1,9 @@
 use super::build_dashboard_domain_status;
-use crate::project_status::{status_finding, PROJECT_STATUS_BLOCKED};
+use crate::project_status::{status_finding, PROJECT_STATUS_READY};
 use serde_json::json;
 
 #[test]
-fn build_dashboard_domain_status_uses_detail_rows_for_blockers_when_available() {
+fn build_dashboard_domain_status_uses_detail_rows_for_advisories() {
     let document = json!({
         "summary": {
             "dashboardCount": 2,
@@ -35,11 +35,11 @@ fn build_dashboard_domain_status_uses_detail_rows_for_blockers_when_available() 
 
     let domain = build_dashboard_domain_status(Some(&document)).unwrap();
 
-    assert_eq!(domain.status, PROJECT_STATUS_BLOCKED);
-    assert_eq!(domain.reason_code, "blocked-by-blockers");
+    assert_eq!(domain.status, PROJECT_STATUS_READY);
+    assert_eq!(domain.reason_code, "ready");
     assert_eq!(domain.primary_count, 5);
-    assert_eq!(domain.blocker_count, 4);
-    assert_eq!(domain.warning_count, 0);
+    assert_eq!(domain.blocker_count, 0);
+    assert_eq!(domain.warning_count, 4);
     assert_eq!(
         domain.signal_keys,
         vec![
@@ -56,7 +56,7 @@ fn build_dashboard_domain_status_uses_detail_rows_for_blockers_when_available() 
         ]
     );
     assert_eq!(
-        domain.blockers,
+        domain.warnings,
         vec![
             status_finding("orphaned-datasources", 1, "orphanedDatasources.unused-main",),
             status_finding("orphaned-datasources", 1, "orphanedDatasources.unused-ops",),
@@ -66,7 +66,7 @@ fn build_dashboard_domain_status_uses_detail_rows_for_blockers_when_available() 
     );
     assert_eq!(
         domain.next_actions,
-        vec!["resolve orphaned datasources, then mixed dashboards".to_string()]
+        vec!["check datasource usage within the scanned dashboards".to_string()]
     );
 }
 
@@ -442,12 +442,12 @@ fn build_dashboard_domain_status_falls_back_to_summary_counts_without_detail_row
 
     let domain = build_dashboard_domain_status(Some(&document)).unwrap();
 
-    assert_eq!(domain.status, PROJECT_STATUS_BLOCKED);
-    assert_eq!(domain.reason_code, "blocked-by-blockers");
-    assert_eq!(domain.blocker_count, 3);
-    assert_eq!(domain.warning_count, 7);
+    assert_eq!(domain.status, PROJECT_STATUS_READY);
+    assert_eq!(domain.reason_code, "ready");
+    assert_eq!(domain.blocker_count, 0);
+    assert_eq!(domain.warning_count, 10);
     assert_eq!(
-        domain.blockers,
+        domain.warnings[..2],
         vec![
             status_finding("orphaned-datasources", 1, "summary.orphanedDatasourceCount",),
             status_finding(

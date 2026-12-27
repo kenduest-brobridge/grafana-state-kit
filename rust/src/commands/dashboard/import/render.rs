@@ -20,10 +20,11 @@ pub(crate) struct ImportDryRunReport {
     pub skipped_folder_mismatch_count: usize,
 }
 
-fn describe_import_action(action: &str) -> (&'static str, &str) {
+pub(crate) fn describe_import_action(action: &str) -> (&'static str, &str) {
     match action {
         "would-create" => ("missing", "create"),
         "would-update" => ("exists", "update"),
+        "no_change" => ("exists", "no_change"),
         "would-skip-missing" => ("missing", "skip-missing"),
         "would-skip-folder-mismatch" => ("exists", "skip-folder-mismatch"),
         "would-fail-existing" => ("exists", "blocked-existing"),
@@ -448,6 +449,7 @@ pub(crate) fn build_import_dry_run_json_value(report: &ImportDryRunReport) -> Va
             "missingFolders": report.folder_statuses.iter().filter(|status| status.kind == FolderInventoryStatusKind::Missing).count(),
             "mismatchedFolders": report.folder_statuses.iter().filter(|status| status.kind == FolderInventoryStatusKind::Mismatch).count(),
             "dashboardCount": report.dashboard_records.len(),
+            "noChangeDashboards": report.dashboard_records.iter().filter(|row| row[2] == "no_change").count(),
             "missingDashboards": report.dashboard_records.iter().filter(|row| row[1] == "missing").count(),
             "skippedMissingDashboards": report.skipped_missing_count,
             "skippedFolderMismatchDashboards": report.skipped_folder_mismatch_count,

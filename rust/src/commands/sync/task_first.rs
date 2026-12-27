@@ -184,6 +184,14 @@ fn emit_preview_output(mut output: SyncCommandOutput, args: &ChangePreviewArgs) 
         )?;
         output.text_lines = super::render_sync_plan_text(&output.document)?;
     }
+    if let Some(path) = &args.save_plan {
+        if output.document["kind"] != super::workbench::SYNC_PLAN_KIND {
+            return Err(message(
+                "--save-plan requires a workspace plan. Use --output-file for package and promotion checks.",
+            ));
+        }
+        crate::common::save_new_plan(path, &output.document)?;
+    }
     let output_file = args.output.output_file.as_ref();
     let format = args.output.output_format;
     if let Some(path) = output_file {
