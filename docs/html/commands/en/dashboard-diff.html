@@ -964,7 +964,7 @@ grafana-util dashboard diff ./dashboards --profile dev --ignore-version</code></
 <pre><code># Compare local dashboard files against live Grafana dashboards.
 grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw</code></pre>
 <pre><code># Compare local dashboard files against live Grafana dashboards.
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 2 --input-dir ./dashboards/raw --output-format json</code></pre>
+grafana-util dashboard diff ./dashboards/raw --profile dev --output-format json</code></pre>
 <pre><code># Compare the latest profile artifact workspace dashboard run against live Grafana.
 grafana-util dashboard diff --profile prod --local --output-format json</code></pre>
 <h2 id="related-commands">Related commands</h2>

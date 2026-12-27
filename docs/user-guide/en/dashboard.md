@@ -40,7 +40,7 @@ Dashboard subcommands are not a flat feature list. They are organized around dif
 | Find a dashboard | `browse`, `list`, `get` | live Grafana | UID, folder, title, JSON | clone, export, or review |
 | Build a local draft | `clone`, `get`, `patch`, `serve` | live dashboard or local JSON | reviewable draft file | `review`, `publish` |
 | Publish a draft | `review`, `publish`, `edit-live` | local dashboard JSON | dry-run / publish result | list / get after apply |
-| Back up and replay | `export`, `import`, `diff` | live Grafana or export tree | `raw/`, `prompt/`, `provisioning/` | diff / dry-run / import |
+| Back up and replay | `export`, `import`, `diff` | live Grafana or export tree | `raw/`, `prompt/`, `provisioning/`, `resource-v2/`, `share/` | diff / dry-run / import |
 | Inspect dependencies | `summary`, `dependencies`, `variables`, `policy` | live or local dashboard | query, datasource, variable, policy summary | fix dashboard or datasource |
 | Recover history | `history list`, `history export`, `history restore` | dashboard UID and version | history list, version artifact, or new revision | review before restore |
 
@@ -130,22 +130,29 @@ Common cases:
 
 ---
 
-## Workflow Boundaries (The Three Lanes)
+## Backup and sharing
 
-Dashboard export intentionally produces three different lanes. This is more than directory organization: it separates automated replay, human UI import, and disk-based provisioning before those workflows can be confused. When you are preserving evidence after an incident, reviewing a change before promotion, or handing a dashboard to another environment, choosing the right lane up front is cheaper than repairing a JSON file used in the wrong place.
+Keep the complete directory for backups. For one dashboard, use `--dashboard-uid` and choose `--model classic` or `--model v2`. The default keeps datasource references. Add `--share-externally` to let the recipient choose datasources during Grafana import. Explicit v2 requires the stable API.
 
-`raw/` is the record worth keeping. It stays closest to the API response and is the best source to commit to Git when you need traceability. Start here for backup, disaster recovery, diff, audit, dry-run import, or any workflow that will push dashboards back through the CLI.
+```bash
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
+```
 
-`prompt/` is the handoff copy for a person using the UI. It serves Grafana's "Upload JSON" flow, not `grafana-util dashboard import`. Use this lane when another team, another org, or a browser-based operator needs to import the dashboard manually.
+For a noninteractive move to one organization, map fixed datasource UIDs explicitly. This Classic preview restores folder placement from the index. Review the result before removing `--dry-run`. Change the owning source for file-provisioned or Git Sync dashboards.
 
-`provisioning/` is a deployment projection. It lets Grafana read dashboards from the filesystem through provisioning config, which fits container images, ConfigMaps, volume mounts, and GitOps-style deployment flows. It can deploy dashboards, but it should not become the only source for daily review and replay.
+```bash
+grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
+```
 
-Grafana Git Sync is also a source-owned lane. When a folder is Git Sync-managed, the repository and PR flow own the dashboard JSON. Use `grafana-util` to inspect, export evidence, plan, and validate dependencies, but deploy changes by updating the Git Sync repository or provisioning source, not by forcing `dashboard import` or `workspace apply --execute-live`.
+Repeat the same preview to check for `no_change`. Mapping only changes the in-memory copy. Plain `dashboard diff` compares the original backup. Its `--ignore-version` option ignores only the top-level revision, so folder and UID changes remain visible.
 
-| Lane | Purpose | Best Use Case |
-| :--- | :--- | :--- |
-| `raw/` | **Canonical Replay** | The primary source for `grafana-util dashboard import`. Reversible and API-friendly. |
-| `prompt/` | **UI Import** | Compatible with the Grafana UI "Upload JSON" feature. If you only have ordinary or raw dashboard JSON, convert it first with `grafana-util dashboard convert raw-to-prompt`. |
+| Directory | Purpose | Selection |
+| --- | --- | --- |
+| `raw/` | Classic replay | Keep the index and folder inventory. |
+| `resource-v1/`, `resource-v2/` | Native backup | `--native` adds available stable formats. Native import accepts v2 only. See [automatic routing](../../commands/en/dashboard-import.md). |
+| `share/` | Single dashboard | Inspect queries and custom fields before distribution. |
+| `prompt/` | **UI Import** | For Grafana Upload JSON. Convert existing files with [raw-to-prompt](../../commands/en/dashboard-convert-raw-to-prompt.md). |
 | `provisioning/` | **File Provisioning** | When Grafana should read dashboards from disk via its internal provisioning system. |
 
 If you add `--include-history` to `dashboard export`, the export tree also gains a `history/` subdirectory for each org scope. In `--all-orgs` mode, that becomes one history tree per exported org root.
@@ -180,8 +187,8 @@ If discovery or plan output shows a Git Sync-managed or file-provisioned dashboa
 Use `dashboard browse` or `dashboard list` to get a fast picture of the estate.
 
 ```bash
-# Use dashboard browse to get a fast picture of the estate.
-grafana-util dashboard browse \
+# Use dashboard list to get a fast picture of the estate.
+grafana-util dashboard list \
   --url http://localhost:3000 \
   --basic-user admin \
   --basic-password admin \
@@ -215,7 +222,7 @@ If `list` or `browse` misses a dashboard you expected, check profile, org scope,
 
 `dashboard export` does not produce just one JSON shape. It serves CLI replay, human UI import, and Grafana provisioning. Choosing the wrong lane makes review and handoff harder.
 
-- `raw/`: for `dashboard import`, `dashboard diff`, audit, and disaster recovery. This is the best source to keep in Git.
+- `raw/`: for `dashboard import`, `dashboard diff`, audit, and disaster recovery. Inspect the files before committing.
 - `prompt/`: for Grafana UI Upload JSON handoff. This is a human handoff artifact, not the primary CLI replay source.
 - `provisioning/`: for Grafana file provisioning. This is a deployment projection, not a replacement for raw review.
 
@@ -268,7 +275,7 @@ This chapter helps you choose the workflow. Once you know which command you need
 
 | Command | Full Example with Arguments |
 | :--- | :--- |
-| **List** | `grafana-util dashboard list --all-orgs --with-sources --table` |
+| **List** | `grafana-util dashboard list --all-orgs --show-sources --table` |
 | **Export** | `grafana-util export dashboard --output-dir ./dashboards --overwrite --progress` |
 | **Export + History** | `grafana-util export dashboard --output-dir ./dashboards --include-history --overwrite --progress` |
 | **Raw to Prompt** | `grafana-util dashboard convert raw-to-prompt --input-dir ./dashboards/raw --output-dir ./dashboards/prompt --overwrite --progress` |
@@ -276,7 +283,7 @@ This chapter helps you choose the workflow. Once you know which command you need
 | **Diff** | `grafana-util dashboard diff --input-dir ./dashboards/raw --input-format raw` |
 | **Dependencies** | `grafana-util dashboard dependencies --input-dir ./dashboards/raw --input-format raw --output-format text` |
 | **Delete** | `grafana-util dashboard delete --uid <UID> --url <URL> --basic-user admin --basic-password admin` |
-| **Variables** | `grafana-util dashboard variables --uid <UID> --url <URL> --table` |
+| **Variables** | `grafana-util dashboard variables --dashboard-uid cpu --profile dev --output-format table` |
 | **Patch** | `grafana-util dashboard patch --input <FILE> --name "New Title" --output <FILE>` |
 | **Publish** | `grafana-util dashboard publish --input <FILE> --url <URL> --basic-user admin --basic-password admin` |
 | **Clone** | `grafana-util dashboard clone --source-uid <UID> --output <FILE> --url <URL>` |

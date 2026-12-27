@@ -40,7 +40,7 @@ Dashboard 子命令不是一串平行功能，而是圍繞幾種不同資料來�
 | 找 dashboard | `browse`, `list`, `get` | live Grafana | UID、folder、title、JSON | clone、export 或 review |
 | 建立本地草稿 | `clone`, `get`, `patch`, `serve` | live dashboard 或本地 JSON | 可 review 的草稿檔 | `review`, `publish` |
 | 釋出草稿 | `review`, `publish`, `edit-live` | 本地 dashboard JSON | dry-run / publish 結果 | apply 後再 list / get |
-| 備份與回放 | `export`, `import`, `diff` | live Grafana 或 export tree | `raw/`, `prompt/`, `provisioning/` | diff / dry-run / import |
+| 備份與回放 | `export`, `import`, `diff` | live Grafana 或 export tree | `raw/`, `prompt/`, `provisioning/`, `resource-v2/`, `share/` | diff / dry-run / import |
 | 分析依賴 | `summary`, `dependencies`, `variables`, `policy` | live 或本地 dashboard | query、data source、變數、policy 摘要 | 修 dashboard 或 data source |
 | 歷史恢復 | `history list`, `history export`, `history restore` | dashboard UID 與版本 | 歷史清單、版本成品或新 revision | review 後 restore |
 
@@ -130,22 +130,29 @@ Dashboard 相關功能主要是為了處理大規模維運而設計：
 
 ---
 
-## 工作流程邊界（三條資料路徑）
+## 備份與分享
 
-Dashboard 匯出會刻意產生三種不同的資料路徑。這不是單純的目錄分類，而是把三種工作流在一開始就切開：一條給自動化回放，一條給人工 UI 匯入，一條給 Grafana 從磁碟讀取。當事故後要留證、變更前要 review、或要把 dashboard 交給另一個環境時，先選對路徑，比事後修一份錯用的 JSON 便宜很多。
+備份時保留完整目錄。只分享一張面板時，用 `--dashboard-uid` 選擇面板，`--model` 可選 `classic` 或 `v2`。預設保留資料來源，加入 `--share-externally` 讓接收者匯入時重新選擇。指定 v2 需要目標 API 支援。
 
-`raw/` 是最值得保留的原始紀錄。它接近 API 回傳的樣子，也最適合成為 Git 裡可追溯的來源。要做備份、災難恢復、diff、audit、dry-run import，或準備之後用 CLI 推回 Grafana，從這裡開始。
+```bash
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
+```
 
-`prompt/` 是給人操作 UI 的交接稿。它服務的是 Grafana UI 的 "Upload JSON" 流程，而不是 `grafana-util dashboard import`。當你要把 dashboard 交給另一個團隊、另一個 org，或只是希望對方用瀏覽器匯入，這條路徑才是比較乾淨的交付物。
+搬移到不同組織時，可在單一目標組織的非互動匯入中指定固定 UID 對應。下例以 Classic 匯入，依索引還原資料夾。檢查結果後才移除 `--dry-run`。若目標由佈建檔或 Git Sync 管理，請修改原始來源。
 
-`provisioning/` 是部署投影。它讓 Grafana 用 provisioning 設定從檔案系統讀 dashboard，適合被放進容器映像、ConfigMap、volume mount 或 GitOps-style 部署流程。這條路徑可以部署，但不適合作為日常 review 與回放的唯一真相來源。
+```bash
+grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
+```
 
-Grafana Git Sync 也是 source-owned lane。當 folder 是 Git Sync-managed，dashboard JSON 的擁有者是 repository 與 PR flow。`grafana-util` 可以用來 inspect、export evidence、plan 與 validate dependencies，但實際部署應更新 Git Sync repository 或 provisioning source，不要強制走 `dashboard import` 或 `workspace apply --execute-live`。
+重跑相同預覽可確認 `no_change`。對應只在記憶體生效，`dashboard diff` 仍比對原始備份。`--ignore-version` 只略過頂層版本，仍會顯示資料夾與 UID 差異。
 
-| 路徑 (Lane) | 用途 | 最佳使用場景 |
-| :--- | :--- | :--- |
-| `raw/` | **標準回放 (Replay)** | `grafana-util dashboard import` 的主要來源。可還原且 API 友善。 |
-| `prompt/` | **UI 匯入** | 與 Grafana UI 內建的 "Upload JSON" 功能相容。若您手上只有一般或 raw 的 dashboard JSON，請先用 `grafana-util dashboard convert raw-to-prompt` 轉換。 |
+| 目錄 | 用途 | 選擇方式 |
+| --- | --- | --- |
+| `raw/` | Classic 還原 | 配合索引和資料夾清單使用。 |
+| `resource-v1/`、`resource-v2/` | 原生備份 | `--native` 加存可用的穩定格式。原生匯入只接受 v2，詳見[自動選擇規則](../../commands/zh-TW/dashboard-import.md)。 |
+| `share/` | 單張分享 | 檔案可能包含查詢和自訂欄位，交付前先檢查。 |
+| `prompt/` | **UI 匯入** | 供 Grafana 上傳 JSON。已有檔案可用 [raw-to-prompt](../../commands/zh-TW/dashboard-convert-raw-to-prompt.md) 轉換。 |
 | `provisioning/` | **檔案配置** | 供 Grafana 用其內建配置系統從磁碟讀取 Dashboard。 |
 
 如果您對 `dashboard export` 加上 `--include-history`，匯出樹就會在每個 org 範圍下多出一個 `history/` 子目錄。當您使用 `--all-orgs` 時，每個匯出的 org root 都會各自有一份 history 樹。
@@ -215,7 +222,7 @@ Dashboard 工作常常從一個模糊線索開始：某個畫面、某個 folder
 
 `dashboard export` 不是只產生「一份 JSON」。它同時服務三種工作：CLI 回放、UI 匯入、Grafana provisioning。選錯 lane 會讓後續 review 變得很痛苦。
 
-- `raw/`：給 `dashboard import`、`dashboard diff`、audit 與災難恢復。這是最適合放進 Git 的主資料。
+- `raw/`：給 `dashboard import`、`dashboard diff`、audit 與災難恢復。提交前先檢查檔案內容。
 - `prompt/`：給人拿去 Grafana UI Upload JSON。這是交接稿，不是 CLI 回放主資料。
 - `provisioning/`：給 Grafana 從磁碟讀取。這是部署投影，不應該取代 raw review。
 
@@ -268,7 +275,7 @@ Dashboard 工作常常從一個模糊線索開始：某個畫面、某個 folder
 
 | 指令 | 帶有參數的完整範例 |
 | :--- | :--- |
-| **盤點 (List)** | `grafana-util dashboard list --all-orgs --with-sources --table` |
+| **盤點 (List)** | `grafana-util dashboard list --all-orgs --show-sources --table` |
 | **匯出 (Export)** | `grafana-util dashboard export --output-dir ./dashboards --overwrite --progress` |
 | **匯出 + 歷史** | `grafana-util dashboard export --output-dir ./dashboards --include-history --overwrite --progress` |
 | **Raw 轉 Prompt** | `grafana-util dashboard convert raw-to-prompt --input-dir ./dashboards/raw --output-dir ./dashboards/prompt --overwrite --progress` |
@@ -276,7 +283,7 @@ Dashboard 工作常常從一個模糊線索開始：某個畫面、某個 folder
 | **比對 (Diff)** | `grafana-util dashboard diff --input-dir ./dashboards/raw --input-format raw` |
 | **相依性 (Dependencies)** | `grafana-util dashboard dependencies --input-dir ./dashboards/raw --input-format raw --output-format text` |
 | **刪除 (Delete)** | `grafana-util dashboard delete --uid <UID> --url <URL> --basic-user admin --basic-password admin` |
-| **變數檢視 (Variables)** | `grafana-util dashboard variables --uid <UID> --url <URL> --table` |
+| **變數檢視 (Variables)** | `grafana-util dashboard variables --dashboard-uid cpu --profile dev --output-format table` |
 | **檔案修正 (Patch)** | `grafana-util dashboard patch --input <FILE> --name "New Title" --output <FILE>` |
 | **釋出 (Publish)** | `grafana-util dashboard publish --input <FILE> --url <URL> --basic-user admin --basic-password admin` |
 | **複製 (Clone)** | `grafana-util dashboard clone --source-uid <UID> --output <FILE> --url <URL>` |

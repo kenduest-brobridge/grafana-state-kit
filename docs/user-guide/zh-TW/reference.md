@@ -18,6 +18,12 @@
 
 ---
 
+## 查詢命令用法
+
+`grafana-util --help-flat` 列出所有公開路徑。用 `grafana-util dashboard import --help` 查參數與範例。`Usage` 的方括號代表可省略，尖括號是要替換的值。`[PATH]` 可由 `--input-dir` 等來源選項取代。
+
+根命令、`dashboard summary`、`alert`、`datasource`、`access` 和 `workspace` 支援 `--help-full`。
+
 ## 輸出旗標規則
 
 `grafana-util` 現在把畫面 / 表格 / JSON / YAML 這類格式選擇統一收斂到 `--output-format`。
@@ -522,7 +528,7 @@ Render a live overview by delegating to the shared status live path.
 - `prompt/` 是給 Grafana UI 匯入使用的路徑。
 - `dashboard export` 會直接產生 prompt 路徑。
 - `dashboard convert raw-to-prompt` 可以把一般或 raw 的 dashboard JSON 轉成 prompt JSON，方便修補或遷移成 Grafana UI 匯入格式。
-- `dashboard import` 只吃 `raw/` 或 `provisioning/` 輸入，不吃 `prompt/`。
+- `dashboard import` 可讀取 `raw/`、`provisioning/` 或 `resource-v2/`。`prompt/` 與單張 `share/` 供網頁匯入。
 
 ---
 

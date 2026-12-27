@@ -80,7 +80,7 @@ grafana-util alert export --url http://localhost:3000 --basic-user admin --basic
 
 ```bash
 # Preview the route shape before mutating live alert routing.
-grafana-util alert preview-route --desired-dir ./alerts/desired --label team=platform --severity critical --output-format json
+grafana-util alert preview-route --desired-dir ./alerts/desired --label team=platform --severity critical
 ```
 
 ```bash

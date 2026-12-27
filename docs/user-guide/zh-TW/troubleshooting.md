@@ -42,21 +42,15 @@
 
 ## CLI 診斷與調修
 
-### 1. 啟用 verbose 日誌
+### 1. 核對命令和連線
 
-`grafana-util` 使用標準 Rust logging。你可以提高日誌等級來看實際 API request / response。
+先看該命令的參數，再分別檢查連線與資源讀取權限。健康檢查通過仍可能無法列出面板。
 
 ```bash
-# grafana-util 使用標準 Rust logging。你可以提高日誌等級來看實際 API request / response。
-RUST_LOG=debug grafana-util status live --profile prod
-grafana-util dashboard list -v
+grafana-util dashboard list --help
+grafana-util config profile validate --profile dev --live
+grafana-util dashboard list --profile dev
 ```
-
-適合拿來回答這些問題：
-
-- CLI 打到的是不是你以為的那台主機
-- 是 auth、scope，還是 network 在拒絕請求
-- 指令形狀是不是和文件理解的不一樣
 
 ### 2. 常見錯誤與快速修補
 

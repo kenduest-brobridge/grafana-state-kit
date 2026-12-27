@@ -46,9 +46,9 @@ Status 與 workspace 子命令的重點是「先證明狀態可以信任，再�
 | 檢查 live Grafana | `status live`, `status overview live` | Grafana 連線、profile、可選 staged 摘要 | ready / warning / blocking 狀態 | export、review 或停下來修 |
 | 檢查 staged package | `status staged`, `workspace scan`, `workspace test` | 本地 workspace | schema / package / policy 結果 | preview |
 | 預覽即將套用內容 | `workspace preview` | staged workspace + target profile | apply 前摘要 | 人工 review |
-| 套用 workspace | `workspace apply` | 已審查 workspace | live mutation 結果 | apply 後 status live |
+| 套用 workspace | `workspace apply --live PLAN` | 已儲存的預覽計畫 | 寫入結果 | apply 後 status live |
 | 打包與交接 | `workspace package`, `workspace ci` | 本地 workspace | bundle / CI artifact | 交給 CI 或下一環境 |
-| 產生快照證據 | `status snapshot`, `snapshot export`, `snapshot review` | live 或 staged state | snapshot artifact / review output | incident、PR 或 audit |
+| 產生快照證據 | `status snapshot`, `status snapshot export`, `status snapshot review` | live 或 staged state | snapshot artifact / review output | incident、PR 或 audit |
 
 如果你的問題是「目前 Grafana 能不能信任」，先看 `status live`。如果問題是「這包檔案能不能套用」，先看 `workspace scan/test/preview`。如果你要留下審查證據，才切到 snapshot。
 
@@ -108,14 +108,15 @@ Workspace 這組命令處理的是「一包 staged files 能不能進下一個�
 
 如果 preview 的變更數量、operation order 或 blocked reason 和你預期不同，先回頭修 workspace，不要用 apply 去驗證猜測。Workspace review 的產物應該能被 PR、incident 或變更單引用，而不是只留在終端畫面。
 
-### 第一次使用，先走這條最短路徑
+### 批次預覽與寫入
 
-如果你還不確定要從哪裡開始，先照這個順序走：
+只還原一種資源時，直接使用該資源的 `import --dry-run`。批次作業可以先用 `workspace scan` 或 `workspace test` 檢查輸入，再儲存預覽。
 
-1. `workspace scan .`
-2. `workspace test .`
-3. `workspace preview . --fetch-live --profile <profile>`
-4. `workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile <profile>`
+```bash
+grafana-util workspace preview . --fetch-live --profile lab --save-plan plan.json
+```
+
+確認目標與變更後，才執行 `grafana-util workspace apply --live plan.json --profile lab`。此命令會寫入 Grafana。
 
 workspace 路徑是最短路徑，因為 `workspace` 會先嘗試在目前 repo 或工作目錄裡找常見 staged inputs，包含同一個 mixed repo root 裡的 Git Sync dashboards、`alerts/raw`、`datasources/provisioning`。Grafana 13.1 Git Sync root 可使用 `.git` 目錄或 worktree `.git` file，也可把 dashboard CRD 放在 repo root；巢狀 `_folder.json` 與 `README.md` 會記錄成唯讀 provenance。若這不符合你的目錄布局，再改用 `--desired-file`、`--dashboard-export-dir`、`--alert-export-dir`、`workspace package`、`--target-inventory` 這些明確旗標。
 
@@ -217,7 +218,7 @@ TUI 使用以下視覺語言：
 
 Snapshot 相關命令適合在 incident、PR 或 audit 需要證據時使用。它可以保存目前 live 或 staged state 的摘要，讓後續 review 有一份可以引用的 artifact。它不是 workspace preview 的替代品，因為 preview 仍然是回答「apply 會做什麼」的主要入口。
 
-如果你要判斷能不能 apply，先用 `workspace scan/test/preview`。如果你要把當下狀態交給別人 review，或要把變更前後狀態放進紀錄，才使用 `status snapshot`、`snapshot export` 或 `snapshot review`。
+如果你要判斷能不能 apply，先用 `workspace scan/test/preview`。如果你要把當下狀態交給別人 review，或要把變更前後狀態放進紀錄，才使用 `status snapshot`、`status snapshot export` 或 `status snapshot review`。
 
 ## 何時切到指令參考
 

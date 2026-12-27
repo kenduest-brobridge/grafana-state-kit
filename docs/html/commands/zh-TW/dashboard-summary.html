@@ -937,11 +937,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <section class="command-intro">
   <div class="command-intro-grid"><div class="command-intro-block">
   <p class="command-intro-label">這頁在說什麼</p>
-  <p class="command-intro-text">直接分析 live Grafana，整理出 dashboard、變數、data source 與查詢概況，讓你在不先匯出的情況下就能先看清楚現在的環境。</p>
+  <p class="command-intro-text">分析 Grafana 或本機匯出目錄中的面板、變數、資料來源與查詢。</p>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">什麼時候看這頁</p>
-  <ul class="command-intro-list"><li>當你的來源是 live Grafana，而不是本地匯出樹時，就先開這頁。它適合拿來做盤點、治理輸出、相依性前置分析，或在要跑 policy、impact、variables 之前先把 live 狀態整理清楚。</li></ul>
+  <ul class="command-intro-list"><li>要看表格或產生治理報告時，選擇 summary。需要 Mermaid 或 DOT 關聯圖時，使用 dashboard dependencies。兩者均支援線上與離線來源。</li></ul>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">適合誰</p>
@@ -950,17 +950,13 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <h2 id="用途">用途</h2>
-<p>直接分析 live Grafana，整理出 dashboard、變數、data source 與查詢概況，讓你在不先匯出的情況下就能先看清楚現在的環境。</p>
+<p>分析 Grafana 或本機匯出目錄中的面板、變數、資料來源與查詢。</p>
 <h2 id="何時使用">何時使用</h2>
-<p>當你的來源是 live Grafana，而不是本地匯出樹時，就先開這頁。它適合拿來做盤點、治理輸出、相依性前置分析，或在要跑 <code>policy</code>、<code>impact</code>、<code>variables</code> 之前先把 live 狀態整理清楚。</p>
-<h2 id="採用前後對照">採用前後對照</h2>
-<ul><li><strong>採用前</strong>：live dashboard 審查常常要先匯出檔案，或在 UI 裡逐一點開 dashboard、變數與 data source。</li><li><strong>採用後</strong>：<code>dashboard summary</code> 直接讀 live Grafana，先產生可審查的 summary、governance、dependency 或 query 輸出，再決定下一步。</li></ul>
-<h2 id="最短成功路徑">最短成功路徑</h2>
-<ol><li>先決定你是要看人看的結果，還是給下一步工具吃的結果。</li><li>指向 live Grafana：<code>--profile ...</code> 或 <code>--url ...</code> + 憑證。</li><li>先跑一次 <code>--output-format governance</code> 或 <code>--output-format table</code>。</li><li>若結果有用，再決定是否改成 <code>governance-json</code>、<code>queries-json</code> 或 <code>--interactive</code>。</li></ol>
-<h2 id="你應該選-summary-還是-dependencies">你應該選 <code>summary</code> 還是 <code>dependencies</code></h2>
-<ul><li>來源是 <strong>live Grafana</strong>：用 <code>dashboard summary</code></li><li>來源是 <strong>本地匯出樹</strong>：用 <a href="dashboard-dependencies.html">dashboard dependencies</a></li><li>你只是想快速看有哪些 dashboard：先看 <code>dashboard browse</code> 或 <code>dashboard list</code></li><li>你是想追某個 datasource 的受影響範圍：改看 <a href="dashboard-impact.html">dashboard impact</a></li></ul>
+<p>要看表格或產生治理報告時，選擇 <code>summary</code>。需要 Mermaid 或 DOT 關聯圖時，使用 <a href="dashboard-dependencies.html">dashboard dependencies</a>。兩者均支援線上與離線來源。</p>
+<h2 id="範例">範例</h2>
+<pre><code>grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json</code></pre>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--page-size</code>：儀表板搜尋的每頁筆數。</li><li><code>--concurrency</code>：最大平行抓取工作數。</li><li><code>--org-id</code>：分析指定的 Grafana org。</li><li><code>--all-orgs</code>：跨所有可見 org 分析。</li><li><code>--output-format</code>、<code>--output-file</code>、<code>--interactive</code>、<code>--no-header</code>：輸出控制。</li><li><code>--report-columns</code>：把 table、csv 或 tree-table 的 query 輸出裁成指定欄位。可用 <code>all</code> 展開完整 query 欄位集合。</li><li><code>--list-columns</code>：列出支援的 <code>--report-columns</code> 值後直接結束。</li><li><code>--progress</code>：顯示抓取進度。</li></ul>
+<ul><li><code>--input-dir</code> 指定本機匯出目錄。</li><li><code>--page-size</code>：儀表板搜尋的每頁筆數。</li><li><code>--concurrency</code>：最大平行抓取工作數。</li><li><code>--org-id</code>：分析指定的 Grafana org。</li><li><code>--all-orgs</code>：跨所有可見 org 分析。</li><li><code>--output-format</code>、<code>--output-file</code>、<code>--interactive</code>、<code>--no-header</code>：輸出控制。</li><li><code>--report-columns</code>：把 table、csv 或 tree-table 的 query 輸出裁成指定欄位。可用 <code>all</code> 展開完整 query 欄位集合。</li><li><code>--list-columns</code>：列出支援的 <code>--report-columns</code> 值後直接結束。</li><li><code>--progress</code>：顯示抓取進度。</li></ul>
 <h2 id="先決定輸出長什麼樣">先決定輸出長什麼樣</h2>
 <ul><li><code>table</code> / <code>text</code>：給人直接看，適合手動盤點與 review 前確認</li><li><code>governance</code> / <code>governance-json</code>：給 <code>policy</code>、<code>impact</code> 或後續治理流程重用</li><li><code>queries-json</code>：給查詢層分析或外部工具接手</li><li><code>interactive</code>：來源已經確認正確，想現場往下鑽時再開</li></ul>
 <h2 id="範例由淺到深">範例（由淺到深）</h2>
@@ -981,7 +977,7 @@ grafana-util dashboard summary --url http://localhost:3000 --token &quot;$GRAFAN
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#最短成功路徑"><span class="toc-label">最短成功路徑</span></a></li><li class="toc-level-2"><a href="#你應該選-summary-還是-dependencies"><span class="toc-label">你應該選 `summary` 還是 `dependencies`</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#先決定輸出長什麼樣"><span class="toc-label">先決定輸出長什麼樣</span></a></li><li class="toc-level-2"><a href="#範例由淺到深"><span class="toc-label">範例（由淺到深）</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/dashboard.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/dashboard-summary.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#先決定輸出長什麼樣"><span class="toc-label">先決定輸出長什麼樣</span></a></li><li class="toc-level-2"><a href="#範例由淺到深"><span class="toc-label">範例（由淺到深）</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/dashboard.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/dashboard-summary.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

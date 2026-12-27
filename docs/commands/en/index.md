@@ -59,7 +59,7 @@ The public first-run CLI is organized around a small task-first surface:
 | Install shell completion | `grafana-util completion bash` or `grafana-util completion zsh` |
 | Check that Grafana is reachable | `grafana-util status live` |
 | See the live estate as a human | `grafana-util status overview live` |
-| Save connection defaults | `grafana-util config profile` |
+| Save connection defaults | `grafana-util config profile add dev --url https://grafana.example.com --prompt-token` |
 | Export a backup | `grafana-util export dashboard` / `export alert` / `export datasource` |
 | Review a local change package | `grafana-util workspace scan` then `workspace preview` |
 | Inspect dashboards deeply | `grafana-util dashboard summary` / `dashboard diff` |

@@ -20,6 +20,12 @@ Use this chapter alongside [config](../../commands/en/config.md), [config profil
 
 ---
 
+## Finding command syntax
+
+`grafana-util --help-flat` lists public paths. Use `grafana-util dashboard import --help` for arguments and examples. In `Usage`, brackets mark optional syntax and angle brackets mark values to supply. An input selector such as `--input-dir` can replace `[PATH]`.
+
+`--help-full` is available at the root and on `dashboard summary`, `alert`, `datasource`, `access` and `workspace`.
+
 ## Output selector rules
 
 `grafana-util` now standardizes render-format selection on `--output-format`, so it helps to learn the common patterns first.
@@ -529,7 +535,7 @@ Both live entrypoints now use `--output-format`.
 - `prompt/` is the Grafana UI import lane.
 - `dashboard export` writes the prompt lane for you.
 - `dashboard convert raw-to-prompt` converts ordinary or raw dashboard JSON into prompt JSON when you need to repair or migrate a dashboard for Grafana UI import.
-- `dashboard import` consumes `raw/` or `provisioning/` input; it does not consume `prompt/`.
+- `dashboard import` accepts `raw/`, `provisioning/` or `resource-v2/`. Use `prompt/` and single-dashboard `share/` files for UI handoff.
 
 ---
 

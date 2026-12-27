@@ -48,9 +48,9 @@ Status and workspace subcommands start with one question: can you trust this sta
 | Check live Grafana | `status live`, `status overview live` | Grafana connection, profile, optional staged summaries | Ready / warning / blocking status | Export, review, or stop and fix |
 | Check staged package | `status staged`, `workspace scan`, `workspace test` | Local workspace | Schema / package / policy results | Preview |
 | Preview pending changes | `workspace preview` | Staged workspace + target profile | Pre-apply summary | Human review |
-| Apply workspace | `workspace apply` | Reviewed workspace | Live mutation result | Run status live after apply |
+| Apply workspace | `workspace apply --live PLAN` | Saved preview | Live mutation result | Run status live after apply |
 | Package and hand off | `workspace package`, `workspace ci` | Local workspace | Bundle / CI artifact | Send to CI or the next environment |
-| Capture review evidence | `status snapshot`, `snapshot export`, `snapshot review` | Live or staged state | Snapshot artifact / review output | Incident, PR, or audit trail |
+| Capture review evidence | `status snapshot`, `status snapshot export`, `status snapshot review` | Live or staged state | Snapshot artifact / review output | Incident, PR, or audit trail |
 
 If the question is "can I trust this Grafana estate right now?", start with `status live`. If the question is "can this set of files be applied?", start with `workspace scan/test/preview`. Use snapshot when you need review evidence that can travel with an incident, PR, or audit trail.
 
@@ -110,14 +110,15 @@ Workspace commands answer whether a staged set of files is ready to move into th
 
 If preview shows an unexpected operation count, ordering shape, or blocked reason, fix the workspace before applying. The review artifact should be something a PR, incident, or change ticket can reference, not only terminal output that disappears after the session.
 
-### First-run shortcut
+### Preview and apply a batch
 
-If you are not sure where to start, use this sequence:
+For a single resource type, start with its own `import --dry-run`. For batches, optionally inspect inputs with `workspace scan` or `workspace test`, then save a preview.
 
-1. `workspace scan .`
-2. `workspace test .`
-3. `workspace preview . --fetch-live --profile <profile>`
-4. `workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile <profile>`
+```bash
+grafana-util workspace preview . --fetch-live --profile lab --save-plan plan.json
+```
+
+After checking the target and changes, run `grafana-util workspace apply --live plan.json --profile lab` only when ready to write to Grafana.
 
 The workspace path is the shortest path because `workspace` will try to discover common staged inputs in the current repo or working tree, including one repo root that mixes Git Sync dashboards, `alerts/raw`, and `datasources/provisioning`. Grafana 13.1 Git Sync roots may use either a `.git` directory or worktree `.git` file and may keep dashboard CRDs at the repo root; nested `_folder.json` and `README.md` files are recorded as read-only provenance. If that does not match your layout, switch to explicit flags such as `--desired-file`, `--dashboard-export-dir`, `--alert-export-dir`, `workspace package`, or `--target-inventory`.
 
@@ -219,7 +220,7 @@ Use `status overview` without `live` for staged artifact review, and use `status
 
 Snapshot commands are for incidents, PRs, and audits that need evidence. They preserve a reviewable summary of live or staged state so someone else can inspect what was true at that moment. They do not replace workspace preview, because preview is still the main answer to "what will apply do?"
 
-If you are deciding whether to apply, start with `workspace scan/test/preview`. If you need to hand current state to another reviewer or preserve before/after evidence, use `status snapshot`, `snapshot export`, or `snapshot review`.
+If you are deciding whether to apply, start with `workspace scan/test/preview`. If you need to hand current state to another reviewer or preserve before/after evidence, use `status snapshot`, `status snapshot export`, or `status snapshot review`.
 
 ## When To Use Command Reference
 

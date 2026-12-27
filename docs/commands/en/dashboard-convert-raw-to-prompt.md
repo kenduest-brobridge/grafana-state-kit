@@ -26,7 +26,7 @@ Use this when someone gives you a normal Grafana dashboard export, legacy raw JS
 - Repeated `--input-file` flags also default to sibling `*.prompt.json` outputs beside each source file.
 - Plain directory input requires `--output-dir` so generated prompt files do not mix into arbitrary source trees.
 - `raw/` or combined export roots default to a sibling/generated `prompt/` lane and also write `index.json` plus `export-metadata.json`.
-- `prompt/` artifacts are for the Grafana UI `Upload JSON` flow. They are not valid input for `grafana-util dashboard import`, which still expects `raw/` or `provisioning/`.
+- `prompt/` artifacts are for the Grafana UI `Upload JSON` flow. They are not valid input for `grafana-util dashboard import`, which accepts `raw/`, `provisioning/` or `resource-v2/`.
 - If you provide `--profile` or other live auth flags, the command queries the target Grafana datasource inventory and prefers those live matches over staged raw inventory.
 - Prompt conversion follows Grafana's external-export semantics: concrete datasource refs become `__inputs`, built-in Grafana datasource selectors stay out of `__inputs`, datasource variables keep their own variable shape, and the converter does not synthesize a new datasource variable when the source dashboard did not already have one.
 - New docs should use `grafana-util dashboard convert raw-to-prompt`.

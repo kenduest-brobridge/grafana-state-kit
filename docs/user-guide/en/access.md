@@ -102,11 +102,11 @@ Use `list` for live or bundled inventory, `export` for reviewable snapshots, `di
 
 ### 1. Add, Modify, and Diff Users
 ```bash
-# Add a new user with global admin role
-grafana-util access user add --login dev-user --role Admin --prompt-password
+# Create a user with the Viewer role in the organization
+grafana-util access user add --profile lab --login dev-user --email dev@example.org --name Dev --org-role Viewer --prompt-user-password
 
 # Update an existing user's organization role
-grafana-util access user modify --login dev-user --org-id 5 --role Editor
+grafana-util access user modify --profile lab --login dev-user --org-id 5 --set-org-role Editor
 
 # Compare a saved user snapshot against live Grafana
 grafana-util access user diff --diff-dir ./access-users --scope global
@@ -245,7 +245,7 @@ Compare your local identity snapshots against the live Grafana server.
 
 ```bash
 # Compare your local identity snapshots against the live Grafana server.
-grafana-util access user diff --input-dir ./access-users
+grafana-util access user diff --diff-dir ./access-users
 ```
 
 ```bash

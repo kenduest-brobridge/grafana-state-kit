@@ -1,31 +1,18 @@
 # dashboard summary
 
 ## 用途
-直接分析 live Grafana，整理出 dashboard、變數、data source 與查詢概況，讓你在不先匯出的情況下就能先看清楚現在的環境。
+分析 Grafana 或本機匯出目錄中的面板、變數、資料來源與查詢。
 
 ## 何時使用
-當你的來源是 live Grafana，而不是本地匯出樹時，就先開這頁。它適合拿來做盤點、治理輸出、相依性前置分析，或在要跑 `policy`、`impact`、`variables` 之前先把 live 狀態整理清楚。
+要看表格或產生治理報告時，選擇 `summary`。需要 Mermaid 或 DOT 關聯圖時，使用 [dashboard dependencies](./dashboard-dependencies.md)。兩者均支援線上與離線來源。
 
-## 採用前後對照
-
-- **採用前**：live dashboard 審查常常要先匯出檔案，或在 UI 裡逐一點開 dashboard、變數與 data source。
-- **採用後**：`dashboard summary` 直接讀 live Grafana，先產生可審查的 summary、governance、dependency 或 query 輸出，再決定下一步。
-
-## 最短成功路徑
-
-1. 先決定你是要看人看的結果，還是給下一步工具吃的結果。
-2. 指向 live Grafana：`--profile ...` 或 `--url ...` + 憑證。
-3. 先跑一次 `--output-format governance` 或 `--output-format table`。
-4. 若結果有用，再決定是否改成 `governance-json`、`queries-json` 或 `--interactive`。
-
-## 你應該選 `summary` 還是 `dependencies`
-
-- 來源是 **live Grafana**：用 `dashboard summary`
-- 來源是 **本地匯出樹**：用 [dashboard dependencies](./dashboard-dependencies.md)
-- 你只是想快速看有哪些 dashboard：先看 `dashboard browse` 或 `dashboard list`
-- 你是想追某個 datasource 的受影響範圍：改看 [dashboard impact](./dashboard-impact.md)
+## 範例
+```bash
+grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json
+```
 
 ## 重點旗標
+- `--input-dir` 指定本機匯出目錄。
 - `--page-size`：儀表板搜尋的每頁筆數。
 - `--concurrency`：最大平行抓取工作數。
 - `--org-id`：分析指定的 Grafana org。

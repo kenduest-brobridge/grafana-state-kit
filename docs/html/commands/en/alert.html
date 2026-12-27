@@ -979,7 +979,7 @@ grafana-util alert list-rules --profile prod --json</code></pre>
 <pre><code># Export alert resources for review or migration.
 grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --overwrite</code></pre>
 <pre><code># Preview the route shape before mutating live alert routing.
-grafana-util alert preview-route --desired-dir ./alerts/desired --label team=platform --severity critical --output-format json</code></pre>
+grafana-util alert preview-route --desired-dir ./alerts/desired --label team=platform --severity critical</code></pre>
 <pre><code># Build a reviewed plan from desired alert files.
 grafana-util alert plan --desired-dir ./alerts/desired --output-format json</code></pre>
 <h2 id="related-commands">Related commands</h2>

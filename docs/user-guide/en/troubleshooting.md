@@ -46,21 +46,15 @@ If you are tracing auth or connection setup, keep [config](../../commands/en/con
 
 When a command fails or behaves unexpectedly, use these techniques to look under the hood.
 
-### 1. Enable verbose logging
+### 1. Check syntax and access separately
 
-`grafana-util` uses standard Rust logging. You can increase verbosity to see the exact API requests and responses.
+Check the command's options, then test connectivity and inventory access. A successful health check does not guarantee permission to list dashboards.
 
 ```bash
-# grafana-util uses standard Rust logging. You can increase verbosity to see the exact API requests and responses.
-RUST_LOG=debug grafana-util status overview live --profile prod
-grafana-util dashboard list -v
+grafana-util dashboard list --help
+grafana-util config profile validate --profile dev --live
+grafana-util dashboard list --profile dev
 ```
-
-Use this when you need to answer:
-
-- did the CLI call the host you expected?
-- was the request rejected by auth, scope, or network?
-- did the command shape differ from what the docs led you to expect?
 
 ### 2. Common errors and fast fixes
 

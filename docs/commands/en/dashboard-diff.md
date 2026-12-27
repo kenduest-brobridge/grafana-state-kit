@@ -34,7 +34,7 @@ grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --bas
 
 ```bash
 # Compare local dashboard files against live Grafana dashboards.
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 2 --input-dir ./dashboards/raw --output-format json
+grafana-util dashboard diff ./dashboards/raw --profile dev --output-format json
 ```
 
 ```bash

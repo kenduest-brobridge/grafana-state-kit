@@ -41,7 +41,7 @@ Grafana 本身對 Dashboard Developer、SRE 或內部使用者來說，還沒有
 | 保存可重複使用的連線設定 | `grafana-util config profile add ...` |
 | 匯出或審查 dashboards | `grafana-util export dashboard`、live review 用 `grafana-util dashboard summary`，本地/匯出審查用 `grafana-util dashboard dependencies` |
 | 一次預覽多種資源 | `grafana-util workspace preview` 可加 `--save-plan plan.json`。自動化流程另見 `workspace ci`。 |
-| 處理 alerts 或 route 預覽 | `grafana-util alert plan` 或 `alert preview-route` |
+| 處理 alerts 或 route 預覽 | `grafana-util alert plan --desired-dir ./alerts/desired` 或 `alert preview-route` |
 | 管理 user、team、org 與 service accounts | `grafana-util access ...` |
 
 CLI 主要圍繞這幾個指令家族：`status`、`workspace`、`dashboard`、`datasource`、`alert`、`access`、`config profile`。工作流程脈絡請看 handbook，精確語法請看 command reference。
@@ -56,10 +56,10 @@ CLI 主要圍繞這幾個指令家族：`status`、`workspace`、`dashboard`、`
 | :--- | :--- | :--- |
 | Dashboards | 瀏覽、列表、匯出/匯入、比對、審查、修補、發布、歷史版本、相依性分析、政策檢查、面板轉換成不同環境再次匯入支援。 | `grafana-util dashboard browse` |
 | Datasources | 盤點、匯出/匯入、比對、建立/修改/刪除、密鑰感知復原、類型探索。 | `grafana-util datasource list` |
-| Alerting | 規則、contact points、mute timings、templates、notification routes、審查計畫、套用流程、route 預覽。 | `grafana-util alert plan` |
+| Alerting | 規則、contact points、mute timings、templates、notification routes、審查計畫、套用流程、route 預覽。 | `grafana-util alert plan --desired-dir ./alerts/desired` |
 | Access | org、user、team、service accounts、service-account tokens、匯出/匯入、比對、刪除前審查。 | `grafana-util access user list` |
 | Status 與 workspace | live readiness、資源盤點、本地 workspace scan/test/preview/package/apply、適合 CI 的檢查。 | `grafana-util status live` |
-| Profiles 與 secrets | repo-local 連線 profiles、直接旗標、環境變數驗證、互動輸入、支援的認證密鑰不同方式儲存。 | `grafana-util config profile add` |
+| Profiles 與 secrets | repo-local 連線 profiles、直接旗標、環境變數驗證、互動輸入、支援的認證密鑰不同方式儲存。 | `grafana-util config profile add --help` |
 
 ---
 
@@ -216,7 +216,9 @@ grafana-util datasource list --profile prod
 
 ```bash
 # 執行這個範例指令。
+grafana-util --help-flat
 grafana-util dashboard --help
+grafana-util dashboard import --help
 # 執行這個範例指令。
 grafana-util config profile --help
 ```

@@ -980,11 +980,11 @@ PREFLIGHT IMPORT:
 <p>先分清楚 user 與 team 的責任。User 決定某個登入身份存在不存在、是否停用、以及它在 org 裡的 role；team 則是協作與權限管理的集合。當你要處理「這個人能不能登入」時，先看 <code>access user</code>。當你要處理「這群人能不能一起看到某批資產」時，先看 <code>access team</code>。</p>
 <p><code>list</code> 適合盤點 live 或本地 bundle；<code>export</code> 適合留下可 review 快照；<code>diff</code> 用來判斷 live 是否偏離 bundle；<code>import</code> 則應該在 dry-run 後才執行。直接 <code>add</code>、<code>modify</code>、<code>delete</code> user 時，要先確認 scope 是 global、org role，還是 Grafana admin，不要只看 login 名稱。</p>
 <h3 id="1-新增修改與比對使用者">1. 新增、修改與比對使用者</h3>
-<pre><code># 新增一個具備全域 Admin 角色的使用者
-grafana-util access user add --login dev-user --role Admin --prompt-password
+<pre><code># 新增使用者並授予組織內的 Viewer 角色
+grafana-util access user add --profile lab --login dev-user --email dev@example.org --name Dev --org-role Viewer --prompt-user-password
 
 # 修改現有使用者在特定 org 中的角色
-grafana-util access user modify --login dev-user --org-id 5 --role Editor
+grafana-util access user modify --profile lab --login dev-user --org-id 5 --set-org-role Editor
 
 # 將儲存的使用者快照與即時 Grafana 比對
 grafana-util access user diff --diff-dir ./access-users --scope global</code></pre>
@@ -1073,7 +1073,7 @@ grafana-util access service-account token delete --service-account-id 15 --token
 <h2 id="漂移檢查-diff">漂移檢查 (Diff)</h2>
 <p>比較本機快照與 live Grafana 之間的差異。</p>
 <pre><code># 比較本機快照與 live Grafana 之間的差異。
-grafana-util access user diff --input-dir ./access-users</code></pre>
+grafana-util access user diff --diff-dir ./access-users</code></pre>
 <pre><code># 比較本機快照與 live Grafana 之間的差異。
 grafana-util access team diff --diff-dir ./access-teams</code></pre>
 <pre><code># 比較本機快照與 live Grafana 之間的差異。

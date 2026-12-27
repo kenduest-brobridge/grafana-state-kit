@@ -104,11 +104,11 @@ PREFLIGHT IMPORT:
 
 ### 1. 新增、修改與比對使用者
 ```bash
-# 新增一個具備全域 Admin 角色的使用者
-grafana-util access user add --login dev-user --role Admin --prompt-password
+# 新增使用者並授予組織內的 Viewer 角色
+grafana-util access user add --profile lab --login dev-user --email dev@example.org --name Dev --org-role Viewer --prompt-user-password
 
 # 修改現有使用者在特定 org 中的角色
-grafana-util access user modify --login dev-user --org-id 5 --role Editor
+grafana-util access user modify --profile lab --login dev-user --org-id 5 --set-org-role Editor
 
 # 將儲存的使用者快照與即時 Grafana 比對
 grafana-util access user diff --diff-dir ./access-users --scope global
@@ -246,7 +246,7 @@ Created service-account token nightly -> serviceAccountId=15
 
 ```bash
 # 比較本機快照與 live Grafana 之間的差異。
-grafana-util access user diff --input-dir ./access-users
+grafana-util access user diff --diff-dir ./access-users
 ```
 
 ```bash

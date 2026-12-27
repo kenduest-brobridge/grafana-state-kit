@@ -948,13 +948,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
 <ul><li>如果看完第一步還是不清楚症狀，先不要繼續動 live。</li><li>如果語法錯誤蓋掉真正問題，先確認 lane 與 auth source。</li><li>如果輸出形狀怪，但命令其實正常結束，先回文件確認 contract，不要直接懷疑 renderer。</li></ul>
 <h2 id="cli-診斷與調修">CLI 診斷與調修</h2>
-<h3 id="1-啟用-verbose-日誌">1. 啟用 verbose 日誌</h3>
-<p><code>grafana-util</code> 使用標準 Rust logging。你可以提高日誌等級來看實際 API request / response。</p>
-<pre><code># grafana-util 使用標準 Rust logging。你可以提高日誌等級來看實際 API request / response。
-RUST_LOG=debug grafana-util status live --profile prod
-grafana-util dashboard list -v</code></pre>
-<p>適合拿來回答這些問題：</p>
-<ul><li>CLI 打到的是不是你以為的那台主機</li><li>是 auth、scope，還是 network 在拒絕請求</li><li>指令形狀是不是和文件理解的不一樣</li></ul>
+<h3 id="1-核對命令和連線">1. 核對命令和連線</h3>
+<p>先看該命令的參數，再分別檢查連線與資源讀取權限。健康檢查通過仍可能無法列出面板。</p>
+<pre><code>grafana-util dashboard list --help
+grafana-util config profile validate --profile dev --live
+grafana-util dashboard list --profile dev</code></pre>
 <h3 id="2-常見錯誤與快速修補">2. 常見錯誤與快速修補</h3>
 <table><thead><tr><th>症狀</th><th>常見原因</th><th>建議修補方式</th></tr></thead><tbody><tr><td><code>401 Unauthorized</code></td><td>token 或帳密無效</td><td>檢查 profile、環境變數、或實際輸入的憑證</td></tr><tr><td><code>403 Forbidden</code></td><td>credential 有效，但權限不足</td><td>確認角色/權限，或改用更廣的管理員憑證</td></tr><tr><td><code>Connection Refused</code></td><td>URL 錯誤或網路阻擋</td><td>驗證 <code>--url</code> 與 Grafana 網路可達性</td></tr><tr><td><code>Timeout</code></td><td>estate 太大或後端太慢</td><td>增加 <code>--timeout</code>，必要時先縮小 scope</td></tr></tbody></table>
 <h3 id="3-權限範圍與驗證方式不匹配">3. 權限範圍與驗證方式不匹配</h3>
@@ -981,7 +979,7 @@ grafana-util dashboard list -v</code></pre>
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#cli-診斷與調修"><span class="toc-label">CLI 診斷與調修</span></a></li><li class="toc-level-3"><a href="#1-啟用-verbose-日誌"><span class="toc-label">1. 啟用 verbose 日誌</span></a></li><li class="toc-level-3"><a href="#2-常見錯誤與快速修補"><span class="toc-label">2. 常見錯誤與快速修補</span></a></li><li class="toc-level-3"><a href="#3-權限範圍與驗證方式不匹配"><span class="toc-label">3. 權限範圍與驗證方式不匹配</span></a></li><li class="toc-level-3"><a href="#4-staged-與-live-搞混"><span class="toc-label">4. staged 與 live 搞混</span></a></li><li class="toc-level-3"><a href="#5-profile-與-secret-問題"><span class="toc-label">5. profile 與 secret 問題</span></a></li><li class="toc-level-3"><a href="#6-輸出格式用錯"><span class="toc-label">6. 輸出格式用錯</span></a></li><li class="toc-level-2"><a href="#名詞解釋"><span class="toc-label">名詞解釋</span></a></li><li class="toc-level-2"><a href="#取得更多協助"><span class="toc-label">取得更多協助</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/troubleshooting.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#cli-診斷與調修"><span class="toc-label">CLI 診斷與調修</span></a></li><li class="toc-level-3"><a href="#1-核對命令和連線"><span class="toc-label">1. 核對命令和連線</span></a></li><li class="toc-level-3"><a href="#2-常見錯誤與快速修補"><span class="toc-label">2. 常見錯誤與快速修補</span></a></li><li class="toc-level-3"><a href="#3-權限範圍與驗證方式不匹配"><span class="toc-label">3. 權限範圍與驗證方式不匹配</span></a></li><li class="toc-level-3"><a href="#4-staged-與-live-搞混"><span class="toc-label">4. staged 與 live 搞混</span></a></li><li class="toc-level-3"><a href="#5-profile-與-secret-問題"><span class="toc-label">5. profile 與 secret 問題</span></a></li><li class="toc-level-3"><a href="#6-輸出格式用錯"><span class="toc-label">6. 輸出格式用錯</span></a></li><li class="toc-level-2"><a href="#名詞解釋"><span class="toc-label">名詞解釋</span></a></li><li class="toc-level-2"><a href="#取得更多協助"><span class="toc-label">取得更多協助</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/troubleshooting.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

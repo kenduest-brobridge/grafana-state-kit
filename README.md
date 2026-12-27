@@ -39,7 +39,7 @@ Common uses:
 | save a reusable connection | `grafana-util config profile add ...` |
 | export or review dashboards | `grafana-util export dashboard`, `grafana-util dashboard summary` for live review, or `grafana-util dashboard dependencies` for local/export review |
 | preview several resources together | `grafana-util workspace preview` and optionally `--save-plan plan.json`. Use `workspace ci` for automation. |
-| work on alerts or routes | `grafana-util alert plan` or `alert preview-route` |
+| work on alerts or routes | `grafana-util alert plan --desired-dir ./alerts/desired` or `alert preview-route` |
 | manage users, teams, orgs, or service accounts | `grafana-util access ...` |
 
 The CLI is organized around these command families: `status`, `workspace`, `dashboard`, `datasource`, `alert`, `access`, and `config profile`. Use the handbook for workflow context and the command reference for exact syntax.
@@ -58,10 +58,10 @@ Supported Grafana surfaces:
 | :--- | :--- | :--- |
 | Dashboards | Browse, list, export/import, diff, review, patch, publish, history, dependency analysis, policy checks, and dashboard conversion for reuse across environments. | `grafana-util dashboard browse` |
 | Datasources | Inventory, export/import, diff, create/modify/delete, secret-aware recovery, and type discovery. | `grafana-util datasource list` |
-| Alerting | Rules, contact points, mute timings, templates, notification routes, review plans, apply flows, and route previews. | `grafana-util alert plan` |
+| Alerting | Rules, contact points, mute timings, templates, notification routes, review plans, apply flows, and route previews. | `grafana-util alert plan --desired-dir ./alerts/desired` |
 | Access | Orgs, users, teams, service accounts, service-account tokens, export/import, diff, and delete review. | `grafana-util access user list` |
 | Status and workspace | Live readiness, resource inventory, local workspace scan/test/preview/package/apply, and CI-friendly checks. | `grafana-util status live` |
-| Profiles and secrets | Repo-local connection profiles with direct flags, environment-backed auth, prompted input, and multiple credential storage options. | `grafana-util config profile add` |
+| Profiles and secrets | Repo-local connection profiles with direct flags, environment-backed auth, prompted input, and multiple credential storage options. | `grafana-util config profile add --help` |
 
 ---
 
@@ -218,7 +218,9 @@ Look up exact syntax for a command family:
 
 ```bash
 # Run this example command.
+grafana-util --help-flat
 grafana-util dashboard --help
+grafana-util dashboard import --help
 # Run this example command.
 grafana-util config profile --help
 ```

@@ -87,7 +87,7 @@ grafana-util --help-flat
 | 安裝 shell completion | `grafana-util completion bash` 或 `grafana-util completion zsh` |
 | 確認 Grafana 連得到 | `grafana-util status live` |
 | 用人的角度看 live 總覽 | `grafana-util status overview live` |
-| 儲存連線預設值 | `grafana-util config profile` |
+| 儲存連線預設值 | `grafana-util config profile add dev --url https://grafana.example.com --prompt-token` |
 | 匯出備份 | `grafana-util export dashboard` / `export alert` / `export datasource` |
 | 審查本地變更包 | `grafana-util workspace scan`，再跑 `workspace preview` |
 | 深入檢查 dashboard | `grafana-util dashboard summary` / `dashboard diff` |
