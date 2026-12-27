@@ -116,8 +116,8 @@ class PackagingTests(unittest.TestCase):
         workflow = CI_WORKFLOW_PATH.read_text(encoding="utf-8")
 
         self.assertIn("GRAFANA_12_FLOOR_IMAGE ?= grafana/grafana:12.0.10", makefile)
-        self.assertIn("GRAFANA_12_CURRENT_IMAGE ?= grafana/grafana:12.4.9", makefile)
-        self.assertIn("GRAFANA_13_CURRENT_IMAGE ?= grafana/grafana:13.2.1", makefile)
+        self.assertIn("GRAFANA_12_CURRENT_IMAGE ?= grafana/grafana:12.4.18", makefile)
+        self.assertIn("GRAFANA_13_CURRENT_IMAGE ?= grafana/grafana:13.4.1", makefile)
         self.assertIn("test-rust-live-12-floor:", makefile)
         self.assertIn("test-rust-live-12-current:", makefile)
         self.assertIn("test-rust-live-13-current:", makefile)
@@ -132,12 +132,12 @@ class PackagingTests(unittest.TestCase):
         self.assertIn("python-datasource-live-compatibility:", workflow)
         self.assertIn("bash ./scripts/test-python-datasource-live-grafana.sh", workflow)
         self.assertIn("grafana/grafana:12.0.10", workflow)
-        self.assertIn("grafana/grafana:12.4.9", workflow)
-        self.assertIn("grafana/grafana:13.2.1", workflow)
+        self.assertIn("grafana/grafana:12.4.18", workflow)
+        self.assertIn("grafana/grafana:13.4.1", workflow)
         self.assertNotIn("grafana/grafana:13.2.0", workflow)
         for script in (RUST_LIVE_SMOKE_PATH, PYTHON_DATASOURCE_LIVE_SMOKE_PATH):
             self.assertIn(
-                'GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:13.2.1}"',
+                'GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:13.4.1}"',
                 script.read_text(encoding="utf-8"),
             )
 

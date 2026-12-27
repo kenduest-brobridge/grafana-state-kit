@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PYTHON_BIN="${PYTHON_BIN:-}"
-GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:13.2.1}"
+GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:13.4.1}"
 GRAFANA_PORT="${GRAFANA_PORT:-43011}"
 GRAFANA_USER="${GRAFANA_USER:-admin}"
 GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-admin}"
@@ -95,7 +95,6 @@ json_field() {
 start_grafana() {
   local publish_args=()
 
-  docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   publish_args=(-p "127.0.0.1:${GRAFANA_PORT}:3000")
 
   docker run -d \

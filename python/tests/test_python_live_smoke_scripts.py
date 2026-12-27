@@ -17,6 +17,21 @@ PYTHON_SCRIPT = REPO_ROOT / "scripts/test-python-datasource-live-grafana.sh"
     shutil.which("bash") and shutil.which("jq"), "requires bash and jq"
 )
 class LiveSmokeScriptTests(unittest.TestCase):
+    def test_smoke_never_removes_a_preexisting_container_by_name(self):
+        for script in (RUST_SCRIPT, PYTHON_SCRIPT):
+            with self.subTest(script=script):
+                result = self.run_shell(
+                    script,
+                    """
+docker() { echo "$1" >> "$TMPDIR/calls"; exit 1; }
+check_requested_grafana_port() { :; }
+if (set -e; start_grafana); then exit 1; fi
+cat "$TMPDIR/calls"
+""",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), "run")
+
     def run_shell(self, path, body, **variables):
         # Load the real shell functions, replacing only the external dependencies.
         source = path.read_text(encoding="utf-8").rsplit('\nmain "$@"', 1)[0]

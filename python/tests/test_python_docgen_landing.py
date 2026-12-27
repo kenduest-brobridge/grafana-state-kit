@@ -27,7 +27,7 @@ class DocgenLandingTests(unittest.TestCase):
 
         page = module.load_landing_page("en")
 
-        self.assertEqual(page.title, "Review Grafana changes before you apply them")
+        self.assertEqual(page.title, "Manage Grafana resources from the command line")
         self.assertEqual(len(page.hero_links), 3)
         self.assertEqual(page.hero_links[0].target, "../user-guide/en/index.md")
         self.assertEqual(len(page.sections), 3)
@@ -60,7 +60,7 @@ class DocgenLandingTests(unittest.TestCase):
             landing_root = Path(tmp_dir)
             page = module.load_landing_page("en", landing_root=landing_root)
 
-            self.assertEqual(page.title, "Review Grafana changes before you apply them")
+            self.assertEqual(page.title, "Manage Grafana resources from the command line")
             self.assertEqual(page.source_path, landing_root / "en.md")
             self.assertEqual(page.maintainer.links[0].target, "../DEVELOPER.md")
 

@@ -2,6 +2,7 @@ import ast
 import importlib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 datasource_client = importlib.import_module("grafana_utils.clients.datasource_client")
 GrafanaError = importlib.import_module("grafana_utils.dashboards.common").GrafanaError
@@ -132,8 +133,13 @@ class DatasourceClientTests(unittest.TestCase):
             transport=StubTransport(),
         )
 
-        scoped = client.with_org_id("9")
+        with patch.object(
+            datasource_client, "build_json_http_transport", return_value=StubTransport()
+        ) as build:
+            scoped = client.with_org_id("9")
 
+        self.assertEqual(build.call_args.kwargs["ca_cert"], "/tmp/grafana-ca.pem")
+        self.assertEqual(build.call_args.kwargs["headers"]["X-Grafana-Org-Id"], "9")
         self.assertEqual(scoped.headers["X-Grafana-Org-Id"], "9")
         self.assertEqual(client.headers, {"Authorization": "Bearer token"})
         self.assertEqual(scoped.ca_cert, "/tmp/grafana-ca.pem")

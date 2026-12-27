@@ -6,7 +6,7 @@ RUST_DIR="$ROOT_DIR/rust"
 CARGO_BIN="${CARGO_BIN:-cargo}"
 RUST_BINARY=""
 RUST_LIVE_SCOPE="${RUST_LIVE_SCOPE:-full}"
-GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:13.2.1}"
+GRAFANA_IMAGE="${GRAFANA_IMAGE:-grafana/grafana:13.4.1}"
 GRAFANA_PORT="${GRAFANA_PORT:-43011}"
 GRAFANA_USER="${GRAFANA_USER:-admin}"
 GRAFANA_PASSWORD="${GRAFANA_PASSWORD:-admin}"
@@ -41,7 +41,18 @@ ALERT_TEMPLATE_NAME=""
 ALERT_RULE_FILE=""
 ALERT_RULE_UID=""
 
+watch_pid=""
+
+stop_publish_watcher() {
+  if [[ -n "${watch_pid}" ]]; then
+    kill "${watch_pid}" >/dev/null 2>&1 || true
+    wait "${watch_pid}" >/dev/null 2>&1 || true
+    watch_pid=""
+  fi
+}
+
 cleanup() {
+  stop_publish_watcher
   if [[ -s "${CONTAINER_ID_FILE}" ]]; then
     docker rm -f "$(<"${CONTAINER_ID_FILE}")" >/dev/null 2>&1 || true
   fi
@@ -477,7 +488,6 @@ create_api_token() {
 start_grafana() {
   local publish_args=()
 
-  docker rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
   check_requested_grafana_port
   publish_args=(-p "127.0.0.1:${GRAFANA_PORT}:3000")
 
@@ -2277,7 +2287,6 @@ run_dashboard_authoring_smoke() {
   local stdin_publish_log="${WORK_DIR}/dashboard-authoring-publish.log"
   local watch_input="${WORK_DIR}/dashboard-authoring-watch.json"
   local watch_log="${WORK_DIR}/dashboard-authoring-watch.log"
-  local watch_pid=""
 
   printf '%s\n' \
     '{"uid":"authoring-review-smoke","title":"Dashboard Authoring Review","schemaVersion":38,"panels":[]}' \
@@ -2350,23 +2359,19 @@ run_dashboard_authoring_smoke() {
       --dry-run \
       --watch >"${watch_log}" 2>&1) &
   watch_pid=$!
-  sleep 2
-
-  printf '%s\n' '{"uid":"authoring-watch-smoke","title":"BROKEN"' >"${watch_input}"
-  sleep 2
-  printf '%s\n' \
-    '{"uid":"authoring-watch-smoke","title":"Dashboard Watch 2","schemaVersion":38,"panels":[]}' >"${watch_input}"
-  sleep 3
-
   wait_for_log_pattern 'Press Ctrl-C to stop' "${watch_log}" 10 1 \
     || fail "dashboard publish --watch did not advertise how to stop the watcher"
-  wait_for_log_pattern 'Detected dashboard input change' "${watch_log}" 10 1 \
+
+  printf '%s\n' '{"uid":"authoring-watch-smoke","title":"BROKEN"' >"${watch_input}"
+  # Save again during debounce so the final valid edit cannot be lost.
+  wait_for_log_pattern 'Detected dashboard input change' "${watch_log}" 200 0.05 \
     || fail "dashboard publish --watch did not report file change detection"
+  printf '%s\n' \
+    '{"uid":"authoring-watch-smoke","title":"Dashboard Watch 2","schemaVersion":38,"panels":[]}' >"${watch_input}"
   wait_for_log_pattern 'Re-ran dashboard publish for ' "${watch_log}" 10 1 \
     || fail "dashboard publish --watch did not recover after the file was fixed"
 
-  kill "${watch_pid}" >/dev/null 2>&1 || true
-  wait "${watch_pid}" >/dev/null 2>&1 || true
+  stop_publish_watcher
 
   api DELETE "/api/dashboards/uid/${stdin_publish_uid}" >/dev/null
 }
@@ -2384,6 +2389,7 @@ run_dashboard_inspection_smoke() {
   seed_datasource_typed "" "Smoke Search" "smoke-search" "elasticsearch" "http://elasticsearch.invalid:9200"
   seed_datasource_typed "" "Smoke Tempo" "smoke-tempo" "tempo" "http://tempo.invalid:3200"
   seed_core_family_inspection_dashboard
+  check_dashboard_share
 
   "$(dashboard_bin)" dashboard export \
     --url "${GRAFANA_URL}" \
@@ -2678,8 +2684,73 @@ run_alert_authoring_smoke() {
     || fail "alert authoring apply did not explain the controlled live-apply restriction"
 }
 
+check_dashboard_share() {
+  local uid="inspect-core-families" dir="${WORK_DIR}/single"
+  local prefix="${dir}/share/${uid}" before
+  local cmd=("$(dashboard_bin)" dashboard export --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" --dashboard-uid "${uid}" --output-dir "${dir}")
+  before="$(api GET "/api/dashboards/uid/${uid}" | jq -Sc '.dashboard')"
+  "${cmd[@]}" --dry-run
+  [[ ! -e "${prefix}.classic.json" ]] || fail "Single dashboard dry-run wrote a file"
+  "${cmd[@]}" --model classic
+  [[ "$(jq -Sc . "${prefix}.classic.json")" == "${before}" ]] || fail "Classic JSON changed"
+  if "${cmd[@]}" 2>"${dir}/overwrite.err"; then fail "Unrequested overwrite"; fi
+  grep -q 'Refusing to overwrite' "${dir}/overwrite.err" || fail "Expected overwrite diagnostic"
+  "${cmd[@]}" --overwrite
+  "${cmd[@]}" --model classic --share-externally
+  jq -e 'any(.__inputs[]; .type == "datasource" and .pluginId == "prometheus")' "${prefix}.classic.external.json" >/dev/null || fail "Classic input missing"
+  case "${GRAFANA_VERSION}" in
+    13.4.*)
+      "${cmd[@]}" --model v2
+      "${cmd[@]}" --model v2 --share-externally
+      jq -e 'any(.spec.elements[].spec.data.spec.queries[].spec.query; .datasource.name == "smoke-prometheus")' "${prefix}.v2.json" >/dev/null || fail "V2 source missing"
+      jq -e '.metadata.namespace == null and any(.spec.elements[].spec.data.spec.queries[].spec.query;
+        .datasource == null and .labels["grafana.app/export-label"] == "prometheus-1" and
+        .labels["grafana.app/export-datasource-name"] == "Smoke Prometheus")' "${prefix}.v2.external.json" >/dev/null || fail "V2 remapping failed"
+      ;;
+    12.0.*|12.4.*)
+      if "${cmd[@]}" --model v2 2>"${dir}/v2.err"; then fail "Review unexpected stable v2 support"; fi
+      grep -q 'HTTP error 404 ' "${dir}/v2.err" && [[ ! -e "${prefix}.v2.json" ]] || fail "Expected explicit v2 unavailability"
+      ;;
+  esac
+  [[ "$(api GET "/api/dashboards/uid/${uid}" | jq -Sc '.dashboard')" == "${before}" ]] || fail "Export changed source"
+}
+
+check_resource_metadata() {
+  local kind="" mode="" output="${WORK_DIR}/resource-list.json"
+  local err="${WORK_DIR}/resource-list.err"
+  local connection=(--url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" --output-format json)
+  case "${GRAFANA_VERSION}" in
+    12.0.*|12.4.*|13.4.*) ;;
+    *) return 0 ;;
+  esac
+  for kind in app-alert-rules recording-rules rule-sequences variables preferences; do
+    mode=v1beta1
+    if [[ "${kind}" == variables ]]; then mode=v2; fi
+    if [[ "${kind}" == preferences ]]; then mode=v1; fi
+    if "${RUST_BINARY}" status resource list "${kind}" --api-mode "${mode}" "${connection[@]}" >"${output}" 2>"${err}"; then
+      [[ "${GRAFANA_VERSION}" == 13.4.* ]] || fail "Review unexpected ${kind} support on ${GRAFANA_VERSION}"
+      jq -e --arg kind "${kind}" '
+        .kind == $kind and .count == (.items | length) and
+        all(.items[]; .metadata.namespace == "default" and (has("spec") | not) and
+          ($kind != "preferences" or
+            (keys == ["apiVersion","kind","metadata"] and .kind == "Preferences" and
+             ((.metadata | keys) - ["name","namespace","resourceVersion"] | length == 0))))
+      ' "${output}" >/dev/null || fail "Invalid metadata for ${kind}"
+    else
+      [[ "${GRAFANA_VERSION}" == 12.* ]] && grep -q 'HTTP error 404 ' "${err}" && [[ ! -s "${output}" ]] \
+        || { cat "${err}" >&2; fail "Unexpected ${kind} read failure on ${GRAFANA_VERSION}"; }
+    fi
+  done
+  if [[ "${GRAFANA_VERSION}" == 13.4.* ]]; then
+    "${RUST_BINARY}" status resource get "app-alert-rules/${ALERT_RULE_UID}" --api-mode v1beta1 "${connection[@]}" \
+      | jq -e --arg uid "${ALERT_RULE_UID}" '.metadata.name == $uid and .kind == "AlertRule" and (has("spec") | not)' >/dev/null \
+      || fail "Expected the seeded rule through the App Platform"
+  fi
+}
+
 run_alert_smoke() {
   run_alert_artifact_smoke
+  check_resource_metadata
   run_alert_replay_smoke
   run_alert_authoring_smoke
 }
