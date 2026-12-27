@@ -124,7 +124,7 @@ execution plans、gap lists、或 progress snapshots，改到 `docs/internal/arc
 - `rust/src/commands/access/`：`cli_defs`, `org`, `pending_delete`, `render`, `service_account`, `team`, `user`。
 - `rust/src/commands/sync/`：`audit`, `audit_tui`, `bundle_alert_contracts`, `bundle_inputs`, `bundle_preflight`, `cli`, `json`, `live`, `preflight`, `review_tui`, `staged_documents`, `workbench`；typed apply/live contract boundaries are split across `live.rs`, `staged_documents.rs`, and `workbench.rs`.
 - `rust/src/commands/datasource/diff/mod.rs`：diff 合併/欄位對齊與結果摘要模型。
-- `rust/src/grafana/http.rs`：HTTP transport 實作、query/url 建構、錯誤對映。
+- `rust/src/grafana/http.rs` 負責 URL、HTTP 傳輸及錯誤對映。一般無 body 的 GET 碰到 429 時合計最多三次，遵守兩秒內的 Retry-After 秒數。過長或無法解析就回報 429。寫入和單次請求模式不套用這項重試。
 - `rust/src/common/mod.rs`：錯誤型別、訊息、解析工具與共用 helper。
 
 補充維護心法：
@@ -149,7 +149,7 @@ execution plans、gap lists、或 progress snapshots，改到 `docs/internal/arc
 2. `export.rs` 處理備份，`export_resource.rs` 加入選用的原生資源。`export_share.rs` 處理 `--dashboard-uid` 的單張檔案。Classic 的 UI 匯入資料由 `export_prompt/` 處理，v2 有獨立的查詢對應邏輯。
 3. `import/auto.rs` 檢查輸入目錄、索引和命名空間。同時具備 raw 與 v2 時，Classic 專用參數會選擇 raw，其他情況先探測 v2 集合。只有集合 404 允許退回同一份備份的 raw。
 4. `import/datasource_mapping.rs` 只改記憶體中的固定引用。`import/validation_dependencies.rs` 檢查相依項目。`import/dry_run.rs` 與 `import/apply_live.rs` 負責 Classic 預覽和寫入，原生 v2 參見 `import/resource_v2.rs` 和 `import/resource_v2_apply.rs`。
-5. `import/compare.rs` 讀取原始備份做差異比對。`--ignore-version` 只忽略頂層版本。Classic 更新在內容及資料夾一致時略過寫入。獨立的預覽不會鎖定下一次匯入的版本。
+5. `import/compare.rs` 預設比較原始備份。Classic diff 與匯入共用 `datasource_mapping.rs` 的固定 UID 對應。`--ignore-version` 只忽略頂層版本。Classic 更新在內容及資料夾一致時略過寫入。獨立的預覽不會鎖定下一次匯入的版本。
 
 ### Alert 命令流（以 `grafana-util alert import` 為例）
 

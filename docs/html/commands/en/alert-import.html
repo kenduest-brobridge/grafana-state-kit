@@ -949,6 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>For existing rules, <code>--replace-existing</code> can submit updates even when <code>alert diff</code> shows no changes. Check the preview for <code>would-update</code> before repeating an import.</p>
 <p>When importing a complete export, each file must match its index entry by kind and by UID or name. The single policy tree has no UID. If the index is stale, export again or select just the intended resource directory.</p>
 <p>If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying. To restore rules alone, copy only the affected files from the previous <code>raw/rules</code> into an empty directory. Preview with <code>--replace-existing --dry-run</code> to check the scope without changing notification settings.</p>
 <p>To move only rules, point the command at <code>./alerts/raw/rules</code> and preview with <code>--dry-run</code>. Restore linked dashboards first. Standalone rules need no dashboard. A full export may include Grafana&#x27;s default <code>empty</code> receiver. If the target lacks it and the bundle supplies no matching contact point, import stops before writing.</p>

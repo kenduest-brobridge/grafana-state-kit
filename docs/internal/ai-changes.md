@@ -6,6 +6,12 @@ Current AI change log only.
 - Older entries moved to [ai-changes-archive-2026-10-11.md](archive/ai-changes-archive-2026-10-11.md).
 - Older entries moved to [ai-changes-archive-2026-12-26.md](archive/ai-changes-archive-2026-12-26.md).
 
+## Dashboard comparison, live status and rate limits
+
+- Corrected fixed `DS_` datasource checks, preserved scoped user read errors, and distinguished missing alert APIs from empty results.
+- Moved 429 handling into the shared client to avoid nested retries in dashboard summary.
+- Shared fixed UID mapping between Classic import and diff. Dashboard and history comparisons now honor unified diff context in text and JSON.
+
 ## CLI help and artifact inputs
 
 - Wired the documented `dashboard clone-folder` into unified dispatch and shared the artifact path parser between dashboard and access. Added coverage for public help, usage, expanded domain help and local imports. Updated the architecture map and bilingual examples.

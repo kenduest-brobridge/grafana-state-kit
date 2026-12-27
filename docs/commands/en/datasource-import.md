@@ -1,5 +1,7 @@
 # datasource import
 
+`--replace-existing` can increment the Grafana datasource version even when `datasource diff` shows no visible changes. Skip the update if the settings match and you have no secrets to rotate. Exported settings cannot verify secret values.
+
 If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.
 To recover selected datasources, copy the old export, keep only the affected records, adjust `datasourceCount`, and preview with `--dry-run`. Supply secrets separately. Counts cover planned writes within one organization.
 

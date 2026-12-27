@@ -6,6 +6,12 @@ Current AI-maintained status only.
 - Older entries moved to [ai-status-archive-2026-10-11.md](archive/ai-status-archive-2026-10-11.md).
 - Older entries moved to [ai-status-archive-2026-12-26.md](archive/ai-status-archive-2026-12-26.md).
 
+## Dashboard comparison, live status and rate limits
+
+- The shared HTTP client retries bodyless GET requests on 429 up to three attempts total. Single-attempt clients and mutations bypass this rate-limit policy.
+- Access live falls back to global users only on 404. Missing alert rule APIs produce partial status.
+- Classic diff accepts explicit import datasource mappings. Comparison stays read-only. Import preview checks target availability.
+
 ## CLI help and artifact inputs
 
 - Unified help lists the public command tree and global config option. Folder cloning uses the existing dashboard runner. Access imports accept workspace selectors without an explicit directory.

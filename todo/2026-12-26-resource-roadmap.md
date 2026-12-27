@@ -1,5 +1,20 @@
 # Grafana 資源擴充與架構改善
 
+## 2026-12-28 · P1–P3 並行驗收
+
+- [x] P1 本輪四版 12 方向 Dashboard／Datasource／獨立 Alert 回放通過。另驗還原、機密補值、DS_ 固定引用、Mixed、Library Panel 和 Viewer 拒絕。見[驗收矩陣](2026-12-28-replay.md)。
+- [x] P2 本輪修正 Access 錯誤 fallback、Alert 404 和 GET 429，macOS 及 Linux 皆跑過 profile 和雙向回放。Windows 尚未驗證。
+- [x] P3 將 429 集中到共用 client。平行 summary 的單張面板 GET 與 502–504 共用三次請求上限。下方長期工作仍以各自範圍判定，未涵蓋的情境不勾選。
+- [x] 提交前審查以 CLI 搭配本機 HTTP 重現混合錯誤發出九次 GET、組織 403 仍成功、非字串 folderUid 誤判一致。修正後分別在第三次回報 503、直接回報 403、拒絕格式錯誤。
+
+## 0b8182af 後續 · 面板搬移驗收
+
+- [x] A3／M4 部分完成。Classic diff 可沿用匯入的 `--map-datasource OLD=NEW`。省略時保留嚴格比較。錯誤及未用對應在連線前拒絕，查詢差異仍可見，原檔不變。目標資料來源可用性由匯入預覽檢查。
+- [x] Dashboard diff 與 history diff 的文字及 JSON `diffText` 現在遵守 `--context-lines`。保留既有退出碼。有差異時一般 diff 回傳 1，history diff 成功產生報告回傳 0，腳本可讀取 `rows[].status`。
+- [x] macOS 實際 CLI 搭配本機 HTTP fixture 與歷史檔案，含中文及空白路徑。Rust 全套 2,267 通過、1 忽略，Clippy、fmt、文件契約、man、HTML、AI workflow 與 49 項 Python 文件測試通過。本輪未連真實 Grafana。
+
+接續順序依使用情境排列。先補 A3／M4 的 Classic、v2 與跨版本回放，並依 A1 記錄實測 API。再處理 M3 引用辨識、R1 覆寫回復和 D1 權限診斷。B1 請求量與 429、T1 跨平台驗收及 T2 共用邏輯仍待下方各項證據。
+
 2026-12-26 · 定案。基線見 [上一輪相容性報告](2026-12-26-upstream-review.md)。保留 dev 既有提交與未提交工作。限隔離 Lab，禁止外部程式碼分享、推送和發布。
 
 ## 文件與 CLI 說明同步 · 基線 cce9ba78

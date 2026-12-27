@@ -949,6 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p><code>--replace-existing</code> can increment the Grafana datasource version even when <code>datasource diff</code> shows no visible changes. Skip the update if the settings match and you have no secrets to rotate. Exported settings cannot verify secret values.</p>
 <p>If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying. To recover selected datasources, copy the old export, keep only the affected records, adjust <code>datasourceCount</code>, and preview with <code>--dry-run</code>. Supply secrets separately. Counts cover planned writes within one organization.</p>
 <p>Pass the directory directly or use <code>--input-dir</code>. Choose one input only. This previews changes. Removing <code>--dry-run</code> can write to Grafana.</p>
 <pre><code># Preview datasource changes in dev.

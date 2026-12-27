@@ -1,5 +1,7 @@
 # `grafana-util alert import`
 
+For existing rules, `--replace-existing` can submit updates even when `alert diff` shows no changes. Check the preview for `would-update` before repeating an import.
+
 When importing a complete export, each file must match its index entry by kind and by UID or name. The single policy tree has no UID. If the index is stale, export again or select just the intended resource directory.
 
 If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.

@@ -139,6 +139,9 @@ Run `make test-grafana-compatibility-matrix` for Rust on Grafana 12.0.10,
 12.4.18, and 13.4.1 plus Python datasource coverage on 12.0.10 and 13.4.1.
 See `todo/2026-12-26-upstream-review.md` in the repository
 for the tagged sources, additional 12.0.0 checks and resource discovery results.
+
+The [cross-version replay report](https://github.com/kenduest-brobridge/grafana-state-kit/blob/dev/todo/2026-12-28-replay.md) records the tested restore paths and repeat-write behavior.
+
 The current-image CI jobs check the latest 100 GitHub releases for newer stable
 tags on the same major line. This reminder never changes an image. When updating
 pins, review the version cases in `check_dashboard_share` and `check_resource_metadata`.
