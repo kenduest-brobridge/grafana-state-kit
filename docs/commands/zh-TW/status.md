@@ -37,6 +37,8 @@ grafana-util status overview live --url http://localhost:3000 --basic-user admin
 
 ## `live`
 
+告警規則 API 回傳 404 時，狀態為 `partial`，原因是 `live-api-unavailable`。只有成功讀到空清單才能判斷沒有規則。Access 只在組織使用者 API 回傳 404 時改查全域使用者，此時人數涵蓋整台伺服器。
+
 說明：從 Grafana live read surface 產生 readiness 視圖。
 
 JSON/YAML 輸出會包含共用 project status contract：`kind`、`schemaVersion`、

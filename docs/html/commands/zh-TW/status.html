@@ -962,6 +962,7 @@ grafana-util status overview --dashboard-export-dir ./dashboards/raw --alert-exp
 grafana-util status overview live --url http://localhost:3000 --basic-user admin --basic-password admin --output-format interactive</code></pre>
 <p>相關指令：<code>grafana-util export</code>、<code>grafana-util workspace</code>、<code>grafana-util config profile</code>。</p>
 <h2 id="live"><code>live</code></h2>
+<p>告警規則 API 回傳 404 時，狀態為 <code>partial</code>，原因是 <code>live-api-unavailable</code>。只有成功讀到空清單才能判斷沒有規則。Access 只在組織使用者 API 回傳 404 時改查全域使用者，此時人數涵蓋整台伺服器。</p>
 <p>說明：從 Grafana live read surface 產生 readiness 視圖。</p>
 <p>JSON/YAML 輸出會包含共用 project status contract：<code>kind</code>、<code>schemaVersion</code>、 <code>toolVersion</code>、<code>scope</code>、<code>overall</code>、<code>domains</code>、<code>topBlockers</code>、<code>nextActions</code>。 live 輸出也會從 Grafana <code>GET /api/health</code> 補上 <code>discovery.instance</code>。 成功時會有 <code>source: api-health</code>、<code>status: available</code>，以及 <code>database</code>、 <code>version</code>、<code>commit</code> 等 health 欄位。若 health 讀取失敗， <code>discovery.instance.status</code> 會是 <code>unavailable</code> 並帶 <code>error</code>；這不會單獨把 domain readiness 判成 blocked。</p>
 <p>成功時的 instance metadata：</p>

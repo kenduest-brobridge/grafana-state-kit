@@ -130,6 +130,27 @@ fn optional_policy_absence_does_not_block_standalone_rules() {
 }
 
 #[test]
+fn unavailable_alert_rules_are_not_reported_as_empty_inventory() {
+    let responses = vec![
+        http_response("404 Not Found", "{}"),
+        http_response("200 OK", r#"[{"uid":"ops"}]"#),
+        http_response("200 OK", "[]"),
+        http_response("200 OK", r#"{"receiver":"ops"}"#),
+        http_response("200 OK", "[]"),
+    ];
+    let Some((client, _, handle)) = build_sequence_test_client(responses) else {
+        return;
+    };
+    let status = super::live_domains::build_live_alert_status(&client);
+    handle.join().unwrap();
+    assert_eq!(status.status, PROJECT_STATUS_PARTIAL);
+    assert_eq!(status.reason_code, "live-api-unavailable");
+    let actions = status.next_actions.join(" ");
+    assert!(actions.contains("/api/v1/provisioning/alert-rules"));
+    assert!(!actions.contains("capture at least"));
+}
+
+#[test]
 fn build_live_instance_discovery_records_api_health_payload() {
     let mut calls = 0usize;
     let discovery = build_live_instance_discovery_with_request(

@@ -94,6 +94,8 @@ grafana-util status snapshot export --profile prod --output-dir ./snapshot
 
 ## `live`
 
+If the alert rules endpoint returns 404, live status reports `partial` with `live-api-unavailable`. An empty list means the endpoint responded successfully. Access checks try the global user list only when the organization user endpoint returns 404. A global count covers the server.
+
 Purpose: render a live readiness view from Grafana read surfaces.
 
 Machine-readable JSON/YAML output includes the shared project status contract:

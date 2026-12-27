@@ -229,6 +229,14 @@ pub(super) fn build_live_alert_status(client: &JsonHttpClient) -> ProjectDomainS
         status.next_actions.clear();
         status.status = crate::project_status::PROJECT_STATUS_PARTIAL.into();
         status.reason_code = "live-read-failed".into();
+    } else if documents.rules.is_none() {
+        status.status = crate::project_status::PROJECT_STATUS_PARTIAL.into();
+        status.reason_code = "live-api-unavailable".into();
+        status.blockers.clear();
+        status.blocker_count = 0;
+        status.next_actions = vec![
+            "/api/v1/provisioning/alert-rules unavailable; check alert provisioning API availability".into(),
+        ];
     }
     let status = documents
         .errors

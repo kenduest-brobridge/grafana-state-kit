@@ -57,7 +57,7 @@ fn read_users(
 ) -> LiveScopeReading {
     let (users, source) = match org_users {
         Ok(users) => (users, ACCESS_SOURCE_KIND_LIVE_ORG_USERS),
-        Err(org_error) => match global_users() {
+        Err(org_error) if org_error.status_code() == Some(404) => match global_users() {
             Ok(users) => (users, ACCESS_SOURCE_KIND_LIVE_GLOBAL_USERS),
             Err(global_error) => {
                 let diagnostic = (org_error.status_code().is_some()
@@ -77,6 +77,14 @@ fn read_users(
                 );
             }
         },
+        Err(error) => {
+            return LiveScopeReading::unreadable(
+                "users",
+                "live.users.count",
+                ACCESS_FINDING_KIND_USERS_UNREADABLE,
+                Some(project_status_live_support::read_diagnostic(&error)),
+            );
+        }
     };
     LiveScopeReading::readable(
         "users",
@@ -214,5 +222,26 @@ pub(super) fn read_live_service_accounts(client: &AccessResourceClient<'_>) -> L
             ACCESS_FINDING_KIND_SERVICE_ACCOUNTS_UNREADABLE,
             http_diagnostic(&error),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_users;
+
+    #[test]
+    fn user_scope_errors_do_not_fallback_to_global_users() {
+        for code in [401, 403, 429, 500, 503] {
+            let error = crate::common::api_response(code, "/api/org/users", "PRIVATE_DETAIL");
+            let reading = read_users(Err(error), || panic!("unexpected global users request"));
+            assert!(!reading.is_readable());
+            let diagnostic = reading.diagnostic.unwrap();
+            assert!(diagnostic.contains(&code.to_string()));
+            assert!(!diagnostic.contains("PRIVATE_DETAIL"));
+        }
+        let reading = read_users(Err(crate::common::message("malformed")), || {
+            panic!("unexpected global users request")
+        });
+        assert!(!reading.is_readable());
     }
 }

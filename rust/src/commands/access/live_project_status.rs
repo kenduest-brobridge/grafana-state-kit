@@ -493,8 +493,8 @@ mod tests {
         })
         .unwrap();
         let actions = domain.next_actions.join(" ");
-        assert!(actions.contains("org users: HTTP 401"));
-        assert!(actions.contains("global users: HTTP 403"));
+        assert!(actions.contains("HTTP 401"));
+        assert!(!actions.contains("global users"));
         assert!(actions.contains("teams (HTTP 429: rate limited, retry later)"));
         assert!(actions.contains("orgs (HTTP 500"));
         assert!(actions.contains("service accounts (HTTP 503"));
@@ -505,7 +505,7 @@ mod tests {
     fn build_access_live_domain_status_reports_partial_when_some_scopes_are_unreadable() {
         let domain = build_access_live_domain_status_with_request(
             |method, path, _params, _payload| match (method, path) {
-                (Method::GET, "/api/org/users") => Err(message("org users forbidden")),
+                (Method::GET, "/api/org/users") => Err(crate::common::api_response(404, path, "")),
                 (Method::GET, "/api/users") => Ok(Some(json!([
                     {"id": 7, "login": "alice", "email": "alice@example.com", "role": "Viewer"},
                     {"id": 8, "login": "bob", "email": "bob@example.com", "role": "Viewer"},

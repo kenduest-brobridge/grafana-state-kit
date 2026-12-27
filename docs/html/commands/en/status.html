@@ -988,6 +988,7 @@ grafana-util status snapshot export --profile prod --output-dir ./snapshot</code
 <h2 id="related-commands">Related commands</h2>
 <ul><li><code>grafana-util export</code></li><li><code>grafana-util workspace</code></li><li><code>grafana-util config profile</code></li></ul>
 <h2 id="live"><code>live</code></h2>
+<p>If the alert rules endpoint returns 404, live status reports <code>partial</code> with <code>live-api-unavailable</code>. An empty list means the endpoint responded successfully. Access checks try the global user list only when the organization user endpoint returns 404. A global count covers the server.</p>
 <p>Purpose: render a live readiness view from Grafana read surfaces.</p>
 <p>Machine-readable JSON/YAML output includes the shared project status contract: <code>kind</code>, <code>schemaVersion</code>, <code>toolVersion</code>, <code>scope</code>, <code>overall</code>, <code>domains</code>, <code>topBlockers</code>, and <code>nextActions</code>. Live output also adds <code>discovery.instance</code> from Grafana <code>GET /api/health</code> when the endpoint can be read. That section carries <code>source: api-health</code>, <code>status: available</code>, and the raw health fields such as <code>database</code>, <code>version</code>, and <code>commit</code>. If the health read fails, <code>discovery.instance.status</code> is <code>unavailable</code> with an <code>error</code>; this does not by itself block the domain readiness result.</p>
 <p>Successful instance metadata:</p>
