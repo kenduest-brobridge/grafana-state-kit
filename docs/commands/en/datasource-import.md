@@ -6,6 +6,7 @@ To recover selected datasources, copy the old export, keep only the affected rec
 Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
 
 ```bash
+# Preview datasource changes in dev.
 grafana-util datasource import ./datasources --profile dev --dry-run --output-format json
 ```
 

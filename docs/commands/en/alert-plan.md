@@ -3,6 +3,7 @@
 Preview a desired directory and optionally save a new plan while keeping terminal output. `--desired-dir` remains available. Protect plans as sensitive files. After checking the plan, [alert apply](./alert-apply.md) requires `--approve` and only writes supported rule updates.
 
 ```bash
+# Save a plan for the desired alerts.
 grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json
 ```
 

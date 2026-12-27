@@ -15,6 +15,7 @@ Use `--live PLAN` to write a specific saved preview to Grafana. Inspect the plan
 
 ## Examples
 ```bash
+# Write the saved plan to lab.
 grafana-util workspace apply --live plan.json --profile lab
 ```
 

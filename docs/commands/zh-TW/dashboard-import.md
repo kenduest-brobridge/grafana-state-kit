@@ -20,6 +20,7 @@ Classic 和原生 v2 匯入會先檢查引用的 Library Panel。缺少時請先
 目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
 
 ```bash
+# 預覽匯入 dev 的面板。
 grafana-util dashboard import ./dashboards --profile dev --dry-run --output-format json
 ```
 
@@ -28,6 +29,7 @@ grafana-util dashboard import ./dashboards --profile dev --dry-run --output-form
 目標缺少資料來源 UID 時，工具會依匯出清單比對名稱與類型，找到唯一候選才提示。確認目標後，用 `--map-datasource OLD=NEW` 指定對應，多組可重複指定。這會在記憶體中替換 Classic 的固定資料來源 UID 或原生 v2 DataQuery 引用，每個引用只替換一次。查詢文字、名稱、`$ds` 和 `[[ds]]` 等變數與備份原檔都保持不變。正式匯入也要帶相同對應。一次處理一個組織，不可搭配 `--interactive` 或 `--use-export-org`。
 
 ```bash
+# 預覽 stage 的固定資料來源 UID 對應。
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
 ```
 

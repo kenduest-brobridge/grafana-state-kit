@@ -949,7 +949,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="notes">Notes</h2>
 <p>Grafana 13.4.1 serves variables, app-alert-rules, recording-rules and rule-sequences. A failed API read writes a failure record without items and exits nonzero. The corresponding Grafana 12 endpoints returned 404 in testing.</p>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util status resource export app-alert-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json</code></pre>
+<pre><code># Save a snapshot of app alert rules.
+grafana-util status resource export app-alert-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json</code></pre>
 <h2 id="related-commands">Related commands</h2>
 <ul><li><a href="resource.html">resource</a></li><li><a href="resource-diff.html">resource diff</a></li></ul>
 

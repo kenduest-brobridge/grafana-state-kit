@@ -986,7 +986,8 @@ grafana-util status staged --dashboard-export-dir ./dashboards/raw --alert-expor
 <p>如果 preview 的變更數量、operation order 或 blocked reason 和你預期不同，先回頭修 workspace，不要用 apply 去驗證猜測。Workspace review 的產物應該能被 PR、incident 或變更單引用，而不是只留在終端畫面。</p>
 <h3 id="批次預覽與寫入">批次預覽與寫入</h3>
 <p>只還原一種資源時，直接使用該資源的 <code>import --dry-run</code>。批次作業可以先用 <code>workspace scan</code> 或 <code>workspace test</code> 檢查輸入，再儲存預覽。</p>
-<pre><code>grafana-util workspace preview . --fetch-live --profile lab --save-plan plan.json</code></pre>
+<pre><code># 儲存目前目錄的變更預覽。
+grafana-util workspace preview . --fetch-live --profile lab --save-plan plan.json</code></pre>
 <p>確認目標與變更後，才執行 <code>grafana-util workspace apply --live plan.json --profile lab</code>。此命令會寫入 Grafana。</p>
 <p>workspace 路徑是最短路徑，因為 <code>workspace</code> 會先嘗試在目前 repo 或工作目錄裡找常見 staged inputs，包含同一個 mixed repo root 裡的 Git Sync dashboards、<code>alerts/raw</code>、<code>datasources/provisioning</code>。Grafana 13.1 Git Sync root 可使用 <code>.git</code> 目錄或 worktree <code>.git</code> file，也可把 dashboard CRD 放在 repo root；巢狀 <code>_folder.json</code> 與 <code>README.md</code> 會記錄成唯讀 provenance。若這不符合你的目錄布局，再改用 <code>--desired-file</code>、<code>--dashboard-export-dir</code>、<code>--alert-export-dir</code>、<code>workspace package</code>、<code>--target-inventory</code> 這些明確旗標。</p>
 <p>Git Sync 與 file-provisioned dashboard inputs 應視為 source-owned。Workspace scan、test、preview 可以作為這些 tree 的 review gate；但如果 preview 指向 Git Sync-managed 或 file-provisioned target，live change 應回到 repository/PR 或 provisioning path，不要用 <code>workspace apply --execute-live</code> 直接寫入。</p>

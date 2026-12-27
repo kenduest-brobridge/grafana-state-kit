@@ -20,6 +20,7 @@ For v2 creates and updates, preview and import check fixed DataQuery datasource 
 Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
 
 ```bash
+# Preview dashboard imports in dev.
 grafana-util dashboard import ./dashboards --profile dev --dry-run --output-format json
 ```
 
@@ -28,6 +29,7 @@ Reuse the complete single-organization export directory. If the index and files 
 If a datasource UID is missing, the export inventory can suggest a unique candidate by name and type. Check the destination before mapping it. Repeat `--map-datasource OLD=NEW` for each fixed UID. The CLI applies each mapping once in memory to Classic datasource UIDs or native v2 DataQuery references. It preserves query text, names, variables such as `$ds` and `[[ds]]`, and the backup files. Use the same mappings when importing. Choose one organization and omit `--interactive` and `--use-export-org`.
 
 ```bash
+# Preview a fixed datasource UID mapping in stage.
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
 ```
 

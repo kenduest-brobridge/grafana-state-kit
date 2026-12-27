@@ -7,7 +7,9 @@
 批次操作先看預覽，確認後再執行第二行寫入 Grafana。兩步請使用同一個 profile。
 
 ```bash
+# 比對目錄和 lab，儲存計畫。
 grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+# 將已儲存的計畫寫入 lab。
 grafana-util workspace apply --live plan.json --profile lab
 ```
 

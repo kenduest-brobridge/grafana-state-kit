@@ -955,10 +955,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <ul><li>Start with <code>status resource describe</code> to see the supported selector patterns and endpoint shape for each kind.</li><li>Use <code>status resource kinds</code> to see the currently supported live resource kinds.</li><li>Use <code>status resource list &lt;kind&gt;</code> when you need inventory for one kind.</li><li>Use <code>status resource get &lt;kind&gt;/&lt;identity&gt;</code> to inspect one item. Available fields depend on its kind.</li></ul>
 <h2 id="export-and-compare-inventories-offline">Export and compare inventories offline</h2>
 <p>Use a non-secret <code>--source-id</code> for one instance, organization and read scope. Choose a different alias if any of them changes. The CLI compares the alias, namespace and resource kind. It cannot verify the alias against the server offline. Choose a new output path for each read.</p>
-<pre><code>grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+<pre><code># Save a variable summary for dev.
+grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+# Save the baseline variable snapshot.
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file before.json
+# Capture the same scope again for comparison.
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file after.json
+# Compare two local resource snapshots.
 grafana-util status resource diff --before before.json --after after.json
+# Export recording rules from lab.
 grafana-util status resource export recording-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json</code></pre>
 <p>Only <code>variables</code> (auto or v2), <code>app-alert-rules</code>, <code>recording-rules</code> and <code>rule-sequences</code> (explicit v1beta1) support export. Files are redacted and cannot be imported. They retain names, UIDs, folder, resource version and a summary of variable type, rule pause state and expression count, or sequence member counts. Review identifiers before sharing. Queries, arbitrary labels, annotations and connection credentials are excluded.</p>
 <p>Failed API reads exit nonzero and save a status record without partial items. A denied read yields <code>unauthorized</code>. Other read failures yield <code>unknown</code>. Fix the problem and retry with a new filename. The offline diff prints JSON. A successful comparison exits 0 for <code>changed</code> or <code>unchanged</code> and compares visible inventory and revisions only. A missing name is <code>unknown</code> unless you pass <code>--full-visibility</code> to confirm both reads covered every resource, in which case it is listed under <code>deleted</code>. Incomplete comparisons, invalid files and scope mismatches exit nonzero.</p>

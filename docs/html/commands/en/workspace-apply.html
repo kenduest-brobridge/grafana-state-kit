@@ -952,7 +952,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="key-flags">Key flags</h2>
 <ul><li><code>--live</code>: supply the JSON file created by preview with <code>--save-plan</code>.</li><li><code>--allow-folder-delete</code> and <code>--allow-policy-reset</code>: explicitly allow the corresponding destructive operations.</li><li><code>--preview-file</code> with <code>--approve</code>: print a local intent. Existing scripts can add <code>--execute-live</code> for live execution. Automatic selection stops if several candidate files exist for a live run.</li></ul>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util workspace apply --live plan.json --profile lab</code></pre>
+<pre><code># Write the saved plan to lab.
+grafana-util workspace apply --live plan.json --profile lab</code></pre>
 <h2 id="related-commands">Related commands</h2>
 <ul><li><a href="workspace.html">workspace</a></li><li><a href="workspace-preview.html">workspace preview</a></li><li><a href="workspace.html#ci">workspace ci</a></li></ul>
 

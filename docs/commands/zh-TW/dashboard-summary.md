@@ -8,8 +8,13 @@
 
 ## 範例
 ```bash
+# 從備份產生治理報告。
 grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json
 ```
+
+## 採用前後對照
+
+執行前選定組織或匯出目錄，完成後從報告找出需要進一步檢查的面板。
 
 ## 重點旗標
 - `--input-dir` 指定本機匯出目錄。

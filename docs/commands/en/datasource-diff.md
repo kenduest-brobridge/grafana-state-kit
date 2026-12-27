@@ -5,6 +5,7 @@ With `--output-format json`, stdout contains a single JSON document even when al
 Pass the directory directly or use `--diff-dir`. Choose one input only.
 
 ```bash
+# Compare datasource settings with dev.
 grafana-util datasource diff ./datasources --profile dev --output-format json
 ```
 

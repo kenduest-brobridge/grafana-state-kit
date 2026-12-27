@@ -6,6 +6,7 @@
 目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
 
 ```bash
+# 預覽 dev 的資料來源變更。
 grafana-util datasource import ./datasources --profile dev --dry-run --output-format json
 ```
 

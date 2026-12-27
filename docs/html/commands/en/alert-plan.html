@@ -950,7 +950,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <p>Preview a desired directory and optionally save a new plan while keeping terminal output. <code>--desired-dir</code> remains available. Protect plans as sensitive files. After checking the plan, <a href="alert-apply.html">alert apply</a> requires <code>--approve</code> and only writes supported rule updates.</p>
-<pre><code>grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json</code></pre>
+<pre><code># Save a plan for the desired alerts.
+grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json</code></pre>
 <h2 id="purpose">Purpose</h2>
 <p>Build a staged alert management plan from desired alert resources.</p>
 <h2 id="when-to-use">When to use</h2>

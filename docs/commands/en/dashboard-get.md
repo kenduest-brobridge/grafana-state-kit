@@ -3,6 +3,7 @@
 Pass a UID from dashboard list to print the JSON draft. Add `--output` to save a new file. The legacy `--dashboard-uid` form still requires `--output`. Drafts can include query text, so protect terminal and CI logs.
 
 ```bash
+# Print the dashboard draft.
 grafana-util dashboard get cpu-main --profile dev
 ```
 

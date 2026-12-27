@@ -948,7 +948,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="補充說明">補充說明</h2>
 <p>JSON 列出新增、變更、刪除與未知的名稱。即使摘要相同，版本改變也會列為變更。資料不足或權限遭拒時，即使指定完整可見，仍以非零狀態退出。</p>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util status resource diff --before before.json --after after.json</code></pre>
+<pre><code># 比對兩份本機資源快照。
+grafana-util status resource diff --before before.json --after after.json</code></pre>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="resource.html">resource</a></li><li><a href="resource-export.html">resource export</a></li></ul>
 

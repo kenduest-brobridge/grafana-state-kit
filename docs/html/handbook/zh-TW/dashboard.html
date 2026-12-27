@@ -980,10 +980,13 @@ grafana-util dashboard edit-live --profile prod --dashboard-uid cpu-main --outpu
 <ul><li>想先確認某個 panel 是不是吃到正確的變數與 data source</li><li>想在變更前先看 dashboard 依賴與查詢結構</li></ul>
 <h2 id="備份與分享">備份與分享</h2>
 <p>備份時保留完整目錄。只分享一張面板時，用 <code>--dashboard-uid</code> 選擇面板，<code>--model</code> 可選 <code>classic</code> 或 <code>v2</code>。預設保留資料來源，加入 <code>--share-externally</code> 讓接收者匯入時重新選擇。指定 v2 需要目標 API 支援。</p>
-<pre><code>grafana-util dashboard export --profile dev --output-dir ./dashboards
+<pre><code># 備份 dev 的面板。
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+# 分享單張面板，讓接收者選擇資料來源。
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out</code></pre>
 <p>搬移到不同組織時，可在單一目標組織的非互動匯入中指定固定 UID 對應。下例以 Classic 匯入，依索引還原資料夾。檢查結果後才移除 <code>--dry-run</code>。若目標由佈建檔或 Git Sync 管理，請修改原始來源。</p>
-<pre><code>grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run</code></pre>
+<pre><code># 取代面板前預覽資料夾位置與 UID 對應。
+grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run</code></pre>
 <p>重跑相同預覽可確認 <code>no_change</code>。對應只在記憶體生效，<code>dashboard diff</code> 仍比對原始備份。<code>--ignore-version</code> 只略過頂層版本，仍會顯示資料夾與 UID 差異。</p>
 <table><thead><tr><th>目錄</th><th>用途</th><th>選擇方式</th></tr></thead><tbody><tr><td><code>raw/</code></td><td>Classic 還原</td><td>配合索引和資料夾清單使用。</td></tr><tr><td><code>resource-v1/</code>、<code>resource-v2/</code></td><td>原生備份</td><td><code>--native</code> 加存可用的穩定格式。原生匯入只接受 v2，詳見<a href="../../commands/zh-TW/dashboard-import.html">自動選擇規則</a>。</td></tr><tr><td><code>share/</code></td><td>單張分享</td><td>檔案可能包含查詢和自訂欄位，交付前先檢查。</td></tr><tr><td><code>prompt/</code></td><td><strong>UI 匯入</strong></td><td>供 Grafana 上傳 JSON。已有檔案可用 <a href="../../commands/zh-TW/dashboard-convert-raw-to-prompt.html">raw-to-prompt</a> 轉換。</td></tr><tr><td><code>provisioning/</code></td><td><strong>檔案配置</strong></td><td>供 Grafana 用其內建配置系統從磁碟讀取 Dashboard。</td></tr></tbody></table>
 <p>如果您對 <code>dashboard export</code> 加上 <code>--include-history</code>，匯出樹就會在每個 org 範圍下多出一個 <code>history/</code> 子目錄。當您使用 <code>--all-orgs</code> 時，每個匯出的 org root 都會各自有一份 history 樹。</p>

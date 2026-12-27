@@ -944,7 +944,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="root">Root</h2>
 <p>單筆變數或規則可用 <a href="workspace-import-resource.html">import-resource</a>。一般儀表板、資料來源或告警備份可直接用各自的 import 指令加 <code>--dry-run</code>。</p>
 <p>批次操作先看預覽，確認後再執行第二行寫入 Grafana。兩步請使用同一個 profile。</p>
-<pre><code>grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+<pre><code># 比對目錄和 lab，儲存計畫。
+grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+# 將已儲存的計畫寫入 lab。
 grafana-util workspace apply --live plan.json --profile lab</code></pre>
 <p>計畫檔可能包含敏感內容，請妥善保存。需要找檔案時用 <code>scan</code>，要額外檢查時用 <code>test</code>。一般使用不用填審核人、備註或執行 CI 交接與打包。Git Sync 或由檔案管理的儀表板請修改原始來源。</p>
 <h2 id="scan"><code>scan</code></h2>

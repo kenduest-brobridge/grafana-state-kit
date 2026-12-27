@@ -31,7 +31,9 @@ On Grafana 13.4.1, `variables` and the three App Platform rule kinds return iden
 
 ## Examples
 ```bash
+# Read the region variable by name.
 grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+# Inspect the cpu-high rule.
 grafana-util status resource get app-alert-rules/cpu-high --profile lab --api-mode v1beta1 --output-format json
 ```
 

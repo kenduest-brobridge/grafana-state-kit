@@ -951,7 +951,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </section>
 <p>使用 <code>--output-format json</code> 時，即使所有項目都相同，標準輸出也只包含一份 JSON 文件。</p>
 <p>目錄可直接指定，也可沿用 <code>--diff-dir</code>。兩種寫法只能選一種。</p>
-<pre><code>grafana-util datasource diff ./datasources --profile dev --output-format json</code></pre>
+<pre><code># 比對 dev 的資料來源設定。
+grafana-util datasource diff ./datasources --profile dev --output-format json</code></pre>
 <h2 id="用途">用途</h2>
 <p>比較本地 bundle 中的 datasource inventory 與線上 Grafana，並輸出給操作人員看的 diff 報告。</p>
 <h2 id="何時使用">何時使用</h2>

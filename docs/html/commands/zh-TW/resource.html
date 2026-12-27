@@ -955,10 +955,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <ul><li>先用 <code>status resource describe</code> 看各 kind 的 selector 格式與 endpoint 形狀。</li><li>先用 <code>status resource kinds</code> 看目前支援哪些 live resource kinds。</li><li>需要盤點某一類資源時，用 <code>status resource list &lt;kind&gt;</code>。</li><li>使用 <code>status resource get &lt;kind&gt;/&lt;identity&gt;</code> 讀取單筆資料。可用欄位依資源種類而異。</li></ul>
 <h2 id="匯出清單與離線比對">匯出清單與離線比對</h2>
 <p>用不含機密的 <code>--source-id</code> 代表同一個實例、組織與讀取權限範圍。任一項改變時請換代號。離線比對會檢查代號、namespace 和資源種類是否一致，無法向伺服器核實代號。每次讀取請指定新檔名。</p>
-<pre><code>grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+<pre><code># 儲存 dev 的變數摘要。
+grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+# 儲存變數基準快照。
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file before.json
+# 再次擷取相同範圍以供比對。
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file after.json
+# 比對兩份本機資源快照。
 grafana-util status resource diff --before before.json --after after.json
+# 匯出 lab 的記錄規則。
 grafana-util status resource export recording-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json</code></pre>
 <p>目前可匯出 <code>variables</code>（auto 或 v2），以及須指定 v1beta1 的 <code>app-alert-rules</code>、<code>recording-rules</code>、<code>rule-sequences</code>。檔案經過遮蔽，不可匯入。保留名稱、UID、資料夾、資源版本，並依種類列出變數型別、規則暫停狀態與運算式數量，或序列內的規則數。查詢、任意標籤、自由註解與連線憑證均排除。分享前仍請檢查識別資料。</p>
 <p>API 讀取失敗時，程式以非零狀態退出，只寫入失敗紀錄，不留部分清單。存取遭拒標記為 <code>unauthorized</code>，其他讀取錯誤標記為 <code>unknown</code>。排除問題後請換新檔名重試。離線 diff 輸出 JSON，只比較可見清單和版本。確定有變更（<code>changed</code>）或無變更（<code>unchanged</code>）時退出碼為 0。消失的名稱預設列為 <code>unknown</code>。若確認兩次都有完整讀取權限，可加 <code>--full-visibility</code> 將消失的名稱列為 <code>deleted</code>。資料不足、檔案無效或範圍不一致時退出碼非零。</p>

@@ -217,11 +217,13 @@ grafana-util datasource list --profile prod
 Look up exact syntax for a command family:
 
 ```bash
-# Run this example command.
+# List public command paths.
 grafana-util --help-flat
+# Find dashboard operations.
 grafana-util dashboard --help
+# Check import arguments before restoring.
 grafana-util dashboard import --help
-# Run this example command.
+# Find profile management commands.
 grafana-util config profile --help
 ```
 

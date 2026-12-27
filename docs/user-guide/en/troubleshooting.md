@@ -51,8 +51,11 @@ When a command fails or behaves unexpectedly, use these techniques to look under
 Check the command's options, then test connectivity and inventory access. A successful health check does not guarantee permission to list dashboards.
 
 ```bash
+# Check the available list options.
 grafana-util dashboard list --help
+# Verify connectivity using the dev profile.
 grafana-util config profile validate --profile dev --live
+# Check dashboard read access in dev.
 grafana-util dashboard list --profile dev
 ```
 

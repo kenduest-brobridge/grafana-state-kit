@@ -27,7 +27,9 @@ On Grafana 13.4.1, `variables` and the three App Platform rule kinds return iden
 
 ## Examples
 ```bash
+# List v2 variables in lab.
 grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+# List app alert rules through the preview API.
 grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json
 ```
 

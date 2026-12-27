@@ -950,8 +950,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="cli-診斷與調修">CLI 診斷與調修</h2>
 <h3 id="1-核對命令和連線">1. 核對命令和連線</h3>
 <p>先看該命令的參數，再分別檢查連線與資源讀取權限。健康檢查通過仍可能無法列出面板。</p>
-<pre><code>grafana-util dashboard list --help
+<pre><code># 確認清單的可用參數。
+grafana-util dashboard list --help
+# 以 dev 設定確認連線。
 grafana-util config profile validate --profile dev --live
+# 確認 dev 的面板讀取權限。
 grafana-util dashboard list --profile dev</code></pre>
 <h3 id="2-常見錯誤與快速修補">2. 常見錯誤與快速修補</h3>
 <table><thead><tr><th>症狀</th><th>常見原因</th><th>建議修補方式</th></tr></thead><tbody><tr><td><code>401 Unauthorized</code></td><td>token 或帳密無效</td><td>檢查 profile、環境變數、或實際輸入的憑證</td></tr><tr><td><code>403 Forbidden</code></td><td>credential 有效，但權限不足</td><td>確認角色/權限，或改用更廣的管理員憑證</td></tr><tr><td><code>Connection Refused</code></td><td>URL 錯誤或網路阻擋</td><td>驗證 <code>--url</code> 與 Grafana 網路可達性</td></tr><tr><td><code>Timeout</code></td><td>estate 太大或後端太慢</td><td>增加 <code>--timeout</code>，必要時先縮小 scope</td></tr></tbody></table>

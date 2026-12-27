@@ -1,6 +1,16 @@
 # Architecture & Design Principles
 
-Choose the operation first. A dashboard backup, a Grafana UI handoff and a batch change need different files. A single export or import can run directly with a connection profile.
+## Who It Is For
+
+Engineers backing up Grafana, sharing one dashboard or moving resources between organizations.
+
+## Primary Goals
+
+Choose the right export format and identify which command writes to Grafana. A single export or import can run directly with a connection profile.
+
+## Before / After
+
+Before a move, record the source UID, folder and datasource references. After import, compare the target with the backup or repeat the mapped preview.
 
 ## What reads and what writes
 
@@ -19,7 +29,11 @@ Choose the operation first. A dashboard backup, a Grafana UI handoff and a batch
 - Native `resource-v1/` and `resource-v2/` contain API objects. The native importer accepts v2. A combined raw and v2 backup normally selects v2 after a collection probe. A missing collection (404) permits Classic fallback when raw is present. A missing individual dashboard can mean create. Permission errors and server failures stop the probe.
 - Explicit v2 selection requires that API. Classic-only options such as `--ensure-folders` select Classic in auto mode. See [dashboard import](../../commands/en/dashboard-import.md) for namespace and routing rules.
 
-## What a preview guarantees
+## What success looks like
+
+The target UID and folder match the intended destination. Repeating the same Classic update preview reports `no_change` for unchanged dashboards.
+
+## Failure checks
 
 A preview cannot reserve a revision or prove write access. Check the organization, folder, UID and datasource references. For dashboards managed by file provisioning or Git Sync, change the owning source. After a partial failure, read back the interrupted item and preview again before retrying.
 

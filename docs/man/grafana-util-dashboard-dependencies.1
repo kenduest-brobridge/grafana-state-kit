@@ -8,13 +8,16 @@ grafana\-util\-dashboard\-dependencies \- Inspect relationships between dashboar
 Inspect relationships between dashboards, variables, datasources and alerts from Grafana or a local export.
 .PP
 Use this command for dependency graphs. For tables, query inventories or governance reports, use dashboard summary.
+.SH BEFORE / AFTER
+.PP
+Start with a dashboard tree or saved reports. The resulting graph shows which dashboards depend on each datasource.
 .SH COMMON OPTIONS
 .IP \(bu 2
 Use \-\-profile or \-\-url for live data, or \-\-input\-dir for local files.
 .IP \(bu 2
 \-\-input\-format accepts raw, provisioning or git\-sync. Select \-\-input\-type raw or \-\-input\-type source for mixed roots.
 .IP \(bu 2
-Reuse saved reports with \-\-governance and \-\-queries. Add alert relationships with \-\-alert\-contract.
+Pass the governance\-json and queries\-json reports from dashboard summary to \-\-governance and \-\-queries, respectively. Add alert relationships with \-\-alert\-contract.
 .IP \(bu 2
 \-\-output\-format accepts text, json, mermaid or dot.
 .IP \(bu 2
@@ -28,7 +31,17 @@ grafana-util dashboard dependencies --profile dev --output-format mermaid
 .PP
 Inspect relationships between dashboards, variables, datasources and alerts from Grafana or a local export.
 .EX
+# Inspect dependencies offline.
+.EE
+.PP
+Inspect relationships between dashboards, variables, datasources and alerts from Grafana or a local export.
+.EX
 grafana-util dashboard dependencies --input-dir ./dashboards/raw --output-format text
+.EE
+.PP
+Inspect relationships between dashboards, variables, datasources and alerts from Grafana or a local export.
+.EX
+# Read provisioned dashboards and emit JSON.
 .EE
 .PP
 Inspect relationships between dashboards, variables, datasources and alerts from Grafana or a local export.

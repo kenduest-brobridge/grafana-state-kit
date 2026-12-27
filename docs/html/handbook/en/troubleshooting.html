@@ -952,8 +952,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>When a command fails or behaves unexpectedly, use these techniques to look under the hood.</p>
 <h3 id="1-check-syntax-and-access-separately">1. Check syntax and access separately</h3>
 <p>Check the command&#x27;s options, then test connectivity and inventory access. A successful health check does not guarantee permission to list dashboards.</p>
-<pre><code>grafana-util dashboard list --help
+<pre><code># Check the available list options.
+grafana-util dashboard list --help
+# Verify connectivity using the dev profile.
 grafana-util config profile validate --profile dev --live
+# Check dashboard read access in dev.
 grafana-util dashboard list --profile dev</code></pre>
 <h3 id="2-common-errors-and-fast-fixes">2. Common errors and fast fixes</h3>
 <table><thead><tr><th>Symptom</th><th>Probable Cause</th><th>Fix</th></tr></thead><tbody><tr><td><code>401 Unauthorized</code></td><td>Invalid token or user/password</td><td>Check your profile or environment variables</td></tr><tr><td><code>403 Forbidden</code></td><td>Credential is valid but lacks required scope</td><td>Verify role/permissions or retry with broader admin credentials</td></tr><tr><td><code>Connection Refused</code></td><td>Wrong URL or firewall/network block</td><td>Verify <code>--url</code> and network reachability to Grafana</td></tr><tr><td><code>Timeout</code></td><td>Large estate or slow backend</td><td>Increase <code>--timeout</code> and retry with a narrower scope first</td></tr></tbody></table>

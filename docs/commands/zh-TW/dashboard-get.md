@@ -3,6 +3,7 @@
 使用清單中的 UID 直接印出 JSON 草稿。加 `--output` 另存新檔，舊的 `--dashboard-uid` 仍需搭配 `--output`。輸出可能包含查詢內容，請留意終端與 CI 紀錄。
 
 ```bash
+# 印出面板草稿。
 grafana-util dashboard get cpu-main --profile dev
 ```
 

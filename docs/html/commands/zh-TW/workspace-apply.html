@@ -952,7 +952,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="主要旗標">主要旗標</h2>
 <ul><li><code>--live</code>：指定先前 preview 用 <code>--save-plan</code> 儲存的 JSON。</li><li><code>--allow-folder-delete</code>、<code>--allow-policy-reset</code>：分別允許刪除資料夾、重設通知政策。</li><li><code>--preview-file</code> 搭配 <code>--approve</code>：只輸出本機執行內容。舊腳本可繼續加 <code>--execute-live</code> 寫入。自動搜尋出多個候選檔案時會停止寫入。</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util workspace apply --live plan.json --profile lab</code></pre>
+<pre><code># 將已儲存的計畫寫入 lab。
+grafana-util workspace apply --live plan.json --profile lab</code></pre>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="workspace.html">workspace</a></li><li><a href="workspace-preview.html">workspace preview</a></li><li><a href="workspace.html#ci">workspace ci</a></li></ul>
 

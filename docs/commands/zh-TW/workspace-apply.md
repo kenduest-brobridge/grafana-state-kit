@@ -15,6 +15,7 @@
 
 ## 範例
 ```bash
+# 將已儲存的計畫寫入 lab。
 grafana-util workspace apply --live plan.json --profile lab
 ```
 

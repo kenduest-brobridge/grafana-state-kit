@@ -948,8 +948,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="purpose">Purpose</h2>
 <p>Preview a single native Grafana JSON file. Add <code>--apply</code> to create it. To replace an existing spec, also choose an unused backup path.</p>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util workspace import-resource region.json --profile lab
+<pre><code># Preview the region resource without writing.
+grafana-util workspace import-resource region.json --profile lab
+# Write the region resource to lab.
 grafana-util workspace import-resource region.json --profile lab --apply
+# Back up the current resource before updating it.
 grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json</code></pre>
 <h2 id="input">Input</h2>
 <p>Use <code>dashboard.grafana.app/v2</code> for Variable or <code>rules.alerting.grafana.app/v1beta1</code> for AlertRule, RecordingRule or RuleSequence. The API version in the file selects the route. Status inventories cannot be imported. A minimal example for a custom variable follows.</p>
@@ -969,8 +972,11 @@ grafana-util workspace import-resource region.json --profile lab --apply --backu
 <p>An empty or malformed write response leaves the outcome uncertain even if a subsequent read finds the desired settings. On a conflict or uncertain result, inspect the live object and preview again. The command never retries the write or deletes a resource.</p>
 <h2 id="restore-the-previous-spec">Restore the previous spec</h2>
 <p>Use a new file in an existing private directory. If backup creation fails, no update is sent. Discard incomplete files. After an update, preview the saved spec and confirm the target before restoring. The second backup preserves the state you are replacing.</p>
-<pre><code>grafana-util workspace import-resource previous.json --profile lab
+<pre><code># Preview restoration from the backup.
+grafana-util workspace import-resource previous.json --profile lab
+# Restore the backup and keep a copy of the current state.
 grafana-util workspace import-resource previous.json --profile lab --apply --backup-file before-restore.json
+# Preview restoration from the backup.
 grafana-util workspace import-resource previous.json --profile lab</code></pre>
 <p>The final preview should show <code>unchanged</code>. To detect intervening changes, pass the first command&#x27;s fingerprint with <code>--if-match</code> on the second command.</p>
 <h2 id="related-commands">Related commands</h2>

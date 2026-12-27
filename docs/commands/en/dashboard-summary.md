@@ -7,8 +7,13 @@ Summarize dashboards, variables, datasources and queries from Grafana or a local
 Use `summary` for tables and governance reports. Use [dashboard dependencies](./dashboard-dependencies.md) for Mermaid or DOT graphs. Both commands support live and local inputs.
 
 ```bash
+# Build a governance report from the backup.
 grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json
 ```
+
+## Before / After
+
+Before running the command, choose the organization or export directory. Afterward, use the report to identify dashboards that need a closer look.
 
 ## Key flags
 - `--input-dir` selects a local export directory.

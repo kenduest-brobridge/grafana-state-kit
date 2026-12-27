@@ -5,7 +5,9 @@
 raw 面板未內嵌資料夾資訊時，diff 會依匯出索引和資料夾清單與 Grafana 比對。預設會列出版本差異。加上 `--ignore-version` 只略過 Dashboard 最外層的版本號，仍會比對資料夾及面板外掛版本等內層欄位。
 
 ```bash
+# 比對備份和 dev，包含版本差異。
 grafana-util dashboard diff ./dashboards --profile dev --output-format json
+# 只略過面板頂層版本。
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version
 ```
 

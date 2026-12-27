@@ -941,7 +941,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">When to open this page</p>
-  <ul class="command-intro-list"><li>Use summary for tables and governance reports. Use dashboard dependencies for Mermaid or DOT graphs. Both commands support live and local inputs.</li><li>grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json</li></ul>
+  <ul class="command-intro-list"><li>Use summary for tables and governance reports. Use dashboard dependencies for Mermaid or DOT graphs. Both commands support live and local inputs.</li><li># Build a governance report from the backup.</li><li>grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json</li></ul>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">Who this page is for</p>
@@ -953,7 +953,10 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Summarize dashboards, variables, datasources and queries from Grafana or a local export.</p>
 <h2 id="when-to-use">When to use</h2>
 <p>Use <code>summary</code> for tables and governance reports. Use <a href="dashboard-dependencies.html">dashboard dependencies</a> for Mermaid or DOT graphs. Both commands support live and local inputs.</p>
-<pre><code>grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json</code></pre>
+<pre><code># Build a governance report from the backup.
+grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json</code></pre>
+<h2 id="before-after">Before / After</h2>
+<p>Before running the command, choose the organization or export directory. Afterward, use the report to identify dashboards that need a closer look.</p>
 <h2 id="key-flags">Key flags</h2>
 <ul><li><code>--input-dir</code> selects a local export directory.</li><li><code>--page-size</code>: dashboard search page size.</li><li><code>--concurrency</code>: maximum parallel fetch workers.</li><li><code>--org-id</code>: summarize one explicit Grafana org.</li><li><code>--all-orgs</code>: summarize across visible orgs.</li><li><code>--output-format</code>, <code>--output-file</code>, <code>--interactive</code>, <code>--no-header</code>: output controls.</li><li><code>--report-columns</code>: trim table, csv, or tree-table query output to the selected fields. Use <code>all</code> for the full query-column set.</li><li><code>--list-columns</code>: print the supported <code>--report-columns</code> values and exit.</li><li><code>--progress</code>: show fetch progress.</li></ul>
 <h2 id="examples">Examples</h2>
@@ -972,7 +975,7 @@ grafana-util dashboard summary --url http://localhost:3000 --basic-user admin --
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>On This Page</h2><ul class="toc-list"><li class="toc-level-2"><a href="#purpose"><span class="toc-label">Purpose</span></a></li><li class="toc-level-2"><a href="#when-to-use"><span class="toc-label">When to use</span></a></li><li class="toc-level-2"><a href="#key-flags"><span class="toc-label">Key flags</span></a></li><li class="toc-level-2"><a href="#examples"><span class="toc-label">Examples</span></a></li><li class="toc-level-2"><a href="#related-commands"><span class="toc-label">Related commands</span></a></li><li class="toc-level-2"><a href="#what-success-looks-like"><span class="toc-label">What success looks like</span></a></li><li class="toc-level-2"><a href="#failure-checks"><span class="toc-label">Failure checks</span></a></li></ul></section><section class="sidebar-section"><h2>Related</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/en/dashboard.html" class="sidebar-meta-link">Matching handbook chapter</a></li></ul></section><section class="sidebar-section"><h2>Version</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>Language</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: English</a></li><li><a href="../zh-TW/dashboard-summary.html" class="sidebar-meta-link">Switch to 繁體中文</a></li></ul></section>
+    <section class="sidebar-section"><h2>On This Page</h2><ul class="toc-list"><li class="toc-level-2"><a href="#purpose"><span class="toc-label">Purpose</span></a></li><li class="toc-level-2"><a href="#when-to-use"><span class="toc-label">When to use</span></a></li><li class="toc-level-2"><a href="#before-after"><span class="toc-label">Before / After</span></a></li><li class="toc-level-2"><a href="#key-flags"><span class="toc-label">Key flags</span></a></li><li class="toc-level-2"><a href="#examples"><span class="toc-label">Examples</span></a></li><li class="toc-level-2"><a href="#related-commands"><span class="toc-label">Related commands</span></a></li><li class="toc-level-2"><a href="#what-success-looks-like"><span class="toc-label">What success looks like</span></a></li><li class="toc-level-2"><a href="#failure-checks"><span class="toc-label">Failure checks</span></a></li></ul></section><section class="sidebar-section"><h2>Related</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/en/dashboard.html" class="sidebar-meta-link">Matching handbook chapter</a></li></ul></section><section class="sidebar-section"><h2>Version</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>Language</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: English</a></li><li><a href="../zh-TW/dashboard-summary.html" class="sidebar-meta-link">Switch to 繁體中文</a></li></ul></section>
   </div>
 </aside>
 

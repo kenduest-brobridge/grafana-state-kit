@@ -6,8 +6,11 @@ Preview a single native Grafana JSON file. Add `--apply` to create it. To replac
 
 ## Examples
 ```bash
+# Preview the region resource without writing.
 grafana-util workspace import-resource region.json --profile lab
+# Write the region resource to lab.
 grafana-util workspace import-resource region.json --profile lab --apply
+# Back up the current resource before updating it.
 grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json
 ```
 
@@ -42,8 +45,11 @@ An empty or malformed write response leaves the outcome uncertain even if a subs
 Use a new file in an existing private directory. If backup creation fails, no update is sent. Discard incomplete files. After an update, preview the saved spec and confirm the target before restoring. The second backup preserves the state you are replacing.
 
 ```bash
+# Preview restoration from the backup.
 grafana-util workspace import-resource previous.json --profile lab
+# Restore the backup and keep a copy of the current state.
 grafana-util workspace import-resource previous.json --profile lab --apply --backup-file before-restore.json
+# Preview restoration from the backup.
 grafana-util workspace import-resource previous.json --profile lab
 ```
 

@@ -951,7 +951,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </section>
 <p>使用 <code>--output-format json</code> 時，即使所有項目都相同，標準輸出也只包含一份 JSON 文件。</p>
 <p>目錄可直接指定，也可沿用 <code>--diff-dir</code>。兩種寫法只能選一種。</p>
-<pre><code>grafana-util alert diff ./alerts --profile dev --output-format json</code></pre>
+<pre><code># 比對匯出的告警和 dev 現況。
+grafana-util alert diff ./alerts --profile dev --output-format json</code></pre>
 <p>單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。</p>
 <h2 id="目的">目的</h2>
 <p>比較本機 alert 匯出檔與線上 Grafana 資源的差異。</p>

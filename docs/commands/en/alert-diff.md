@@ -5,6 +5,7 @@ With `--output-format json`, stdout contains a single JSON document even when al
 Pass the directory directly or use `--diff-dir`. Choose one input only.
 
 ```bash
+# Compare exported alerts with dev.
 grafana-util alert diff ./alerts --profile dev --output-format json
 ```
 

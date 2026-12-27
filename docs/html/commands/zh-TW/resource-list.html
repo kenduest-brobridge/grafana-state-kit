@@ -958,7 +958,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>用 <code>grafana-util status resource list preferences --profile lab</code> 查看目前身分可讀的偏好物件。結果只列名稱、命名空間及資源版本，範圍依呼叫者而異。名稱可能識別使用者或團隊，請勿貼到公開紀錄。僅使用 v1，不會自動改查 v1alpha1。</p>
 <p>Grafana 13.4.1 的 <code>variables</code> 與三種 App Platform 規則在所有格式都只列識別資料，排除查詢、<code>spec</code>、狀態和任意註解。單筆查詢請用 <code>metadata.name</code>。Grafana 12.0.10 與 12.4.18 的這些路徑回傳 404。</p>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+<pre><code># 列出 lab 的 v2 變數。
+grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+# 透過預覽版 API 列出應用程式告警規則。
 grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json</code></pre>
 <pre><code># 從本機 Grafana 以表格列出 dashboards。
 grafana-util status resource list dashboards --url http://localhost:3000 --basic-user admin --basic-password admin</code></pre>

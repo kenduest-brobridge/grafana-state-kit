@@ -953,7 +953,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。 只回復規則時，將原始 <code>raw/rules</code> 中要回復的檔案複製到空目錄，以 <code>--replace-existing --dry-run</code> 預覽，避免改動通知設定。</p>
 <p>只搬規則時，指定 <code>./alerts/raw/rules</code> 並加上 <code>--dry-run</code> 預覽。有連結的規則需先還原對應面板，獨立規則可直接搬移。完整匯出可能包含 Grafana 預設的 <code>empty</code> 接收器。若目標缺少該接收器，且備份沒有同名聯絡點，匯入會在寫入前停止。</p>
 <p>目錄可直接指定，也可沿用 <code>--input-dir</code>。兩種寫法只能選一種。以下只做預覽，移除 <code>--dry-run</code> 會嘗試寫入。</p>
-<pre><code>grafana-util alert import ./alerts --profile dev --dry-run --output-format json</code></pre>
+<pre><code># 預覽告警變更，不寫入。
+grafana-util alert import ./alerts --profile dev --dry-run --output-format json</code></pre>
 <p>單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。</p>
 <h2 id="目的">目的</h2>
 <p>用 Grafana API 匯入 alert 資源 JSON 檔。</p>

@@ -958,10 +958,12 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Classic 和原生 v2 匯入會先檢查引用的 Library Panel。缺少時請先在目標還原，權限不足則表示無法查證。匯入面板不會建立 Library Panel 或 Alert 規則。</p>
 <p>原生 v2 新增及更新時，預覽與匯入都會核對 DataQuery 的固定資料來源 UID 和類型。請使用目前組織與目標 namespace 相符的 profile。<code>${source}</code> 等變數引用會保留，搬移後請確認目標環境的變數選項。</p>
 <p>目錄可直接指定，也可沿用 <code>--input-dir</code>。兩種寫法只能選一種。以下只做預覽，移除 <code>--dry-run</code> 會嘗試寫入。</p>
-<pre><code>grafana-util dashboard import ./dashboards --profile dev --dry-run --output-format json</code></pre>
+<pre><code># 預覽匯入 dev 的面板。
+grafana-util dashboard import ./dashboards --profile dev --dry-run --output-format json</code></pre>
 <p>單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。</p>
 <p>目標缺少資料來源 UID 時，工具會依匯出清單比對名稱與類型，找到唯一候選才提示。確認目標後，用 <code>--map-datasource OLD=NEW</code> 指定對應，多組可重複指定。這會在記憶體中替換 Classic 的固定資料來源 UID 或原生 v2 DataQuery 引用，每個引用只替換一次。查詢文字、名稱、<code>$ds</code> 和 <code>[[ds]]</code> 等變數與備份原檔都保持不變。正式匯入也要帶相同對應。一次處理一個組織，不可搭配 <code>--interactive</code> 或 <code>--use-export-org</code>。</p>
-<pre><code>grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run</code></pre>
+<pre><code># 預覽 stage 的固定資料來源 UID 對應。
+grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run</code></pre>
 <p>匯入後要核對改綁結果，請用相同對應加上 <code>--replace-existing</code> 再預覽一次。<code>dashboard diff</code> 直接比較原始備份，因此仍可能列出資料來源 UID 的差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。</p>
 <p>Classic 使用 <code>--replace-existing</code> 或 <code>--update-existing-only</code> 更新時，若內容與資料夾相同，會顯示 <code>no_change</code> 並略過寫入。備份的數字 ID 和版本號不同不會觸發更新。</p>
 <p>從 raw 匯出新增面板時，加上 <code>--ensure-folders</code> 可依 <code>index.json</code> 和 <code>folders.json</code> 還原資料夾。省略此選項時，沒有資料夾資訊的面板可能落在 General。明確指定的 <code>--import-folder-uid</code> 優先。可在 JSON 預覽中比較 <code>sourceFolderPath</code> 和 <code>folderPath</code>。</p>

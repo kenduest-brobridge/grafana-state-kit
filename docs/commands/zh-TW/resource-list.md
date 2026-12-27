@@ -27,7 +27,9 @@ Grafana 13.4.1 的 `variables` 與三種 App Platform 規則在所有格式都�
 
 ## 範例
 ```bash
+# 列出 lab 的 v2 變數。
 grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+# 透過預覽版 API 列出應用程式告警規則。
 grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json
 ```
 

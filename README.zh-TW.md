@@ -215,11 +215,13 @@ grafana-util datasource list --profile prod
 查某個 command family 的精確語法：
 
 ```bash
-# 執行這個範例指令。
+# 列出公開命令路徑。
 grafana-util --help-flat
+# 查看面板操作。
 grafana-util dashboard --help
+# 還原前確認匯入參數。
 grafana-util dashboard import --help
-# 執行這個範例指令。
+# 查看連線設定管理命令。
 grafana-util config profile --help
 ```
 

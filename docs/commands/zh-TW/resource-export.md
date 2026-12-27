@@ -16,6 +16,7 @@ Grafana 13.4.1 提供 variables、app-alert-rules、recording-rules 與 rule-seq
 
 ## 範例
 ```bash
+# 儲存應用程式告警規則快照。
 grafana-util status resource export app-alert-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json
 ```
 

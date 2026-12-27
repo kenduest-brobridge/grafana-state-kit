@@ -31,7 +31,9 @@ Grafana 13.4.1 的 `variables` 與三種 App Platform 規則在所有格式都�
 
 ## 範例
 ```bash
+# 依名稱讀取 region 變數。
 grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+# 查看 cpu-high 規則。
 grafana-util status resource get app-alert-rules/cpu-high --profile lab --api-mode v1beta1 --output-format json
 ```
 

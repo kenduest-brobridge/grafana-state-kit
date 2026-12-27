@@ -115,6 +115,7 @@ If preview shows an unexpected operation count, ordering shape, or blocked reaso
 For a single resource type, start with its own `import --dry-run`. For batches, optionally inspect inputs with `workspace scan` or `workspace test`, then save a preview.
 
 ```bash
+# Save a preview of changes in the current directory.
 grafana-util workspace preview . --fetch-live --profile lab --save-plan plan.json
 ```
 

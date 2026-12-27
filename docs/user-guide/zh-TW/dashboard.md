@@ -135,13 +135,16 @@ Dashboard 相關功能主要是為了處理大規模維運而設計：
 備份時保留完整目錄。只分享一張面板時，用 `--dashboard-uid` 選擇面板，`--model` 可選 `classic` 或 `v2`。預設保留資料來源，加入 `--share-externally` 讓接收者匯入時重新選擇。指定 v2 需要目標 API 支援。
 
 ```bash
+# 備份 dev 的面板。
 grafana-util dashboard export --profile dev --output-dir ./dashboards
+# 分享單張面板，讓接收者選擇資料來源。
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
 ```
 
 搬移到不同組織時，可在單一目標組織的非互動匯入中指定固定 UID 對應。下例以 Classic 匯入，依索引還原資料夾。檢查結果後才移除 `--dry-run`。若目標由佈建檔或 Git Sync 管理，請修改原始來源。
 
 ```bash
+# 取代面板前預覽資料夾位置與 UID 對應。
 grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
 ```
 

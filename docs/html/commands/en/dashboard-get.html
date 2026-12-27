@@ -950,7 +950,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <p>Pass a UID from dashboard list to print the JSON draft. Add <code>--output</code> to save a new file. The legacy <code>--dashboard-uid</code> form still requires <code>--output</code>. Drafts can include query text, so protect terminal and CI logs.</p>
-<pre><code>grafana-util dashboard get cpu-main --profile dev</code></pre>
+<pre><code># Print the dashboard draft.
+grafana-util dashboard get cpu-main --profile dev</code></pre>
 <h2 id="purpose">Purpose</h2>
 <p>Get one live dashboard into an API-safe local JSON draft.</p>
 <h2 id="when-to-use">When to use</h2>

@@ -10,7 +10,9 @@ Use this when you need a local export tree for later import, review, diff, Git r
 Use `--dashboard-uid` for one saved dashboard. Choose `--model classic` (default) or `--model v2`. Leave out `--share-externally` to keep datasource references. Add it to prepare datasource selection when importing in Grafana.
 
 ```bash
+# Keep existing datasource references in Classic JSON.
 grafana-util dashboard export --profile lab --dashboard-uid cpu --model classic --output-dir ./out
+# Let the recipient choose datasources during v2 import.
 grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --share-externally --output-dir ./out
 ```
 

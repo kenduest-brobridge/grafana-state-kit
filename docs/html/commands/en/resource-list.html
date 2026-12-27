@@ -958,7 +958,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Use <code>grafana-util status resource list preferences --profile lab</code> to see the preference objects visible to the caller. The v1 API returns a caller-specific view. This command shows names, namespaces and resource versions. Names can identify users or teams. Keep them out of public logs. The CLI does not fall back to v1alpha1.</p>
 <p>On Grafana 13.4.1, <code>variables</code> and the three App Platform rule kinds return identity metadata in every format. They exclude queries, <code>spec</code>, status and arbitrary annotations. Use <code>metadata.name</code> as the identity. Grafana 12.0.10 and 12.4.18 returned 404 for these paths.</p>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+<pre><code># List v2 variables in lab.
+grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+# List app alert rules through the preview API.
 grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json</code></pre>
 <pre><code># List dashboards as a table from a local Grafana.
 grafana-util status resource list dashboards --url http://localhost:3000 --basic-user admin --basic-password admin</code></pre>

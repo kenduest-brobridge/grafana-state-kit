@@ -950,7 +950,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <p>使用清單中的 UID 直接印出 JSON 草稿。加 <code>--output</code> 另存新檔，舊的 <code>--dashboard-uid</code> 仍需搭配 <code>--output</code>。輸出可能包含查詢內容，請留意終端與 CI 紀錄。</p>
-<pre><code>grafana-util dashboard get cpu-main --profile dev</code></pre>
+<pre><code># 印出面板草稿。
+grafana-util dashboard get cpu-main --profile dev</code></pre>
 <h2 id="用途">用途</h2>
 <p>將一個線上儀表板抓取成 API 安全的本地 JSON 草稿。</p>
 <h2 id="何時使用">何時使用</h2>

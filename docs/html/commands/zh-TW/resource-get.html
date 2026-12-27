@@ -959,7 +959,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>用偏好清單回傳的名稱查單筆，例如 <code>grafana-util status resource get preferences/user-example --profile lab</code>。各輸出格式都排除設定值、註解與其他身分細節。名稱可能識別擁有者。此種類不開放快照匯出或工作區匯入。</p>
 <p>Grafana 13.4.1 的 <code>variables</code> 與三種 App Platform 規則在所有格式都只列識別資料，排除查詢、<code>spec</code>、狀態和任意註解。單筆查詢請用 <code>metadata.name</code>。Grafana 12.0.10 與 12.4.18 的這些路徑回傳 404。</p>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+<pre><code># 依名稱讀取 region 變數。
+grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+# 查看 cpu-high 規則。
 grafana-util status resource get app-alert-rules/cpu-high --profile lab --api-mode v1beta1 --output-format json</code></pre>
 <pre><code># 依 UID 取得單一 live dashboard。
 grafana-util status resource get dashboards/cpu-main --url http://localhost:3000 --basic-user admin --basic-password admin</code></pre>

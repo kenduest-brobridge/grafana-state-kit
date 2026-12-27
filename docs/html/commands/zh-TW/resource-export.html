@@ -949,7 +949,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="補充說明">補充說明</h2>
 <p>Grafana 13.4.1 提供 variables、app-alert-rules、recording-rules 與 rule-sequences。API 讀取失敗會寫入不含項目的失敗紀錄並以非零狀態退出。實測 Grafana 12 對應端點回傳 404。</p>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util status resource export app-alert-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json</code></pre>
+<pre><code># 儲存應用程式告警規則快照。
+grafana-util status resource export app-alert-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json</code></pre>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="resource.html">resource</a></li><li><a href="resource-diff.html">resource diff</a></li></ul>
 

@@ -10,6 +10,7 @@ To move only rules, point the command at `./alerts/raw/rules` and preview with `
 Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
 
 ```bash
+# Preview alert changes without writing.
 grafana-util alert import ./alerts --profile dev --dry-run --output-format json
 ```
 

@@ -8,8 +8,11 @@
 
 ## 範例
 ```bash
+# 預覽 region 資源，不寫入。
 grafana-util workspace import-resource region.json --profile lab
+# 將 region 資源寫入 lab。
 grafana-util workspace import-resource region.json --profile lab --apply
+# 更新前備份現有資源。
 grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json
 ```
 
@@ -44,8 +47,11 @@ Variable 使用 `dashboard.grafana.app/v2`，AlertRule、RecordingRule 與 RuleS
 請在已有的私人目錄選用新檔名。備份失敗時不會送出更新，請勿用未完成的檔案還原。更新成功後，先預覽備份並確認目標，再執行還原。第二份備份會保留還原前的狀態。
 
 ```bash
+# 預覽從備份還原的結果。
 grafana-util workspace import-resource previous.json --profile lab
+# 還原備份並保存還原前的狀態。
 grafana-util workspace import-resource previous.json --profile lab --apply --backup-file before-restore.json
+# 預覽從備份還原的結果。
 grafana-util workspace import-resource previous.json --profile lab
 ```
 

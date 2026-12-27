@@ -5,6 +5,7 @@
 目錄可直接指定，也可沿用 `--diff-dir`。兩種寫法只能選一種。
 
 ```bash
+# 比對 dev 的資料來源設定。
 grafana-util datasource diff ./datasources --profile dev --output-format json
 ```
 

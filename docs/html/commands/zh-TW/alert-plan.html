@@ -950,7 +950,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <p>用目標目錄預覽告警變更，可加 <code>--save-plan</code> 另存新檔，保留終端輸出。舊的 <code>--desired-dir</code> 仍可用。計畫可能含敏感資料，請妥善保管。確認後才使用 <a href="alert-apply.html">alert apply</a> 加 <code>--approve</code> 寫入支援的規則更新。</p>
-<pre><code>grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json</code></pre>
+<pre><code># 儲存告警變更計畫。
+grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json</code></pre>
 <h2 id="目的">目的</h2>
 <p>根據目標 alert 資源建立一份暫存的 alert 管理計畫。</p>
 <h2 id="使用時機">使用時機</h2>

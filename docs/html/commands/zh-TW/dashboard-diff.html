@@ -951,7 +951,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </section>
 <p>目錄可直接指定，也可沿用 <code>--input-dir</code>。兩種寫法只能選一種。</p>
 <p>raw 面板未內嵌資料夾資訊時，diff 會依匯出索引和資料夾清單與 Grafana 比對。預設會列出版本差異。加上 <code>--ignore-version</code> 只略過 Dashboard 最外層的版本號，仍會比對資料夾及面板外掛版本等內層欄位。</p>
-<pre><code>grafana-util dashboard diff ./dashboards --profile dev --output-format json
+<pre><code># 比對備份和 dev，包含版本差異。
+grafana-util dashboard diff ./dashboards --profile dev --output-format json
+# 只略過面板頂層版本。
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version</code></pre>
 <p>單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。</p>
 <h2 id="用途">用途</h2>

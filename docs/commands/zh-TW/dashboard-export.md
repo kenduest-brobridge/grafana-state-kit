@@ -10,7 +10,9 @@
 用 `--dashboard-uid` 指定已儲存的儀表板，格式可選 `--model classic`（預設）或 `--model v2`。預設保留資料來源參照。若希望在 Grafana 匯入時重選資料來源，加上 `--share-externally`。
 
 ```bash
+# 以 Classic JSON 保留原資料來源引用。
 grafana-util dashboard export --profile lab --dashboard-uid cpu --model classic --output-dir ./out
+# 讓接收者在 v2 匯入時選擇資料來源。
 grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --share-externally --output-dir ./out
 ```
 

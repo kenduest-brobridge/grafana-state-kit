@@ -19,10 +19,15 @@ This namespace is intentionally narrower and more generic than the main operator
 Use a non-secret `--source-id` for one instance, organization and read scope. Choose a different alias if any of them changes. The CLI compares the alias, namespace and resource kind. It cannot verify the alias against the server offline. Choose a new output path for each read.
 
 ```bash
+# Save a variable summary for dev.
 grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+# Save the baseline variable snapshot.
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file before.json
+# Capture the same scope again for comparison.
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file after.json
+# Compare two local resource snapshots.
 grafana-util status resource diff --before before.json --after after.json
+# Export recording rules from lab.
 grafana-util status resource export recording-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json
 ```
 

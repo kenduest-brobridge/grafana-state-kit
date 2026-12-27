@@ -953,11 +953,16 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>查看面板、變數、資料來源與告警之間的關係。可讀取 Grafana 或本機匯出目錄。</p>
 <h2 id="何時使用">何時使用</h2>
 <p>要看依賴關係或畫圖時使用此命令。需要表格、查詢清單或治理報告時，使用 <a href="dashboard-summary.html">dashboard summary</a>。</p>
+<h2 id="採用前後對照">採用前後對照</h2>
+<p>從面板目錄或已儲存的報告產生關聯圖，便能看出每個資料來源有哪些面板使用。</p>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--profile</code> 或 <code>--url</code> 指定線上來源。離線分析用 <code>--input-dir</code>。</li><li><code>--input-format</code> 可選 <code>raw</code>、<code>provisioning</code>、<code>git-sync</code>。混合目錄用 <code>--input-type raw</code> 或 <code>--input-type source</code> 指定來源。</li><li><code>--governance</code> 和 <code>--queries</code> 可重用已保存的報告，<code>--alert-contract</code> 可加入告警關聯。</li><li><code>--output-format</code> 可選 <code>text</code>、<code>json</code>、<code>mermaid</code>、<code>dot</code>。</li><li><code>--output-file</code> 寫入檔案，<code>--also-stdout</code> 同時輸出至終端。<code>--interactive</code> 開啟互動檢視。</li></ul>
+<ul><li><code>--profile</code> 或 <code>--url</code> 指定線上來源。離線分析用 <code>--input-dir</code>。</li><li><code>--input-format</code> 可選 <code>raw</code>、<code>provisioning</code>、<code>git-sync</code>。混合目錄用 <code>--input-type raw</code> 或 <code>--input-type source</code> 指定來源。</li><li>將 <code>dashboard summary</code> 的 <code>governance-json</code> 和 <code>queries-json</code> 報告分別傳給 <code>--governance</code> 和 <code>--queries</code>，用 <code>--alert-contract</code> 加入告警關聯。</li><li><code>--output-format</code> 可選 <code>text</code>、<code>json</code>、<code>mermaid</code>、<code>dot</code>。</li><li><code>--output-file</code> 寫入檔案，<code>--also-stdout</code> 同時輸出至終端。<code>--interactive</code> 開啟互動檢視。</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util dashboard dependencies --profile dev --output-format mermaid
+<pre><code># 以 Mermaid 繪製線上相依關係。
+grafana-util dashboard dependencies --profile dev --output-format mermaid
+# 離線查看相依關係。
 grafana-util dashboard dependencies --input-dir ./dashboards/raw --output-format text
+# 讀取佈建面板並輸出 JSON。
 grafana-util dashboard dependencies --input-dir ./dashboards/provisioning --input-format provisioning --output-format json</code></pre>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="dashboard-export.html">dashboard export</a></li><li><a href="dashboard-diff.html">dashboard diff</a></li><li><a href="dashboard-policy.html">dashboard policy</a></li></ul>
@@ -966,7 +971,7 @@ grafana-util dashboard dependencies --input-dir ./dashboards/provisioning --inpu
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/dashboard.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/dashboard-dependencies.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/dashboard.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/dashboard-dependencies.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

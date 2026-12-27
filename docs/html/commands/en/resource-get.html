@@ -959,7 +959,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Use a name returned by the preferences list, for example <code>grafana-util status resource get preferences/user-example --profile lab</code>. All formats omit preference settings, annotations and owner details outside the object name. Names can identify owners. Snapshot export and workspace import are unavailable for this kind.</p>
 <p>On Grafana 13.4.1, <code>variables</code> and the three App Platform rule kinds return identity metadata in every format. They exclude queries, <code>spec</code>, status and arbitrary annotations. Use <code>metadata.name</code> as the identity. Grafana 12.0.10 and 12.4.18 returned 404 for these paths.</p>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+<pre><code># Read the region variable by name.
+grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+# Inspect the cpu-high rule.
 grafana-util status resource get app-alert-rules/cpu-high --profile lab --api-mode v1beta1 --output-format json</code></pre>
 <pre><code># Fetch one live dashboard by UID.
 grafana-util status resource get dashboards/cpu-main --url http://localhost:3000 --basic-user admin --basic-password admin</code></pre>

@@ -948,7 +948,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="notes">Notes</h2>
 <p>JSON reports added, changed, deleted and unknown names. A version change counts as a change even when the visible summary is identical. Unknown or unauthorized comparisons exit nonzero, including with full visibility.</p>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util status resource diff --before before.json --after after.json</code></pre>
+<pre><code># Compare two local resource snapshots.
+grafana-util status resource diff --before before.json --after after.json</code></pre>
 <h2 id="related-commands">Related commands</h2>
 <ul><li><a href="resource.html">resource</a></li><li><a href="resource-export.html">resource export</a></li></ul>
 

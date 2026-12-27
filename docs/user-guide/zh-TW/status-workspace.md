@@ -113,6 +113,7 @@ Workspace 這組命令處理的是「一包 staged files 能不能進下一個�
 只還原一種資源時，直接使用該資源的 `import --dry-run`。批次作業可以先用 `workspace scan` 或 `workspace test` 檢查輸入，再儲存預覽。
 
 ```bash
+# 儲存目前目錄的變更預覽。
 grafana-util workspace preview . --fetch-live --profile lab --save-plan plan.json
 ```
 

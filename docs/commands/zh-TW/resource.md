@@ -19,10 +19,15 @@
 用不含機密的 `--source-id` 代表同一個實例、組織與讀取權限範圍。任一項改變時請換代號。離線比對會檢查代號、namespace 和資源種類是否一致，無法向伺服器核實代號。每次讀取請指定新檔名。
 
 ```bash
+# 儲存 dev 的變數摘要。
 grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+# 儲存變數基準快照。
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file before.json
+# 再次擷取相同範圍以供比對。
 grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file after.json
+# 比對兩份本機資源快照。
 grafana-util status resource diff --before before.json --after after.json
+# 匯出 lab 的記錄規則。
 grafana-util status resource export recording-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json
 ```
 

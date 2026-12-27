@@ -13,6 +13,7 @@ JSON 列出新增、變更、刪除與未知的名稱。即使摘要相同，版
 
 ## 範例
 ```bash
+# 比對兩份本機資源快照。
 grafana-util status resource diff --before before.json --after after.json
 ```
 

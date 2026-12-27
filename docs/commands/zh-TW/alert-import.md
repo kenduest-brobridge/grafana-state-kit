@@ -10,6 +10,7 @@
 目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
 
 ```bash
+# 預覽告警變更，不寫入。
 grafana-util alert import ./alerts --profile dev --dry-run --output-format json
 ```
 

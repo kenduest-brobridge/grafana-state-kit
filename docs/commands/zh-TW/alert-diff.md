@@ -5,6 +5,7 @@
 目錄可直接指定，也可沿用 `--diff-dir`。兩種寫法只能選一種。
 
 ```bash
+# 比對匯出的告警和 dev 現況。
 grafana-util alert diff ./alerts --profile dev --output-format json
 ```
 

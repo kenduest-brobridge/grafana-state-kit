@@ -13,6 +13,7 @@ JSON reports added, changed, deleted and unknown names. A version change counts 
 
 ## Examples
 ```bash
+# Compare two local resource snapshots.
 grafana-util status resource diff --before before.json --after after.json
 ```
 

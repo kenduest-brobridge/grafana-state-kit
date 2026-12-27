@@ -135,13 +135,16 @@ Common cases:
 Keep the complete directory for backups. For one dashboard, use `--dashboard-uid` and choose `--model classic` or `--model v2`. The default keeps datasource references. Add `--share-externally` to let the recipient choose datasources during Grafana import. Explicit v2 requires the stable API.
 
 ```bash
+# Back up dashboards from dev.
 grafana-util dashboard export --profile dev --output-dir ./dashboards
+# Share one dashboard with selectable datasources.
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
 ```
 
 For a noninteractive move to one organization, map fixed datasource UIDs explicitly. This Classic preview restores folder placement from the index. Review the result before removing `--dry-run`. Change the owning source for file-provisioned or Git Sync dashboards.
 
 ```bash
+# Preview folder placement and UID mapping before replacing dashboards.
 grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
 ```
 

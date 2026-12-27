@@ -7,7 +7,9 @@ For one variable, alert rule, recording rule or rule sequence, use [import-resou
 For a workspace, preview the changes, inspect the summary and apply the saved plan only when ready. The second command writes to Grafana. Use the same profile for both steps.
 
 ```bash
+# Compare the directory with lab and save the plan.
 grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+# Write the saved plan to lab.
 grafana-util workspace apply --live plan.json --profile lab
 ```
 

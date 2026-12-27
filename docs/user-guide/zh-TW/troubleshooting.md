@@ -47,8 +47,11 @@
 先看該命令的參數，再分別檢查連線與資源讀取權限。健康檢查通過仍可能無法列出面板。
 
 ```bash
+# 確認清單的可用參數。
 grafana-util dashboard list --help
+# 以 dev 設定確認連線。
 grafana-util config profile validate --profile dev --live
+# 確認 dev 的面板讀取權限。
 grafana-util dashboard list --profile dev
 ```
 
