@@ -99,7 +99,7 @@ pub(crate) fn extract_placeholder_name(value: &str) -> String {
 }
 
 fn is_generated_input_placeholder(value: &str) -> bool {
-    extract_placeholder_name(value).starts_with("DS_")
+    is_placeholder_string(value) && extract_placeholder_name(value).starts_with("DS_")
 }
 
 /// Purpose: implementation note.

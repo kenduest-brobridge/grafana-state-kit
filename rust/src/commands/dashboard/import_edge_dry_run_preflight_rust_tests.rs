@@ -100,7 +100,12 @@ fn classic_import_keeps_legacy_datasource_variables() {
 #[test]
 fn classic_datasource_names_are_checked_before_preview_and_write() {
     let root = tempdir().unwrap();
-    for reference in [json!("MissingProm"), json!({"name":"MissingProm"})] {
+    for (reference, name) in [
+        (json!("MissingProm"), "MissingProm"),
+        (json!({"name":"MissingProm"}), "MissingProm"),
+        (json!("DS_MissingProm"), "DS_MissingProm"),
+        (json!({"name":"DS_MissingProm"}), "DS_MissingProm"),
+    ] {
         fs::write(
             root.path().join("cpu.json"),
             json!({"uid":"cpu","title":"CPU","schemaVersion":39,
@@ -116,7 +121,7 @@ fn classic_datasource_names_are_checked_before_preview_and_write() {
                     |_, path, _, _| match path {
                         "/api/search" => Ok(Some(json!([]))),
                         "/api/datasources" if available => Ok(Some(
-                            json!([{"name":"MissingProm","uid":"metrics","type":"prometheus"}]),
+                            json!([{"name":name,"uid":"metrics","type":"prometheus"}]),
                         )),
                         "/api/datasources" => Ok(Some(json!([]))),
                         "/api/dashboards/uid/cpu" => Err(api_response(404, path, "missing")),
@@ -133,10 +138,7 @@ fn classic_datasource_names_are_checked_before_preview_and_write() {
                     result.unwrap();
                 } else {
                     let error = result.unwrap_err().to_string();
-                    assert!(
-                        error.contains("MissingProm") && error.contains("cpu"),
-                        "{error}"
-                    );
+                    assert!(error.contains(name) && error.contains("cpu"), "{error}");
                 }
             }
         }

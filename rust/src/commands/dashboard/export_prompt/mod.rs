@@ -318,6 +318,20 @@ mod tests {
     }
 
     #[test]
+    fn generated_input_detection_distinguishes_real_ds_prefixed_references() {
+        for reference in [
+            json!("DS_metrics"),
+            json!({"uid":"DS_metrics"}),
+            json!({"name":"DS_metrics"}),
+        ] {
+            assert!(!is_builtin_datasource_ref(&reference), "{reference}");
+        }
+        for reference in [json!("${DS_METRICS}"), json!({"uid":"${DS_METRICS}"})] {
+            assert!(is_builtin_datasource_ref(&reference), "{reference}");
+        }
+    }
+
+    #[test]
     fn grafana_13_variable_datasource_refs_preserve_raw_roundtrip_and_prompt_boundary() {
         let variables = json!([
             {"name":"instance","type":"query","datasource":{"type":"prometheus","uid":"prom-main"},
