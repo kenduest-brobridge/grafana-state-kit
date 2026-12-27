@@ -1,5 +1,11 @@
 # `grafana-util alert plan`
 
+Preview a desired directory and optionally save a new plan while keeping terminal output. `--desired-dir` remains available. Protect plans as sensitive files. After checking the plan, [alert apply](./alert-apply.md) requires `--approve` and only writes supported rule updates.
+
+```bash
+grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json
+```
+
 ## Purpose
 
 Build a staged alert management plan from desired alert resources.

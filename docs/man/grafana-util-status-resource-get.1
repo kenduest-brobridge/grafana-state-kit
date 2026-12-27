@@ -28,7 +28,12 @@ App Platform namespace, default default
 .PP
 Fetch one supported live Grafana resource by selector.
 .EX
-grafana-util status resource get dashboards/cpu-main --url http://localhost:3000 --basic-user admin --basic-password admin
+grafana-util status resource get variables/region --profile lab --api-mode v2 --output-format json
+.EE
+.PP
+Fetch one supported live Grafana resource by selector.
+.EX
+grafana-util status resource get app-alert-rules/cpu-high --profile lab --api-mode v1beta1 --output-format json
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1)

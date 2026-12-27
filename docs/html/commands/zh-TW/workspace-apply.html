@@ -937,7 +937,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <section class="command-intro">
   <div class="command-intro-grid"><div class="command-intro-block">
   <p class="command-intro-label">這頁在說什麼</p>
-  <p class="command-intro-text">把已審核的 preview 轉成 staged 或 live apply 結果。</p>
+  <p class="command-intro-text">寫入 Dashboard 時會移除備份的數字 ID 與版本號。若計畫顯示目標規則已有註解或通知路由設定，且替換可能清除這些內容，該規則只能預覽。</p>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">適合誰</p>
@@ -946,14 +946,13 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <h2 id="用途">用途</h2>
-<p>把已審核的 preview 轉成 staged 或 live apply 結果。</p>
-<h2 id="適用時機">適用時機</h2>
-<ul><li>當 preview 與 review 都已完成時。</li><li>只有真的準備好動 Grafana 時，才加 <code>--execute-live</code>。</li><li>不要用 live apply 覆蓋 Git Sync-managed 或 file-provisioned dashboards。這類變更應回到擁有 dashboard 的 Git repository/PR 或 provisioning source。</li></ul>
+<p>寫入 Dashboard 時會移除備份的數字 ID 與版本號。若計畫顯示目標規則已有註解或通知路由設定，且替換可能清除這些內容，該規則只能預覽。</p>
+<p>指定的預覽檔不存在時，請確認路徑，或在原本的 <code>workspace preview</code> 指令加上 <code>--save-plan plan.json</code> 重新產生。套用前請先檢查新檔案。CLI 不會改用其他預覽檔。</p>
+<p>用 <code>--live 計畫檔</code> 指定要寫入 Grafana 的預覽。先確認變更與目標 profile。一般使用不必另外執行 review。</p>
 <h2 id="主要旗標">主要旗標</h2>
-<ul><li><code>--preview-file</code></li><li><code>--plan-file</code></li><li><code>--approve</code></li><li><code>--execute-live</code></li><li><code>--approval-reason</code>、<code>--apply-note</code></li><li><code>--output-format</code></li></ul>
+<ul><li><code>--live</code>：指定先前 preview 用 <code>--save-plan</code> 儲存的 JSON。</li><li><code>--allow-folder-delete</code>、<code>--allow-policy-reset</code>：分別允許刪除資料夾、重設通知政策。</li><li><code>--preview-file</code> 搭配 <code>--approve</code>：只輸出本機執行內容。舊腳本可繼續加 <code>--execute-live</code> 寫入。自動搜尋出多個候選檔案時會停止寫入。</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code># 執行這個範例指令。
-grafana-util workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile prod</code></pre>
+<pre><code>grafana-util workspace apply --live plan.json --profile lab</code></pre>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="workspace.html">workspace</a></li><li><a href="workspace-preview.html">workspace preview</a></li><li><a href="workspace.html#ci">workspace ci</a></li></ul>
 
@@ -961,7 +960,7 @@ grafana-util workspace apply --preview-file ./workspace-preview.json --approve -
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#適用時機"><span class="toc-label">適用時機</span></a></li><li class="toc-level-2"><a href="#主要旗標"><span class="toc-label">主要旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="workspace.html" class="sidebar-meta-link">上層命令: workspace</a></li><li><a href="../../handbook/zh-TW/status-workspace.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/workspace-apply.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#主要旗標"><span class="toc-label">主要旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="workspace.html" class="sidebar-meta-link">上層命令: workspace</a></li><li><a href="../../handbook/zh-TW/status-workspace.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/workspace-apply.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

@@ -1,5 +1,17 @@
 # 指令參考
 
+## 依資源選操作
+
+| 資源 | 查詢 | 匯出與比較 | 寫入 |
+| --- | --- | --- | --- |
+| [儀表板](./dashboard.md) | list、get | export、diff | import、publish |
+| [資料來源](./datasource.md) | list、types | export、diff | import、add、modify |
+| [告警](./alert.md) | list 查規則，其他類型用 list-contact-points 等 | export、diff | import 或 plan 後 apply |
+| [權限](./access.md) | user、team、org 下的 list | 依子命令選 export、diff | 使用各子命令的 import 或管理操作 |
+| [新版資源](./resource.md) | kinds、list、get | summary 僅能比對摘要 | 完整原生檔案用 [workspace import-resource](./workspace-import-resource.md) |
+
+前三類可用 `diff PATH` 比對，或用 `import PATH --dry-run` 預覽。移除 `--dry-run` 會嘗試寫入。一般操作可直接使用資源命令，多種資源一起處理才需要 [workspace](./workspace.md)。
+
 ## 語言
 
 - 英文指令說明：[English command reference](../en/index.md)

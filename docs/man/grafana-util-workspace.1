@@ -5,9 +5,7 @@ grafana\-util\-workspace \- workspace scan, test, preview, apply, package, and c
 .SH SYNOPSIS
 .B grafana-util workspace [\fISUBCOMMAND\fR] [\fIOPTIONS\fR]
 .SH DESCRIPTION
-scan, test, preview, package, and apply one local Grafana workspace.
-.PP
-when you already have a local repo root or staged package and want to understand it, validate it, preview the impact, package it for handoff, or apply a reviewed result.
+
 .SH SUBCOMMANDS
 .TP
 .B scan
@@ -26,7 +24,7 @@ turn a reviewed preview into staged or live apply output. Do not use live apply 
 package dashboards, alerts, datasources, and metadata into one local handoff artifact.
 .TP
 .B ci
-expose lower\-level contract checks for CI and automation.
+run optional automation checks for packages, drift and promotion. Use workspace preview and apply for everyday batches.
 .SH SEE ALSO
 \fBgrafana-util\fR(1),
 \fBgrafana-util-status\fR(1),

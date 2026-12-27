@@ -4,6 +4,47 @@ Current AI change log only.
 - Older entry moved to [release-0.14.0-trace-archive.md](archive/release-0.14.0-trace-archive.md).
 - Older entry moved to [ai-changes-archive-2026-10-12.md](archive/ai-changes-archive-2026-10-12.md).
 - Older entries moved to [ai-changes-archive-2026-10-11.md](archive/ai-changes-archive-2026-10-11.md).
+- Older entries moved to [ai-changes-archive-2026-12-26.md](archive/ai-changes-archive-2026-12-26.md).
+
+## 2026-12-27 - Grafana compatibility review
+
+- Added repeatable `dashboard import --map-datasource OLD=NEW` and `dashboard diff --ignore-version`. Classic updates skip unchanged targets after ownership and identity checks. Legacy `[[ds]]` stays dynamic. Classic preview collects independent dependency issues, while v2 panel plugin warnings go to stderr.
+
+- Limited unindexed v2 auto-import to the selected directory, checked alert index identities and sanitized transport URLs. Workspace dashboard writes drop source revisions. Existing alert annotations or routing recorded in the plan prevent a replacement from clearing them.
+
+- Excluded structural rows from Classic plugin requirements while checking nested panels. Missing plugins name the dashboard and plugin. Classic replacement now sends the target revision with forced overwrite disabled.
+
+- Protected Classic creates against matching backup versions, rechecked interactive import targets and made history restore conditional on the live revision. Added datasource and folder identity checks and limited live report diagnostics.
+
+- Verified Classic overwrite targets by UID even on a search miss. Native v2 now checks legacy repository and manager annotations and validates update versions in preview. Added opt-in ownership and repository sync summaries.
+
+- Added shared batch failure reporting and tested selective recovery from prior exports. Native v2 retains its own partial apply report.
+
+- Added native dashboard dependency checks, library panel verification, and a preflight guard for the unbundled empty receiver on older Grafana targets.
+- Fixed trailing text after successful alert and datasource JSON diffs. The binary tests parse all stdout as one document.
+
+- Added shared datasource UID and type checks, indexed folder restoration with conflict detection, relative export relocation, and item versus collection 404 tests for resource lookup.
+
+- Added preferences list/get with minimal identity fields. Relative alert export paths now resolve from the selected root when the working directory changes. Dashboard indexes handle export roots named after a format.
+
+- Scoped live counts and freshness to requested checks. Missing workspace previews now identify the selected file and how to regenerate it.
+
+- Staged dashboard status preserves mixed and scan-unused datasource findings as warnings, including per-item sources.
+
+- Rust status accepts standalone alerts and optional panel links. Routing visibility is advisory. Removed unused-template, mute-timing and zero-default warnings from live and staged inventories.
+
+- Added positional dashboard GET with JSON on stdout and file collision checks before fetching. Dashboard and alert diff/import now resolve indexed export directories and reject mismatched inventories.
+
+- Added dashboard checks for redacted summaries, nested Classic prompts and external v2 query labels. Shared exclusive file creation across JSON and YAML exports. Grouped policy and CI help under Advanced.
+
+- Added direct paths and JSON dry-run output across three resource families, alert list and status resource summary shortcuts, and shared exclusive plan saving. Kept legacy flags and explicit write controls.
+
+- Added guarded single-resource import and recovery. Workspace preview can save JSON separately from terminal output. Live apply accepts an explicit plan and rejects ambiguous automatic selection.
+
+- Added redacted resource inventories and offline comparison. Failed reads retain no partial items. Missing names require explicit visibility confirmation for deletion classification.
+
+- Tightened workspace preflight, datasource identity checks, alert artifact handling, history parsing, paged inventory and credential display.
+- Updated the [live matrix](../../todo/2026-12-26-upstream-review.md), removed cleanup by name, added release advisories, four read-only resource kinds and single-dashboard Classic and v2 sharing.
 
 ## 2026-11-12 - Release 0.14.0 and RPM packaging
 
@@ -123,10 +164,3 @@ Current AI change log only.
 - Impact: Operators can preserve native v1/v2 dashboard envelopes, inspect stable and preview resources with explicit maturity boundaries, and review current Git Sync repository layouts without bypassing source ownership.
 - Rollback/Risk: Medium; new paths are opt-in or read-only, auto fallback is restricted to 404, and classic export/history remain the defaults.
 - Follow-up: Keep beta resources explicit until Grafana promotes their API versions.
-
-## 2026-06-11 - Datasource browse support review split
-- Summary: Moved datasource browse review-evidence projection and safe changed-field filtering into a dedicated support review module while keeping support.rs focused on browse documents, item rows, and detail facts.
-- Tests: cargo test --quiet datasource_browse --features tui; make quality-rust; make quality-architecture; cargo check --quiet --no-default-features --all-targets; python3 scripts/tui_inventory_report.py --json; make quality-ai-workflow
-- Impact: `datasource/browse/support.rs` is now below the architecture warning threshold, reducing the warning list from three files to two without changing public CLI paths, help text, generated docs, or interactive behavior.
-- Rollback/Risk: Low; this is a structural move of existing review projection code covered by focused datasource browse detail/review tests and downstream datasource inspect/snapshot re-export checks.
-- Follow-up: Continue reducing the remaining shared warning-threshold files: review_contract and shared browser session.

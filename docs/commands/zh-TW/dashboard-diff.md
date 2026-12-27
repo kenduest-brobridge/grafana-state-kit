@@ -1,5 +1,17 @@
 # dashboard diff
 
+目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。
+
+raw 面板未內嵌資料夾資訊時，diff 會依匯出索引和資料夾清單與 Grafana 比對。預設會列出版本差異。加上 `--ignore-version` 只略過 Dashboard 最外層的版本號，仍會比對資料夾及面板外掛版本等內層欄位。
+
+```bash
+grafana-util dashboard diff ./dashboards --profile dev --output-format json
+grafana-util dashboard diff ./dashboards --profile dev --ignore-version
+```
+
+單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。
+
+
 ## 用途
 比較本地儀表板檔案與線上 Grafana 儀表板的差異。
 

@@ -942,25 +942,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </section>
 <h2 id="root">Root</h2>
-<p>說明：針對本機 Grafana workspace 進行 scan、test、preview、package 與 apply。</p>
-<p>適用時機：當你手上已經有本機 repo root 或 staged package，想先看懂它、驗證它、預覽影響、打包交接，或在審核後套用它時。</p>
-<p>說明：<code>workspace</code> 是給使用者看的本機 package lane。先用 <code>scan</code> 找輸入，用 <code>test</code> 檢查結構是否安全，用 <code>preview</code> 看會改什麼，只有在審核完成後才用 <code>apply</code>。較低階的 contract 檢查與交接文件放在 <code>ci</code>。</p>
-<p>Git Sync 與 file-provisioned dashboards 都屬於 source-owned。<code>workspace scan</code>、<code>test</code>、<code>preview</code> 可以檢視這些 tree，但 live dashboard 寫入應走 Git repository/PR 或 provisioning workflow，不應用 <code>workspace apply --execute-live</code> 直接覆蓋。</p>
-<p>第一次使用流程：</p>
-<ol><li><code>workspace scan</code></li><li><code>workspace test</code></li><li><code>workspace preview</code></li><li><code>workspace apply</code></li></ol>
-<p>主要輸入：可選的 workspace 路徑、<code>--desired-file</code>、<code>--dashboard-export-dir</code>、<code>--dashboard-provisioning-dir</code>、<code>--alert-export-dir</code>、<code>workspace package</code> 的輸出檔、<code>--target-inventory</code>、<code>--availability-file</code>、<code>--mapping-file</code>、<code>--fetch-live</code>、<code>--live-file</code>、<code>--preview-file</code>、<code>--approve</code>、<code>--execute-live</code> 與 <code>--output-format</code>。</p>
-<p>範例：</p>
-<pre><code># 執行這個範例指令。
-grafana-util workspace scan ./grafana-oac-repo
-# 執行這個範例指令。
-grafana-util workspace test ./grafana-oac-repo --fetch-live --output-format json
-# 執行這個範例指令。
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod
-# 執行這個範例指令。
-grafana-util workspace package ./grafana-oac-repo --output-file ./workspace-package.json
-# 執行這個範例指令。
-grafana-util workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile prod</code></pre>
-<p>相關指令：<code>grafana-util status</code>、<code>grafana-util export</code>、<code>grafana-util config profile</code>。</p>
+<p>單筆變數或規則可用 <a href="workspace-import-resource.html">import-resource</a>。一般儀表板、資料來源或告警備份可直接用各自的 import 指令加 <code>--dry-run</code>。</p>
+<p>批次操作先看預覽，確認後再執行第二行寫入 Grafana。兩步請使用同一個 profile。</p>
+<pre><code>grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+grafana-util workspace apply --live plan.json --profile lab</code></pre>
+<p>計畫檔可能包含敏感內容，請妥善保存。需要找檔案時用 <code>scan</code>，要額外檢查時用 <code>test</code>。一般使用不用填審核人、備註或執行 CI 交接與打包。Git Sync 或由檔案管理的儀表板請修改原始來源。</p>
 <h2 id="scan"><code>scan</code></h2>
 <p>說明：找出本機 workspace 或 staged package 裡有哪些內容。</p>
 <h2 id="test"><code>test</code></h2>
@@ -972,14 +958,17 @@ grafana-util workspace apply --preview-file ./workspace-preview.json --approve -
 <h2 id="package"><code>package</code></h2>
 <p>說明：把 dashboards、alerts、datasources 與 metadata 打包成一份可交接 artifact。</p>
 <h2 id="ci"><code>ci</code></h2>
-<p>說明：提供給 CI 與自動化使用的低階 contract checks。</p>
-<p>子命令：<code>summary</code>、<code>mark-reviewed</code>、<code>audit</code>、<code>input-test</code>、<code>alert-readiness</code>、<code>package-test</code>、<code>promote-test</code>。</p>
+<p>用於檢查套件、環境差異或跨環境部署。一般批次作業可直接使用 workspace preview 和 apply。</p>
+<h3 id="進階自動化">進階自動化</h3>
+<p>有部署流程需求時再用下列檢查。直接操作資源仍有各自的寫入保護。</p>
+<table><thead><tr><th>需求</th><th>指令</th></tr></thead><tbody><tr><td>依政策檢查儀表板摘要</td><td><code>dashboard policy</code></td></tr><tr><td>檢查輸入或告警是否可套用</td><td><code>workspace ci input-test</code>、<code>workspace ci alert-readiness</code></td></tr><tr><td>摘要與建立本機計畫</td><td><code>workspace ci summary</code>、<code>workspace ci plan</code></td></tr><tr><td>記錄審查或比對環境差異</td><td><code>workspace ci mark-reviewed</code>、<code>workspace ci audit</code></td></tr><tr><td>檢查套件或跨環境部署</td><td><code>workspace ci package-test</code>、<code>workspace ci promote-test</code></td></tr></tbody></table>
+<p>用 <code>grafana-util workspace ci --help</code> 查詢選項。記錄審查本身不會寫入 Grafana。</p>
 
 </article>
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#root"><span class="toc-label">Root</span></a></li><li class="toc-level-2"><a href="#scan"><span class="toc-label">scan`</span></a></li><li class="toc-level-2"><a href="#test"><span class="toc-label">test`</span></a></li><li class="toc-level-2"><a href="#preview"><span class="toc-label">preview`</span></a></li><li class="toc-level-2"><a href="#apply"><span class="toc-label">apply`</span></a></li><li class="toc-level-2"><a href="#package"><span class="toc-label">package`</span></a></li><li class="toc-level-2"><a href="#ci"><span class="toc-label">ci`</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/status-workspace.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/workspace.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#root"><span class="toc-label">Root</span></a></li><li class="toc-level-2"><a href="#scan"><span class="toc-label">scan`</span></a></li><li class="toc-level-2"><a href="#test"><span class="toc-label">test`</span></a></li><li class="toc-level-2"><a href="#preview"><span class="toc-label">preview`</span></a></li><li class="toc-level-2"><a href="#apply"><span class="toc-label">apply`</span></a></li><li class="toc-level-2"><a href="#package"><span class="toc-label">package`</span></a></li><li class="toc-level-2"><a href="#ci"><span class="toc-label">ci`</span></a></li><li class="toc-level-3"><a href="#進階自動化"><span class="toc-label">進階自動化</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/status-workspace.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/workspace.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

@@ -58,7 +58,7 @@ profile 的重點是讓日常操作少重打重複參數，不是代表一開始
 
 | 你現在要做的是... | 從這裡開始 | 原因 |
 | :--- | :--- | :--- |
-| 確認一組連線可用 | `status live --output-format yaml` | 唯讀，而且能先暴露 auth、URL 與 scope 問題 |
+| 檢查已儲存的連線 | `config profile validate --profile dev --live` | 驗證設定並查詢 `/api/health`。如需確認資源讀取權限，再跑 `status live` |
 | 快速理解 live Grafana 現況 | `status overview live --output-format interactive` | 先看可瀏覽總覽，再決定要鑽 dashboard、datasource、alert 或 access |
 | 搬移 dashboard 或 datasource | `export`，再 `diff`，最後 dry-run `import` | 保持先 review、再 replay |
 | 自動化一包本地變更 | `workspace scan`，再 `workspace preview`，再 `workspace test` | 先把 staged files 變成可審查 plan，再進 apply |
@@ -221,8 +221,8 @@ grafana-util config profile add dev \
 # 建立一個給 CI 使用的 profile，token 從環境變數讀取。
 grafana-util config profile add ci \
   --url https://grafana.example.com \
-  --token-env GRAFANA_CI_TOKEN \
-  --store-secret os
+  --token-env GRAFANA_CI_TOKEN
+
 ```
 
 ```bash

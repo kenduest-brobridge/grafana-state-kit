@@ -949,12 +949,14 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>使用清單中的 UID 直接印出 JSON 草稿。加 <code>--output</code> 另存新檔，舊的 <code>--dashboard-uid</code> 仍需搭配 <code>--output</code>。輸出可能包含查詢內容，請留意終端與 CI 紀錄。</p>
+<pre><code>grafana-util dashboard get cpu-main --profile dev</code></pre>
 <h2 id="用途">用途</h2>
 <p>將一個線上儀表板抓取成 API 安全的本地 JSON 草稿。</p>
 <h2 id="何時使用">何時使用</h2>
 <p>當您需要把某個線上儀表板複製成本地版本，方便檢視、修補、複製或後續釋出時，使用這個指令。</p>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--dashboard-uid</code>：要抓取的線上 Grafana 儀表板 UID。</li><li><code>--output</code>：將抓回來的草稿寫到這個路徑。</li><li>共用線上旗標：<code>--url</code>、<code>--token</code>、<code>--basic-user</code>、<code>--basic-password</code>、<code>--profile</code>。</li></ul>
+<ul><li><code>grafana-util dashboard get cpu-main --ownership --profile dev</code> 只輸出 UID 與管理來源。<code>git-sync-managed</code> 請回來源儲存庫修改，<code>file-provisioned</code> 請改佈建檔。<code>managed-unknown</code> 表示來源未確認，<code>api-managed</code> 不代表具有寫入權限。此摘要不能搭配 <code>--output</code>。</li><li><code>--dashboard-uid</code>：要抓取的線上 Grafana 儀表板 UID。</li><li><code>--output</code>：將抓回來的草稿寫到這個路徑。</li><li>共用線上旗標：<code>--url</code>、<code>--token</code>、<code>--basic-user</code>、<code>--basic-password</code>、<code>--profile</code>。</li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 將一個線上儀表板抓取成 API 安全的本地 JSON 草稿。
 grafana-util dashboard get --profile prod --dashboard-uid cpu-main --output ./cpu-main.json</code></pre>

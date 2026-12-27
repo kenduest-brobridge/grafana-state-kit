@@ -13,7 +13,24 @@
 - `--api-mode`：`auto`、`legacy`、`v1`、`v2`，或明確的 preview `v1beta1`
 - `--namespace`：App Platform namespace，預設 `default`
 
+## 儲存庫同步狀態
+
+用 `grafana-util status resource list repositories --api-mode v1beta1 --profile lab` 查最近回報的同步狀態與完成時間。Grafana 13.4.1 測得此介面，12.0.0 與 12.4.18 回傳 404。空清單或 `unknown` 都無法確認同步成功。
+
+## 識別資料
+
+Preferences v1 已在 Grafana 13.4.1 驗證。Grafana 12.0.0、12.0.10 和 12.4.18 完成啟動後，此路徑均回傳 404。
+
+用 `grafana-util status resource list preferences --profile lab` 查看目前身分可讀的偏好物件。結果只列名稱、命名空間及資源版本，範圍依呼叫者而異。名稱可能識別使用者或團隊，請勿貼到公開紀錄。僅使用 v1，不會自動改查 v1alpha1。
+
+Grafana 13.4.1 的 `variables` 與三種 App Platform 規則在所有格式都只列識別資料，排除查詢、`spec`、狀態和任意註解。單筆查詢請用 `metadata.name`。Grafana 12.0.10 與 12.4.18 的這些路徑回傳 404。
+
 ## 範例
+```bash
+grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json
+```
+
 ```bash
 # 從本機 Grafana 以表格列出 dashboards。
 grafana-util status resource list dashboards --url http://localhost:3000 --basic-user admin --basic-password admin

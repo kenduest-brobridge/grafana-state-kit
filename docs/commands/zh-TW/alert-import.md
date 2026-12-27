@@ -1,5 +1,21 @@
 # `grafana-util alert import`
 
+匯入完整備份時，檔案的種類和 UID 或名稱必須符合索引。唯一的通知政策樹不需要 UID。若索引已過期，請重新匯出或直接指定要匯入的資源子目錄。
+
+批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。
+只回復規則時，將原始 `raw/rules` 中要回復的檔案複製到空目錄，以 `--replace-existing --dry-run` 預覽，避免改動通知設定。
+
+只搬規則時，指定 `./alerts/raw/rules` 並加上 `--dry-run` 預覽。有連結的規則需先還原對應面板，獨立規則可直接搬移。完整匯出可能包含 Grafana 預設的 `empty` 接收器。若目標缺少該接收器，且備份沒有同名聯絡點，匯入會在寫入前停止。
+
+目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
+
+```bash
+grafana-util alert import ./alerts --profile dev --dry-run --output-format json
+```
+
+單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。
+
+
 ## 目的
 
 用 Grafana API 匯入 alert 資源 JSON 檔。
@@ -12,7 +28,7 @@
 
 ## 主要旗標
 
-- `--input-dir` 指向 `raw/` 匯出目錄。
+- `--input-dir` 可指定完整匯出或 `raw/` 目錄。
 - `--replace-existing` 會更新識別相符的資源。
 - `--dry-run` 預覽匯入流程。
 - `--json` 將 dry-run 輸出呈現為結構化 JSON。
@@ -31,7 +47,7 @@
 
 ## 失敗時先檢查
 
-- `--input-dir` 要指向 `raw/` 目錄，不要只指到上層匯出資料夾。
+- 保留原匯出路徑時，可從其他工作目錄執行比對或匯入。若已改名或搬移備份，請先核對索引路徑與 `raw/` 內容。
 - 如果 dashboard 連動規則有搬動，匯入前先補上 dashboard / panel 對應表。
 - 需要覆蓋既有資源時，記得加 `--replace-existing`。
 

@@ -1,5 +1,5 @@
 # grafana-state-kit
-### 面向 SRE 與維運流程的 review-first Grafana 盤點、workspace 預覽與安全套用工具
+### 用命令列管理 Grafana 儀表板、資料來源、告警與權限
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kenduest-brobridge/grafana-state-kit/ci.yml?branch=main)](https://github.com/kenduest-brobridge/grafana-state-kit/actions)
 [![License](https://img.shields.io/github/license/kenduest-brobridge/grafana-state-kit)](LICENSE)
@@ -7,11 +7,13 @@
 
 [English](./README.md) | 繁體中文
 
-**先看 live state，再進 workspace 預覽、審查差異，最後才 workspace 套用。**
+**查詢資源、備份儀表板，或直接比對本機檔案與 Grafana。**
 
-`grafana-state-kit` 提供 `grafana-util` 這個 Rust CLI，給 Grafana 維運、SRE 與 Dashboard 開發人員使用。它可以協助檢查 live Grafana 資源、封裝本地 workspace、在變更落地前先 workspace 預覽，並在審查後再 workspace 套用到不同環境。它不是單純把 API 包一層，而是把日常 Grafana 工作整理成以 `workspace scan`、`workspace preview` 與 `workspace apply` 為中心的 review-first 流程。
+已設定 dev 連線的話，用 `grafana-util dashboard list --profile dev` 列出儀表板，或用 `grafana-util alert list --profile dev` 查詢告警規則。
 
-這個工具不是單純把 API 包一層，而是把日常常用的狀態查看、匯出匯入、差異比對、工作區預覽、安全套用、不同環境的連線設定檔與認證密鑰處理，整理成一套可以重複執行的流程。要查狀態、備份、比對或套用變更時，不用在不同腳本和手動操作之間切來切去。
+用 `grafana-util dashboard diff ./dashboards/raw --profile dev` 比對匯出目錄。匯入前加 `--dry-run` 檢查變更。
+
+批次作業可選用先看差異再執行的流程（review-first）。用 workspace 預覽（`workspace preview`）檢查變更，再用 workspace 套用（`workspace apply --live`）寫入已儲存的計畫。
 
 開發者前言：
 
@@ -35,10 +37,10 @@ Grafana 本身對 Dashboard Developer、SRE 或內部使用者來說，還沒有
 
 | 你想做什麼 | 先從這裡開始 |
 | :--- | :--- |
-| 確認 Grafana 是否可連線 | `grafana-util status live` |
+| 檢查已儲存的 profile 和 Grafana 健康狀態 | `grafana-util config profile validate --live` |
 | 保存可重複使用的連線設定 | `grafana-util config profile add ...` |
 | 匯出或審查 dashboards | `grafana-util export dashboard`、live review 用 `grafana-util dashboard summary`，本地/匯出審查用 `grafana-util dashboard dependencies` |
-| 套用前先審查本地變更 | `grafana-util workspace scan` 再跑 `workspace preview` |
+| 一次預覽多種資源 | `grafana-util workspace preview` 可加 `--save-plan plan.json`。自動化流程另見 `workspace ci`。 |
 | 處理 alerts 或 route 預覽 | `grafana-util alert plan` 或 `alert preview-route` |
 | 管理 user、team、org 與 service accounts | `grafana-util access ...` |
 

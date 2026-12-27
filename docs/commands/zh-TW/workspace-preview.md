@@ -11,7 +11,7 @@
 
 ## 主要旗標
 
-- 
+- `--save-plan`：另存新 JSON 計畫並在終端保留摘要。若只想儲存顯示內容，改用 `--output-file`。
 - `--desired-file`
 - `workspace package` 的輸出檔、`--target-inventory`、`--mapping-file`、`--availability-file`
 - `--live-file`
@@ -24,7 +24,7 @@
 
 ```bash
 # 執行這個範例指令。
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod
+grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
 ```
 
 ## 相關指令

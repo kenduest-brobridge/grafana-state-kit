@@ -1,6 +1,6 @@
-# Review Grafana changes before you apply them
+# Manage Grafana resources from the command line
 
-Live inventory, export/import, diff, change preview, and safe apply in one workflow. This page keeps the most common entry points; use the jump menu for the full handbook and command index.
+List dashboards and alert rules, back up resources, or compare local files with Grafana. Use workspace preview when you want to inspect a batch of changes together.
 
 - [Start with the handbook](../user-guide/en/index.md)
 - [Open command reference](../commands/en/index.md)

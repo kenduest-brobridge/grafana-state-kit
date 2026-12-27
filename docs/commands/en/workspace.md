@@ -2,39 +2,16 @@
 
 ## Root
 
-Purpose: scan, test, preview, package, and apply one local Grafana workspace.
+For one variable, alert rule, recording rule or rule sequence, use [import-resource](./workspace-import-resource.md). For a dashboard, datasource or alert backup, start with the corresponding domain's import command and `--dry-run`.
 
-When to use: when you already have a local repo root or staged package and want to understand it, validate it, preview the impact, package it for handoff, or apply a reviewed result.
-
-Description: `workspace` is the user-facing local package lane. Start with `scan` to discover inputs, use `test` to check whether they are structurally safe, use `preview` to see what would change, and use `apply` only after review. Use `ci` for lower-level contract checks and handoff documents.
-
-Git Sync and file-provisioned dashboards are source-owned. `workspace scan`, `test`, and `preview` can inspect those trees, but live dashboard writes must go through the Git repository/PR or provisioning workflow rather than `workspace apply --execute-live`.
-
-First-run path:
-
-1. `workspace scan`
-2. `workspace test`
-3. `workspace preview`
-4. `workspace apply`
-
-Key inputs: an optional workspace path, `--desired-file`, `--dashboard-export-dir`, `--dashboard-provisioning-dir`, `--alert-export-dir`, `--target-inventory`, `--availability-file`, `--mapping-file`, `--fetch-live`, `--live-file`, `--preview-file`, `--approve`, `--execute-live`, and `--output-format`.
-
-Examples:
+For a workspace, preview the changes, inspect the summary and apply the saved plan only when ready. The second command writes to Grafana. Use the same profile for both steps.
 
 ```bash
-# Run this example command.
-grafana-util workspace scan ./grafana-oac-repo
-# Run this example command.
-grafana-util workspace test ./grafana-oac-repo --fetch-live --output-format json
-# Run this example command.
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod
-# Run this example command.
-grafana-util workspace package ./grafana-oac-repo --output-file ./workspace-package.json
-# Run this example command.
-grafana-util workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile prod
+grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+grafana-util workspace apply --live plan.json --profile lab
 ```
 
-Related commands: `grafana-util status`, `grafana-util export`, `grafana-util config profile`.
+Keep plans private. Use `scan` to discover files and `test` for additional checks. Reviewer names, approval notes, CI handoff and packaging are optional. Edit Git Sync and file-provisioned dashboards at their source.
 
 ## `scan`
 
@@ -58,4 +35,18 @@ Purpose: package dashboards, alerts, datasources, and metadata into one local ha
 
 ## `ci`
 
-Purpose: expose lower-level contract checks for CI and automation.
+Purpose: run optional automation checks for packages, drift and promotion. Use workspace preview and apply for everyday batches.
+
+### Advanced automation
+
+Use these checks when a deployment needs them. Direct resource commands keep their own write protections.
+
+| Task | Command |
+| --- | --- |
+| Check a dashboard summary against policy | `dashboard policy` |
+| Check inputs or alert readiness | `workspace ci input-test`, `workspace ci alert-readiness` |
+| Build or inspect local plans | `workspace ci summary`, `workspace ci plan` |
+| Record a review or check drift | `workspace ci mark-reviewed`, `workspace ci audit` |
+| Validate a package or promotion | `workspace ci package-test`, `workspace ci promote-test` |
+
+Open `grafana-util workspace ci --help` for options. A review record alone does not write changes to Grafana.

@@ -973,7 +973,7 @@ grafana-util config profile validate --profile prod --live</code></pre>
 <pre><code># Create a reusable production profile with prompt-based secrets.
 grafana-util config profile add prod --url https://grafana.example.com --verify-ssl --basic-user admin --prompt-password --store-secret encrypted-file</code></pre>
 <pre><code># Create a CI profile that reads the token from an environment variable.
-grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN --store-secret os</code></pre>
+grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN</code></pre>
 <pre><code># Print a fully annotated profile template.
 grafana-util config profile example --mode full</code></pre>
 <pre><code># Initialize a fresh grafana-util.yaml in the current checkout.
@@ -1039,7 +1039,7 @@ grafana-util config profile add dev --url http://127.0.0.1:3000 --basic-user adm
 <pre><code># add.
 grafana-util config profile add prod --url https://grafana.example.com --verify-ssl --basic-user admin --prompt-password --store-secret os --set-default</code></pre>
 <pre><code># add.
-grafana-util config profile add stage --url https://grafana-stage.example.com --token-env GRAFANA_STAGE_TOKEN --store-secret encrypted-file --prompt-secret-passphrase</code></pre>
+grafana-util config profile add stage --url https://grafana-stage.example.com --token-env GRAFANA_STAGE_TOKEN</code></pre>
 <p>Notes:</p>
 <ul><li>Default config path: <code>grafana-util.yaml</code></li><li>Default encrypted secret file: <code>.grafana-util.secrets.yaml</code></li><li>Default local key file for encrypted-file without a passphrase: <code>.grafana-util.secrets.key</code></li><li><code>config profile add --store-secret encrypted-file</code> updates the config-directory <code>.gitignore</code> with those helper files when they live under the same directory tree.</li><li>These default secret paths are resolved relative to the config file directory, not a temporary process cwd.</li><li><code>file</code> is the default storage mode.</li><li><code>os</code> and <code>encrypted-file</code> are explicit opt-in modes.</li><li><code>os</code> stores secrets in the macOS Keychain or Linux Secret Service, not in <code>grafana-util.yaml</code>.</li><li><code>os</code> is only supported on macOS and Linux. Headless Linux shells may need <code>password_env</code>, <code>token_env</code>, or <code>encrypted-file</code> instead.</li><li>Prefer profile-backed <code>password_env</code> or <code>token_env</code> entries for repeated automation instead of pasting secrets into every live command.</li></ul>
 <p>Related commands: <code>config profile show</code>, <code>config profile current</code>, <code>config profile example</code>, <code>config profile init</code>.</p>

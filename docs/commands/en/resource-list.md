@@ -13,7 +13,24 @@ Use this when you need a read-only live inventory for one supported resource kin
 - `--api-mode`: `auto`, `legacy`, `v1`, `v2`, or explicit preview `v1beta1`
 - `--namespace`: App Platform namespace, default `default`
 
+## Repository sync status
+
+Use `grafana-util status resource list repositories --api-mode v1beta1 --profile lab` for reported sync states and finish times. The endpoint responded on Grafana 13.4.1 and returned 404 on 12.0.0 and 12.4.18. An empty list or `unknown` cannot confirm success.
+
+## Identity metadata
+
+Preferences v1 was verified on Grafana 13.4.1. Grafana 12.0.0, 12.0.10 and 12.4.18 returned 404 for this endpoint after startup.
+
+Use `grafana-util status resource list preferences --profile lab` to see the preference objects visible to the caller. The v1 API returns a caller-specific view. This command shows names, namespaces and resource versions. Names can identify users or teams. Keep them out of public logs. The CLI does not fall back to v1alpha1.
+
+On Grafana 13.4.1, `variables` and the three App Platform rule kinds return identity metadata in every format. They exclude queries, `spec`, status and arbitrary annotations. Use `metadata.name` as the identity. Grafana 12.0.10 and 12.4.18 returned 404 for these paths.
+
 ## Examples
+```bash
+grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json
+```
+
 ```bash
 # List dashboards as a table from a local Grafana.
 grafana-util status resource list dashboards --url http://localhost:3000 --basic-user admin --basic-password admin

@@ -1,5 +1,11 @@
 # `grafana-util alert plan`
 
+用目標目錄預覽告警變更，可加 `--save-plan` 另存新檔，保留終端輸出。舊的 `--desired-dir` 仍可用。計畫可能含敏感資料，請妥善保管。確認後才使用 [alert apply](./alert-apply.md) 加 `--approve` 寫入支援的規則更新。
+
+```bash
+grafana-util alert plan ./alerts/desired --profile dev --save-plan plan.json
+```
+
 ## 目的
 
 根據目標 alert 資源建立一份暫存的 alert 管理計畫。

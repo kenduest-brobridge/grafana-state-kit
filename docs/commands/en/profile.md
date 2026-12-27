@@ -58,7 +58,7 @@ grafana-util config profile add prod --url https://grafana.example.com --verify-
 
 ```bash
 # Create a CI profile that reads the token from an environment variable.
-grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN --store-secret os
+grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN
 ```
 
 ```bash
@@ -208,7 +208,7 @@ grafana-util config profile add prod --url https://grafana.example.com --verify-
 
 ```bash
 # add.
-grafana-util config profile add stage --url https://grafana-stage.example.com --token-env GRAFANA_STAGE_TOKEN --store-secret encrypted-file --prompt-secret-passphrase
+grafana-util config profile add stage --url https://grafana-stage.example.com --token-env GRAFANA_STAGE_TOKEN
 ```
 
 Notes:

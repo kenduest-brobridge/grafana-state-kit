@@ -7,6 +7,7 @@
 當您需要一個非互動式的線上儀表板清單檢視，且可能想加上解析後的來源或結構化輸出時，使用這個指令。
 
 ## 重點旗標
+- `grafana-util dashboard list --output-columns uid,ownership --profile dev` 每張加查一次管理來源，無須讀取資料來源清單。
 - `--page-size`：儀表板搜尋的每頁筆數。
 - `--org-id`：列出指定的 Grafana org。
 - `--all-orgs`：彙整所有可見 org 的結果。建議使用 Basic auth。

@@ -28,7 +28,12 @@ App Platform namespace, default default
 .PP
 List one supported live Grafana resource kind.
 .EX
-grafana-util status resource list dashboards --url http://localhost:3000 --basic-user admin --basic-password admin
+grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+.EE
+.PP
+List one supported live Grafana resource kind.
+.EX
+grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1)

@@ -18,7 +18,33 @@
     "workspace"
   ],
   "public_flags": {
+    "dashboard get": {
+      "--ownership": ["management source"],
+      "--dashboard-uid": ["<uid>"],
+      "--output": ["<file>"]
+    },
+    "alert plan": {
+      "--save-plan": ["json"]
+    },
+    "alert import": {
+      "--output-format": ["text", "json"]
+    },
+    "workspace preview": {
+      "--save-plan": ["json"]
+    },
+    "workspace apply": {
+      "--live": ["<plan>"]
+    },
+    "workspace import-resource": {
+      "--apply": ["write once"],
+      "--backup-file": ["recovery"],
+      "--if-match": ["fingerprint"]
+    },
+    "dashboard diff": {
+      "--ignore-version": ["top-level version"]
+    },
     "dashboard import": {
+      "--map-datasource": ["<old=new>"],
       "--input-format": [
         "auto",
         "raw",
@@ -30,6 +56,9 @@
       ]
     },
     "dashboard export": {
+      "--dashboard-uid": ["<dashboard_uid>"],
+      "--model": ["classic", "v2"],
+      "--share-externally": ["prepare datasource selection"],
       "--portable-v2": [
         "remove source server metadata from resource-v2 exports"
       ],
@@ -63,6 +92,16 @@
     "status capabilities": {
       "--namespace": ["<namespace>"],
       "--output-format": ["text", "json", "yaml"]
+    },
+    "status resource export": {
+      "--source-id": ["<source_id>"],
+      "--output-file": ["<output_file>"],
+      "--api-mode": ["auto", "v2", "v1beta1"]
+    },
+    "status resource diff": {
+      "--before": ["<before>"],
+      "--after": ["<after>"],
+      "--full-visibility": ["missing names"]
     },
     "status resource list": {
       "--api-mode": [
@@ -149,6 +188,8 @@
   },
   "doc_pages": {
     "alert": "alert.md",
+    "alert list": "alert-list-rules.md",
+    "status resource summary": "resource-export.md",
     "completion": "completion.md",
     "config": "config.md",
     "config profile": "profile.md",

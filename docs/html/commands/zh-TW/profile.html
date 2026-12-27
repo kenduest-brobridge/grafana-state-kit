@@ -965,7 +965,7 @@ grafana-util config profile validate --profile prod --live</code></pre>
 <pre><code># 建立可重複使用的 production profile，並用互動式密碼保存 secret。
 grafana-util config profile add prod --url https://grafana.example.com --verify-ssl --basic-user admin --prompt-password --store-secret encrypted-file</code></pre>
 <pre><code># 建立會從環境變數讀取 token 的 CI profile。
-grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN --store-secret os</code></pre>
+grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN</code></pre>
 <pre><code># 輸出一份註解完整的 profile 範本。
 grafana-util config profile example --mode full</code></pre>
 <pre><code># 在目前 checkout 初始化一份新的 grafana-util.yaml。
@@ -1031,7 +1031,7 @@ grafana-util config profile add dev --url http://127.0.0.1:3000 --basic-user adm
 <pre><code># add。
 grafana-util config profile add prod --url https://grafana.example.com --verify-ssl --basic-user admin --prompt-password --store-secret os --set-default</code></pre>
 <pre><code># add。
-grafana-util config profile add stage --url https://grafana-stage.example.com --token-env GRAFANA_STAGE_TOKEN --store-secret encrypted-file --prompt-secret-passphrase</code></pre>
+grafana-util config profile add stage --url https://grafana-stage.example.com --token-env GRAFANA_STAGE_TOKEN</code></pre>
 <p>說明：</p>
 <ul><li>預設 config path：<code>grafana-util.yaml</code></li><li>預設加密秘密檔：<code>.grafana-util.secrets.yaml</code></li><li><code>encrypted-file</code> 且未設 passphrase 時，預設本地 key file：<code>.grafana-util.secrets.key</code></li><li><code>config profile add --store-secret encrypted-file</code> 若 helper 檔位於 config 目錄樹內，會順手更新該目錄的 <code>.gitignore</code> 以忽略這些檔案。</li><li>這些預設 secret path 都是以 config file 所在目錄為基準，不是用臨時的 process cwd 去算。</li><li><code>file</code> 是預設模式。</li><li><code>os</code> 與 <code>encrypted-file</code> 都是明確 opt-in。</li><li><code>os</code> 模式會把 secret 放進 macOS Keychain 或 Linux Secret Service，而不是寫進 <code>grafana-util.yaml</code>。</li><li><code>os</code> 目前只支援 macOS 與 Linux；如果是 headless Linux shell，通常要改用 <code>password_env</code>、<code>token_env</code> 或 <code>encrypted-file</code>。</li><li>對重複執行的自動化工作，優先把秘密放進 profile 的 <code>password_env</code> 或 <code>token_env</code>，不要把秘密直接貼進每次 live 指令。</li></ul>
 <p>相關指令：<code>config profile show</code>、<code>config profile current</code>、<code>config profile example</code>、<code>config profile init</code>。</p>

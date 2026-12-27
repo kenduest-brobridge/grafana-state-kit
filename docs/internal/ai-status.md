@@ -4,6 +4,44 @@ Current AI-maintained status only.
 - Older entry moved to [release-0.14.0-trace-archive.md](archive/release-0.14.0-trace-archive.md).
 - Older entry moved to [ai-status-archive-2026-10-12.md](archive/ai-status-archive-2026-10-12.md).
 - Older entries moved to [ai-status-archive-2026-10-11.md](archive/ai-status-archive-2026-10-11.md).
+- Older entries moved to [ai-status-archive-2026-12-26.md](archive/ai-status-archive-2026-12-26.md).
+
+## 2026-12-27 - Grafana compatibility review
+
+- Dashboard imports can explicitly map fixed datasource UIDs within one organization. Classic updates skip matching content and folder. Diff stays revision-sensitive by default. Preview groups dependency failures across Classic dashboards. Native v2 checks published panel plugin IDs on a best-effort basis.
+
+- Full alert exports require matching indexed identities. Native single-resource writes need both a matching object response and a matching readback. Classic folder matching reads the source index independently of folder creation.
+
+- Classic import and preview share panel plugin validation. Native v2 preserves plugin configuration without testing availability. Classic updates use the current target revision, including noninteractive imports.
+
+- Import and restore checks apply within one invocation. Separate dry runs do not establish a cross-command lock. Live reports keep HTTP codes and omit server error bodies.
+
+- Dashboard ownership summaries omit raw provenance values. Repository sync queries use only provisioning v1beta1 Repository status. No job history, repository mutations or background probes.
+
+- Classic dashboard, datasource and alert import failures report acknowledged writes on stderr. Read back the interrupted item before recovery.
+
+- Native v2 checks fixed DataQuery sources in the current organization before create or update. Classic and v2 require readable referenced library panels. Rules-only imports use raw/rules and skip notification policy checks.
+
+- Classic preview checks explicit datasource UIDs against the destination. Keep candidate matching advisory. Raw folder membership uses the export index with `--ensure-folders`. Dashboard and folder auto lookup verifies collection availability after a missing item.
+
+- Preferences use v1 metadata reads only. Keep the snapshot and import lists separate from read-only kinds. Treat object names as potentially identifying.
+
+- Live scope is four core domains plus each workflow with explicit input. CI consumers should verify required domain IDs. Staged scope stays fixed.
+
+- Readiness covers inventory. Keep notification delivery checks separate. Alert API errors take precedence over empty counts. Preserve report fields and write checks.
+
+- Engineer CLI checks cover single-org export directories, explicit raw paths, and draft retrieval. Inventory checks compare paths, not file contents. Keep explicit raw input for intentionally selected subsets.
+
+- Keep Grafana share files in their original format. Restore checks rely on recognized content, not filenames. Keep plans and private recovery copies separate from ordinary export writers.
+
+- Keep PATH and legacy input flags mutually exclusive for dashboard, datasource and alert diff/import. Alert plan saves a new JSON file on request. The alert preview abbreviation still means preview-route. Resource summary files cannot be restored.
+
+- Use workspace import-resource for one native document. Keep status exports read-only. Preview is the default and a prior fingerprint is optional.
+
+- Resource review JSON is read-only. Keep the allowlist, source scope and indeterminate diff states separate from import artifacts.
+
+- Matrix pins are 12.0.10, 12.4.18 and 13.4.1. The [review](../../todo/2026-12-26-upstream-review.md) separates runtime coverage from source checks.
+- Follow the [resource roadmap](../../todo/2026-12-26-resource-roadmap.md) for metadata-only reads and dashboard sharing. Recheck approval, paging, profile masking and import preflight on client changes.
 
 ## 2026-11-12 - Release 0.14.0 and RPM packaging
 
@@ -93,9 +131,3 @@ Current AI-maintained status only.
 - Older entries moved to [`ai-status-archive-2026-06-11.md`](/Users/ken/work/grafana-utils/docs/internal/archive/ai-status-archive-2026-06-11.md).
 - Older entries moved to [`ai-status-archive-2026-07-12.md`](/Users/ken/work/grafana-utils/.worktrees/grafana13-all-improvements/docs/internal/archive/ai-status-archive-2026-07-12.md).
 - Older entries moved to [`ai-status-archive-2026-07-17.md`](archive/ai-status-archive-2026-07-17.md).
-
-## 2026-07-17 - Dashboard schema v2 resource import
-- State: Done
-- Scope: explicit resource-v2 dashboard import lane, single-namespace `/apis` mutation contract, operator docs, and command-surface contract
-- Current Update: Review/fix wired the production client entrypoint to the native lane, added strict collection and item/write response validation, lane-specific output columns, structured dry-run JSON, contained source discovery, terminal cancel semantics, secret-safe rendering and partial failures, guarded unknown ownership, stripped server-owned labels, and enforced dry-run-only output selectors.
-- Result: The public CLI now reaches only the namespaced v2 API for resource input, rejects malformed or escaped inputs before mutation, and reports an unchanged live replay as `no_change` on Grafana 13.1.

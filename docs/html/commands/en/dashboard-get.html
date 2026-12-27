@@ -949,12 +949,14 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>Pass a UID from dashboard list to print the JSON draft. Add <code>--output</code> to save a new file. The legacy <code>--dashboard-uid</code> form still requires <code>--output</code>. Drafts can include query text, so protect terminal and CI logs.</p>
+<pre><code>grafana-util dashboard get cpu-main --profile dev</code></pre>
 <h2 id="purpose">Purpose</h2>
 <p>Get one live dashboard into an API-safe local JSON draft.</p>
 <h2 id="when-to-use">When to use</h2>
 <p>Use this when you need a local copy of one live dashboard for review, patching, cloning, or later publish work.</p>
 <h2 id="key-flags">Key flags</h2>
-<ul><li><code>--dashboard-uid</code>: live Grafana dashboard UID to fetch.</li><li><code>--output</code>: write the fetched draft to this path.</li><li>Shared live flags: <code>--url</code>, <code>--token</code>, <code>--basic-user</code>, <code>--basic-password</code>, <code>--profile</code>.</li></ul>
+<ul><li><code>grafana-util dashboard get cpu-main --ownership --profile dev</code> prints only UID and ownership. Edit the repository for <code>git-sync-managed</code> or the provisioning file for <code>file-provisioned</code>. <code>managed-unknown</code> indicates an unidentified manager. <code>api-managed</code> does not guarantee write access. Omit <code>--output</code> for this summary.</li><li><code>--dashboard-uid</code>: live Grafana dashboard UID to fetch.</li><li><code>--output</code>: write the fetched draft to this path.</li><li>Shared live flags: <code>--url</code>, <code>--token</code>, <code>--basic-user</code>, <code>--basic-password</code>, <code>--profile</code>.</li></ul>
 <h2 id="examples">Examples</h2>
 <pre><code># Fetch one live dashboard into an API-safe local JSON draft.
 grafana-util dashboard get --profile prod --dashboard-uid cpu-main --output ./cpu-main.json</code></pre>

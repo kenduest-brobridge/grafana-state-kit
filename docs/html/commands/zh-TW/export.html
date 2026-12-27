@@ -937,20 +937,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <section class="command-intro">
   <div class="command-intro-grid"><div class="command-intro-block">
   <p class="command-intro-label">這頁在說什麼</p>
-  <p class="command-intro-text">grafana-util export 是給常見備份與本地 inventory 擷取工作的 task-first 入口。</p>
-</div>
-<div class="command-intro-block">
-  <p class="command-intro-label">什麼時候看這頁</p>
-  <ul class="command-intro-list"><li>當你的工作就是單純匯出或備份，而不想一開始就進入 domain-heavy 的進階樹時，請先用這個 namespace。</li></ul>
+  <p class="command-intro-text">匯出 Grafana 資源供備份、遷移或查詢。用 CLI 還原儀表板時，請使用 raw 檔案。分享檔、摘要與備份請分開保存。</p>
 </div>
 </div>
 </section>
 <h2 id="用途">用途</h2>
-<p><code>grafana-util export</code> 是給常見備份與本地 inventory 擷取工作的 task-first 入口。</p>
-<h2 id="何時使用">何時使用</h2>
-<p>當你的工作就是單純匯出或備份，而不想一開始就進入 domain-heavy 的進階樹時，請先用這個 namespace。</p>
-<h2 id="說明">說明</h2>
-<p><code>export</code> 故意保持狹窄。它只是包住既有的 domain export 流程，不改變底層行為，讓第一次使用的人不用先理解整棵 <code>dashboard</code>、<code>alert</code>、<code>datasource</code>、<code>access</code> 命令樹。</p>
+<p>匯出 Grafana 資源供備份、遷移或查詢。用 CLI 還原儀表板時，請使用 raw 檔案。分享檔、摘要與備份請分開保存。</p>
+<h2 id="哪些檔案能用來還原">哪些檔案能用來還原？</h2>
+<table><thead><tr><th>檔案</th><th>使用方式</th></tr></thead><tbody><tr><td>儀表板 <code>raw/</code> 或原生 <code>resource-v2/</code> 匯出</td><td>保留索引、資料夾資訊與目錄結構。用 <a href="dashboard-import.html">dashboard import</a> 加 <code>--dry-run</code> 預覽。</td></tr><tr><td>儀表板 <code>prompt/</code> 或 <code>share/</code></td><td>透過 Grafana 選擇目標資料來源。分享檔可能已移除資料夾或資料來源關聯，請另留原始備份。</td></tr><tr><td>告警 <code>raw/</code></td><td>用 <a href="alert-import.html">alert import</a> 預覽，另行確認通知聯絡點的密鑰。</td></tr><tr><td>資料來源清單或 provisioning 檔案</td><td>確認格式與目標組織。缺少的密鑰可用 <a href="datasource-import.html">datasource import</a> 的 <code>--secret-values-file</code> 補上，密鑰檔請分開保存。</td></tr><tr><td><a href="resource-export.html">資源摘要</a></td><td>只能比對清單內的欄位，無法還原資源。</td></tr></tbody></table>
+<p>即使重新命名，儀表板匯入仍會拒絕含有 v2 外部查詢標記或 Classic 資料來源提示的檔案。沒有這些標記的分享檔可能與原生檔案相同，改檔名也無法補回已移除的關聯。</p>
 <h2 id="子命令">子命令</h2>
 <h3 id="備份與-artifact-擷取">備份與 artifact 擷取</h3>
 <ul><li><code>export dashboard</code>：匯出 dashboards 的 raw、prompt、provisioning 三條 lane。</li><li><code>export alert</code>：把 alert resources 匯出成在地 artifact tree。</li><li><code>export datasource</code>：匯出 datasource inventory 供 review 或 restore。</li></ul>
@@ -976,7 +971,7 @@ grafana-util export access service-account --output-dir ./access-service-account
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#說明"><span class="toc-label">說明</span></a></li><li class="toc-level-2"><a href="#子命令"><span class="toc-label">子命令</span></a></li><li class="toc-level-3"><a href="#備份與-artifact-擷取"><span class="toc-label">備份與 artifact 擷取</span></a></li><li class="toc-level-3"><a href="#access-inventory-擷取"><span class="toc-label">Access inventory 擷取</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-3"><a href="#dashboard-備份"><span class="toc-label">Dashboard 備份</span></a></li><li class="toc-level-3"><a href="#alert-備份"><span class="toc-label">Alert 備份</span></a></li><li class="toc-level-3"><a href="#datasource-inventory"><span class="toc-label">Datasource inventory</span></a></li><li class="toc-level-3"><a href="#access-inventory"><span class="toc-label">Access inventory</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/export.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#哪些檔案能用來還原"><span class="toc-label">哪些檔案能用來還原？</span></a></li><li class="toc-level-2"><a href="#子命令"><span class="toc-label">子命令</span></a></li><li class="toc-level-3"><a href="#備份與-artifact-擷取"><span class="toc-label">備份與 artifact 擷取</span></a></li><li class="toc-level-3"><a href="#access-inventory-擷取"><span class="toc-label">Access inventory 擷取</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-3"><a href="#dashboard-備份"><span class="toc-label">Dashboard 備份</span></a></li><li class="toc-level-3"><a href="#alert-備份"><span class="toc-label">Alert 備份</span></a></li><li class="toc-level-3"><a href="#datasource-inventory"><span class="toc-label">Datasource inventory</span></a></li><li class="toc-level-3"><a href="#access-inventory"><span class="toc-label">Access inventory</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/export.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

@@ -13,7 +13,22 @@ This namespace is intentionally narrower and more generic than the main operator
 - Start with `status resource describe` to see the supported selector patterns and endpoint shape for each kind.
 - Use `status resource kinds` to see the currently supported live resource kinds.
 - Use `status resource list <kind>` when you need inventory for one kind.
-- Use `status resource get <kind>/<identity>` when you need the full live payload for one item.
+- Use `status resource get <kind>/<identity>` to inspect one item. Available fields depend on its kind.
+
+## Export and compare inventories offline
+Use a non-secret `--source-id` for one instance, organization and read scope. Choose a different alias if any of them changes. The CLI compares the alias, namespace and resource kind. It cannot verify the alias against the server offline. Choose a new output path for each read.
+
+```bash
+grafana-util status resource summary variables --profile dev --source-id dev --output-file variables.json
+grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file before.json
+grafana-util status resource export variables --profile lab --source-id lab-org1 --output-file after.json
+grafana-util status resource diff --before before.json --after after.json
+grafana-util status resource export recording-rules --api-mode v1beta1 --profile lab --source-id lab-org1 --output-file rules.json
+```
+
+Only `variables` (auto or v2), `app-alert-rules`, `recording-rules` and `rule-sequences` (explicit v1beta1) support export. Files are redacted and cannot be imported. They retain names, UIDs, folder, resource version and a summary of variable type, rule pause state and expression count, or sequence member counts. Review identifiers before sharing. Queries, arbitrary labels, annotations and connection credentials are excluded.
+
+Failed API reads exit nonzero and save a status record without partial items. A denied read yields `unauthorized`. Other read failures yield `unknown`. Fix the problem and retry with a new filename. The offline diff prints JSON. A successful comparison exits 0 for `changed` or `unchanged` and compares visible inventory and revisions only. A missing name is `unknown` unless you pass `--full-visibility` to confirm both reads covered every resource, in which case it is listed under `deleted`. Incomplete comparisons, invalid files and scope mismatches exit nonzero.
 
 ## Supported kinds
 - `dashboards`
@@ -22,6 +37,8 @@ This namespace is intentionally narrower and more generic than the main operator
 - `alert-rules`
 - `orgs`
 - `playlists` (stable v1, read-only)
+- `variables` (global variables, stable v2, identity metadata only)
+- `app-alert-rules`, `recording-rules`, `rule-sequences` (identity metadata only, require `--api-mode v1beta1`). The existing `alert-rules` selector uses the provisioning API.
 - `receivers`, `routing-trees`, `template-groups`, `time-intervals`, `inhibition-rules`
 - `secure-values` (metadata only; `spec.value` is stripped defensively)
 
@@ -30,7 +47,7 @@ This namespace is intentionally narrower and more generic than the main operator
 - `list` supports `text`, `table`, `json`, and `yaml`
 - `get` supports `text`, `table`, `json`, and `yaml`
 - `--api-mode` accepts `auto`, `legacy`, `v1`, `v2`, and `v1beta1`.
-- Dashboard `auto` tries App Platform v2, then v1, then classic endpoints, falling back only on 404. Folder `auto` tries v1 before classic. Datasource UID lookup keeps its numeric legacy fallback.
+- Dashboard `auto` tries App Platform v2, then v1, then classic endpoints. Folder `auto` tries v1 before classic. Only a collection's first-page 404 allows fallback. After an item 404, the CLI checks the same collection with `limit=1`. A readable collection preserves the item error. A failed later page means the list is incomplete. Prefer datasource UIDs because Grafana can disable numeric ID lookup.
 - Notification and secure-value resources are public preview and require explicit `--api-mode v1beta1`; they are never auto-probed.
 - `--namespace` selects the App Platform namespace and defaults to `default`.
 - Playlist `auto` and `v1` read `playlist.grafana.app/v1` with continuation-token
@@ -87,4 +104,6 @@ grafana-util status resource list receivers --api-mode v1beta1 --namespace defau
 - [resource kinds](./resource-kinds.md)
 - [resource list](./resource-list.md)
 - [resource get](./resource-get.md)
+- [resource export](./resource-export.md)
+- [resource diff](./resource-diff.md)
 - [dashboard](./dashboard.md)

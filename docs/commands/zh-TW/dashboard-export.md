@@ -6,11 +6,28 @@
 ## 何時使用
 當您需要一個本地匯出樹，供後續匯入、檢視、比對、Git review 或檔案 provisioning 工作流程使用時，使用這個指令。若您也需要每個匯出 org 範圍各自的版本歷史成品，請加上 `--include-history`。`prompt/` 路徑是給 Grafana UI 匯入用，不是給 dashboard API 匯入用；如果您只有一般或 raw 的 dashboard JSON，需要先轉成 prompt JSON，請使用 `dashboard convert raw-to-prompt`。
 
+## 匯出單張儀表板供 Grafana 匯入
+用 `--dashboard-uid` 指定已儲存的儀表板，格式可選 `--model classic`（預設）或 `--model v2`。預設保留資料來源參照。若希望在 Grafana 匯入時重選資料來源，加上 `--share-externally`。
+
+```bash
+grafana-util dashboard export --profile lab --dashboard-uid cpu --model classic --output-dir ./out
+grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --share-externally --output-dir ./out
+```
+
+上例分別產生 `out/share/cpu.classic.json` 與 `out/share/cpu.v2.external.json`。加上 `--dry-run` 只驗證、不寫檔。覆寫檔案要指定 `--overwrite`。單張匯出與整批備份、run 目錄、歷史、provisioning 和 `--portable-v2` 分開使用。
+
+- Classic 分享會建立 `__inputs` 並重設查詢變數的選值。Grafana 12 請用 Classic。指定 v2 需要穩定版 API，遇到 404 會停止。
+- V2 分享使用 Grafana 查詢標籤，保留資料來源變數與跨面板查詢參照。請使用目前組織的 namespace。若含 Library Panel，請用 Classic 或由 Grafana 官方匯出功能將它轉成一般面板。
+- 跨實例分享需要資料來源讀取權限。檔案仍可能包含查詢、常數、資料來源顯示名稱和自訂中繼資料，交付前請檢查。
+
 ## 採用前後對照
 - **採用前**：匯出比較像一次性的備份動作，之後能不能 review、inspect 或 replay，通常要走到下一步才知道。
 - **採用後**：匯出會變成整條工作流的第一份 artifact，後面可以接 inspect、diff、dry-run import 與 Git review。
 
 ## 重點旗標
+- `--dashboard-uid`：將指定的儀表板匯出成 `share/` 下的單一 JSON 檔。
+- `--model`：單張匯出可選 `classic` 或穩定版 `v2`。Grafana 12 請用 Classic。
+- `--share-externally`：準備匯入時的資料來源選項。分享前請檢查查詢、常數與顯示名稱。
 - `--output-dir`：匯出樹的目標目錄。
 - `--org-id`：匯出指定的 Grafana org。
 - `--all-orgs`：把每個可見 org 匯出到各自的子目錄。建議使用 Basic auth。

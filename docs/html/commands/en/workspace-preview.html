@@ -954,10 +954,10 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="when-to-use">When to use</h2>
 <ul><li>Use this when you want the review artifact before apply.</li><li>This is the task-first replacement for the common <code>plan</code> step.</li></ul>
 <h2 id="key-flags">Key flags</h2>
-<ul><li>positional workspace path</li><li><code>--desired-file</code></li><li><code>--target-inventory</code>, <code>--mapping-file</code>, <code>--availability-file</code></li><li><code>--live-file</code></li><li><code>--fetch-live</code></li><li><code>--allow-prune</code></li><li><code>--trace-id</code></li><li><code>--output-format</code>, <code>--output-file</code></li></ul>
+<ul><li><code>--save-plan</code>: save a new JSON plan and keep the terminal summary. Use <code>--output-file</code> separately for rendered output.</li><li><code>--desired-file</code></li><li><code>--target-inventory</code>, <code>--mapping-file</code>, <code>--availability-file</code></li><li><code>--live-file</code></li><li><code>--fetch-live</code></li><li><code>--allow-prune</code></li><li><code>--trace-id</code></li><li><code>--output-format</code>, <code>--output-file</code></li></ul>
 <h2 id="example">Example</h2>
 <pre><code># Run this example command.
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod</code></pre>
+grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json</code></pre>
 <h2 id="related-commands">Related commands</h2>
 <ul><li><a href="workspace.html">workspace</a></li><li><a href="workspace-test.html">workspace test</a></li><li><a href="workspace-apply.html">workspace apply</a></li></ul>
 

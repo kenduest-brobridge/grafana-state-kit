@@ -1,6 +1,18 @@
 # `grafana-util status`
 
+`status live` 成功產生報告後，仍請檢查各領域的狀態和建議動作。HTTP 錯誤會列出狀態碼及查核建議，省略伺服器錯誤原文。健康資訊只保留可取得的資料庫狀態、版本及 commit。
+
 ## Root
+
+`status live` 預設檢查 Dashboard、Datasource、Alert 和 Access。指定 `--sync-summary-file` 或 `--package-test-file` 時加入 Sync。指定 `--promotion-summary-file`、`--mapping-file` 或 `--availability-file` 時加入 Promotion。檔案必須是可讀的 JSON 物件。流程資料不完整時仍可能顯示 partial。
+
+CI 升級時請留意，即時報告有四到六個領域。先用 `domains[].id` 確認必要流程都在報告內，再判斷 `overall.status`。ready 只涵蓋本次檢查範圍。staged 報告維持原有範圍。
+
+本機 Dashboard 報告會提示多資料來源及掃描範圍內未引用的項目。`orphaned-datasources` 只表示這次沒掃到引用，其他面板或告警仍可能用到這些來源。
+
+獨立告警可正常使用，`status live` 不要求規則綁定 Dashboard 或面板。看不到通知策略時會提示確認路由。讀取失敗仍會標示資料不完整。清單顯示 ready 不代表已驗證通知送達。
+
+即時與本機檢查均允許未設定靜音時段、通知範本或預設資料來源。多個預設資料來源仍會提示。CI 若有特定要求，請直接檢查清單中的對應項目。
 
 說明：用單一 status surface 讀取 live 與 staged 的 Grafana 狀態。
 

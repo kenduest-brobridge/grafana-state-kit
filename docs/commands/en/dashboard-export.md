@@ -6,11 +6,28 @@ Export dashboards to Git-friendly `raw/`, `prompt/`, and `provisioning/` files, 
 ## When to use
 Use this when you need a local export tree for later import, review, diff, Git review, or file-provisioning workflows. Add `--include-history` when you also need dashboard revision-history artifacts under each exported org scope. The `prompt/` lane is for Grafana UI import, not dashboard API import; use `dashboard convert raw-to-prompt` when you need to convert ordinary or raw dashboard JSON into prompt JSON.
 
+## Export one dashboard for Grafana import
+Use `--dashboard-uid` for one saved dashboard. Choose `--model classic` (default) or `--model v2`. Leave out `--share-externally` to keep datasource references. Add it to prepare datasource selection when importing in Grafana.
+
+```bash
+grafana-util dashboard export --profile lab --dashboard-uid cpu --model classic --output-dir ./out
+grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --share-externally --output-dir ./out
+```
+
+These examples write `out/share/cpu.classic.json` and `out/share/cpu.v2.external.json`. Use `--dry-run` to validate without writing. Replacing a file requires `--overwrite`. Keep these files separate from backup trees, run directories, history, provisioning and `--portable-v2`.
+
+- Classic sharing builds `__inputs` and resets query selections. Use Classic on Grafana 12. An explicit v2 request requires the stable API and stops on a 404.
+- V2 sharing uses Grafana query labels and keeps datasource variables and shared dashboard queries. Use the current org namespace. For library panels, use Classic or Grafana's own external export to inline the panels.
+- Review files before distributing them. They can contain queries, constants, datasource display names and custom metadata. External export needs datasource read access.
+
 ## Before / After
 - **Before**: export is a one-off action, and you only discover later whether the tree is reviewable or reusable.
 - **After**: export becomes the first artifact in a repeatable workflow that can feed inspect, diff, dry-run import, and Git review.
 
 ## Key flags
+- `--dashboard-uid`: export one saved dashboard to a JSON file under `share/`.
+- `--model`: select `classic` or stable `v2` for a single dashboard. Grafana 12 users should use Classic.
+- `--share-externally`: prepare datasource selection for a single dashboard. Review queries, constants and display names before sharing.
 - `--output-dir`: target directory for the export tree.
 - `--org-id`: export one explicit Grafana org.
 - `--all-orgs`: export each visible org into per-org subdirectories. Prefer Basic auth.

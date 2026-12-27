@@ -1,6 +1,18 @@
 # `grafana-util status`
 
+For `status live`, check each domain's status and next actions even when the command exits successfully. HTTP diagnostics show the status code and a suggested check. Server error bodies are omitted. Health details are limited to database, version and commit when available.
+
 ## Root
+
+`status live` checks dashboards, datasources, alerts and access by default. Sync joins the report with `--sync-summary-file` or `--package-test-file`. Promotion joins with `--promotion-summary-file`, `--mapping-file` or `--availability-file`. Each file must be a readable JSON object. Incomplete workflow data can still make the result partial.
+
+CI migration: live reports now have four to six domains. Check `domains[].id` for every required workflow before using `overall.status`. A ready result covers only the included checks. Staged reports keep their existing scope.
+
+Staged dashboard reports list mixed datasources and unused inventory as warnings. `orphaned-datasources` means the scan found no references within its scope. Other dashboards or alerts may still use these datasources.
+
+Standalone alert rules are valid. `status live` does not require dashboard or panel links. An unavailable notification policy produces a routing warning. A read error still makes the alert result incomplete. A ready inventory does not confirm notification delivery.
+
+Live and staged checks allow zero mute timings, notification templates or default datasources. Multiple defaults still produce a warning. CI jobs that require these options should check their own inventory criteria instead of relying on the overall status.
 
 Purpose: read live and staged Grafana state through one canonical status surface.
 

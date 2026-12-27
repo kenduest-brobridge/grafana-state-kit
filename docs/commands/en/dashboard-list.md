@@ -7,6 +7,7 @@ List dashboard summaries without writing export files.
 Use this when you want a non-interactive inventory view of live dashboards, optionally with resolved sources or structured output.
 
 ## Key flags
+- `grafana-util dashboard list --output-columns uid,ownership --profile dev` reads each dashboard once for ownership and skips the datasource catalog.
 - `--page-size`: dashboard search page size.
 - `--org-id`: list one explicit Grafana org.
 - `--all-orgs`: aggregate results across visible orgs. Prefer Basic auth.

@@ -1,5 +1,7 @@
 # `grafana-util alert list-rules`
 
+Use `grafana-util alert list --profile dev` as a shortcut to list rules.
+
 ## Purpose
 
 List live Grafana alert rules.

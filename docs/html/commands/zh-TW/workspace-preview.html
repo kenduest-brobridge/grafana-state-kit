@@ -950,11 +950,10 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="適用時機">適用時機</h2>
 <ul><li>當你想拿到可審查的 preview artifact 時。</li><li>這是 task-first 路徑裡對應常見 <code>plan</code> 步驟的入口。</li></ul>
 <h2 id="主要旗標">主要旗標</h2>
-<p>-</p>
-<ul><li><code>--desired-file</code></li><li><code>workspace package</code> 的輸出檔、<code>--target-inventory</code>、<code>--mapping-file</code>、<code>--availability-file</code></li><li><code>--live-file</code></li><li><code>--fetch-live</code></li><li><code>--allow-prune</code></li><li><code>--trace-id</code></li><li><code>--output-format</code>、<code>--output-file</code></li></ul>
+<ul><li><code>--save-plan</code>：另存新 JSON 計畫並在終端保留摘要。若只想儲存顯示內容，改用 <code>--output-file</code>。</li><li><code>--desired-file</code></li><li><code>workspace package</code> 的輸出檔、<code>--target-inventory</code>、<code>--mapping-file</code>、<code>--availability-file</code></li><li><code>--live-file</code></li><li><code>--fetch-live</code></li><li><code>--allow-prune</code></li><li><code>--trace-id</code></li><li><code>--output-format</code>、<code>--output-file</code></li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 執行這個範例指令。
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod</code></pre>
+grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json</code></pre>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="workspace.html">workspace</a></li><li><a href="workspace-test.html">workspace test</a></li><li><a href="workspace-apply.html">workspace apply</a></li></ul>
 

@@ -1,5 +1,14 @@
 # datasource import
 
+批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。
+回復時複製原始匯出目錄，在副本只保留需回復的資料來源並同步調整 `datasourceCount`，先用 `--dry-run` 核對。機密需另外提供。計數只涵蓋該組織的預定寫入。
+
+目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
+
+```bash
+grafana-util datasource import ./datasources --profile dev --dry-run --output-format json
+```
+
 ## 用途
 用 Grafana API 匯入 datasource inventory。
 

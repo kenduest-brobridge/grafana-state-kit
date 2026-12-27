@@ -19,7 +19,7 @@ Before: recreate alert resources manually or paste JSON back into Grafana one ob
 After: import one export bundle and let the command handle the resource set as a unit.
 .SH COMMON OPTIONS
 .IP \(bu 2
-\-\-input\-dir points at the raw/ export directory.
+\-\-input\-dir accepts the complete export or its raw/ directory.
 .IP \(bu 2
 \-\-replace\-existing updates resources with matching identities.
 .IP \(bu 2
@@ -37,7 +37,7 @@ Live import restores the expected rules, contact points, mute timings, templates
 Dashboard\-linked alert rules still point at the right dashboards or panels after mapping.
 .SH FAILURE CHECKS
 .IP \(bu 2
-Make sure \-\-input\-dir points at the raw/ directory, not the parent export folder.
+You can run diff or import from another working directory. Keep the original export path intact. If you rename or relocate the export, verify the index against raw/ before proceeding.
 .IP \(bu 2
 If dashboard\-linked rules move, supply the dashboard and panel mapping flags before importing.
 .IP \(bu 2

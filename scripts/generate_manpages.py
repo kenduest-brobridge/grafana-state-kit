@@ -515,7 +515,7 @@ def generate_top_level_manpage(*, command_docs_dir: Path, version: str = VERSION
     emit_header(
         lines,
         "grafana-util",
-        "review Grafana changes before applying them",
+        "manage Grafana resources from the command line",
         version=version,
     )
     lines.extend(
@@ -531,7 +531,7 @@ def generate_top_level_manpage(*, command_docs_dir: Path, version: str = VERSION
     lines.extend(
         [
             ".SH DESCRIPTION",
-            "grafana-util is a command-line interface for reviewing Grafana changes with live inventory, diff, preview, and safe apply workflows in one executable and one namespaced command shape.",
+            "Use grafana-util to inspect, back up, compare and update Grafana resources. Use workspace preview to check a batch of changes before writing.",
             ".PP",
             router_intro[0],
             ".SH TOP-LEVEL COMMANDS",

@@ -1,5 +1,17 @@
 # Command Reference
 
+## Choose a resource
+
+| Resource | Inspect | Export and compare | Write |
+| --- | --- | --- | --- |
+| [Dashboard](./dashboard.md) | list, get | export, diff | import, publish |
+| [Datasource](./datasource.md) | list, types | export, diff | import, add, modify |
+| [Alert](./alert.md) | list for rules, list-contact-points and other lists by type | export, diff | import or plan then apply |
+| [Access](./access.md) | list under user, team or org | export and diff by subcommand | import or manage individual entries |
+| [App Platform](./resource.md) | kinds, list, get | summary for inventory comparisons only | [workspace import-resource](./workspace-import-resource.md) with a complete native file |
+
+For the first three rows use `diff PATH` to compare or `import PATH --dry-run` to preview. Removing `--dry-run` can write to Grafana. Use [workspace](./workspace.md) for batches across resource types.
+
 ## Language
 
 - English command reference: [current page](./index.md)

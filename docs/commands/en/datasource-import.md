@@ -1,5 +1,14 @@
 # datasource import
 
+If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.
+To recover selected datasources, copy the old export, keep only the affected records, adjust `datasourceCount`, and preview with `--dry-run`. Supply secrets separately. Counts cover planned writes within one organization.
+
+Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
+
+```bash
+grafana-util datasource import ./datasources --profile dev --dry-run --output-format json
+```
+
 ## Purpose
 Import datasource inventory through the Grafana API.
 

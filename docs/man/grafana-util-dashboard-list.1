@@ -9,6 +9,8 @@ List dashboard summaries without writing export files.
 .PP
 Use this when you want a non\-interactive inventory view of live dashboards, optionally with resolved sources or structured output.
 .SH COMMON OPTIONS
+.IP \(bu 2
+grafana\-util dashboard list \-\-output\-columns uid,ownership \-\-profile dev reads each dashboard once for ownership and skips the datasource catalog.
 .TP
 .B \-\-page\-size
 dashboard search page size.

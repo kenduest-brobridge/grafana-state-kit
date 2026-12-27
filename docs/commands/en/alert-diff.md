@@ -1,5 +1,16 @@
 # `grafana-util alert diff`
 
+With `--output-format json`, stdout contains a single JSON document even when all items match.
+
+Pass the directory directly or use `--diff-dir`. Choose one input only.
+
+```bash
+grafana-util alert diff ./alerts --profile dev --output-format json
+```
+
+Reuse the complete single-organization export directory. If the index and files disagree, check for missing or stale files. To select a subset, inspect it first and pass the resource directory explicitly.
+
+
 ## Purpose
 
 Compare local alerting export files against live Grafana resources.
@@ -11,7 +22,7 @@ Compare local alerting export files against live Grafana resources.
 
 ## Key flags
 
-- `--diff-dir` points to the raw export directory.
+- `--diff-dir` accepts the complete export or its `raw/` directory.
 - `--output-format json` renders the diff as structured JSON.
 - `--json` remains available as a compatibility flag equivalent to `--output-format json`.
 - `--dashboard-uid-map` and `--panel-id-map` repair linked alert rules during comparison.

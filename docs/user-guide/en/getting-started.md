@@ -58,7 +58,7 @@ For the exact flags behind this chapter, keep [config](../../commands/en/config.
 
 | If your job is... | Start here | Why |
 | :--- | :--- | :--- |
-| prove one connection works | `status live --output-format yaml` | it is read-only and shows auth, URL, and scope problems early |
+| check a saved connection | `config profile validate --profile dev --live` | validates the profile and calls `/api/health`. Use `status live` to check resource access separately |
 | understand a live estate | `status overview live --output-format interactive` | it gives a browsable summary before you drill into one resource type |
 | migrate dashboards or datasources | `export`, then `diff`, then dry-run `import` | it keeps review before replay |
 | automate a local package | `workspace scan`, then `workspace preview`, then `workspace test` | it turns staged files into a reviewable plan before apply |
@@ -221,8 +221,8 @@ grafana-util config profile add dev \
 # Create a CI profile that reads its token from the environment.
 grafana-util config profile add ci \
   --url https://grafana.example.com \
-  --token-env GRAFANA_CI_TOKEN \
-  --store-secret os
+  --token-env GRAFANA_CI_TOKEN
+
 ```
 
 ```bash

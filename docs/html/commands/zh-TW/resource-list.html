@@ -951,7 +951,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>當你需要某一種支援資源的唯讀 live inventory，但還不需要進入更高階的 domain workflow 時，使用這個指令。</p>
 <h2 id="重點旗標">重點旗標</h2>
 <ul><li>位置參數 <code>KIND</code>：<code>status resource kinds</code> 列出的 stable 或 Grafana 13 preview kind</li><li><code>--profile</code>、<code>--url</code>、<code>--token</code>、<code>--basic-user</code>、<code>--basic-password</code>：live Grafana 連線設定</li><li><code>--output-format</code>：選擇 <code>text</code>、<code>table</code>、<code>json</code> 或 <code>yaml</code></li><li><code>--api-mode</code>：<code>auto</code>、<code>legacy</code>、<code>v1</code>、<code>v2</code>，或明確的 preview <code>v1beta1</code></li><li><code>--namespace</code>：App Platform namespace，預設 <code>default</code></li></ul>
+<h2 id="儲存庫同步狀態">儲存庫同步狀態</h2>
+<p>用 <code>grafana-util status resource list repositories --api-mode v1beta1 --profile lab</code> 查最近回報的同步狀態與完成時間。Grafana 13.4.1 測得此介面，12.0.0 與 12.4.18 回傳 404。空清單或 <code>unknown</code> 都無法確認同步成功。</p>
+<h2 id="識別資料">識別資料</h2>
+<p>Preferences v1 已在 Grafana 13.4.1 驗證。Grafana 12.0.0、12.0.10 和 12.4.18 完成啟動後，此路徑均回傳 404。</p>
+<p>用 <code>grafana-util status resource list preferences --profile lab</code> 查看目前身分可讀的偏好物件。結果只列名稱、命名空間及資源版本，範圍依呼叫者而異。名稱可能識別使用者或團隊，請勿貼到公開紀錄。僅使用 v1，不會自動改查 v1alpha1。</p>
+<p>Grafana 13.4.1 的 <code>variables</code> 與三種 App Platform 規則在所有格式都只列識別資料，排除查詢、<code>spec</code>、狀態和任意註解。單筆查詢請用 <code>metadata.name</code>。Grafana 12.0.10 與 12.4.18 的這些路徑回傳 404。</p>
 <h2 id="範例">範例</h2>
+<pre><code>grafana-util status resource list variables --profile lab --api-mode v2 --output-format json
+grafana-util status resource list app-alert-rules --profile lab --api-mode v1beta1 --output-format json</code></pre>
 <pre><code># 從本機 Grafana 以表格列出 dashboards。
 grafana-util status resource list dashboards --url http://localhost:3000 --basic-user admin --basic-password admin</code></pre>
 <pre><code># 以 YAML 列出 folders。
@@ -965,7 +973,7 @@ grafana-util status resource list alert-rules --profile prod --output-format jso
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="resource.html" class="sidebar-meta-link">上層命令: status resource</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/resource-list.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#儲存庫同步狀態"><span class="toc-label">儲存庫同步狀態</span></a></li><li class="toc-level-2"><a href="#識別資料"><span class="toc-label">識別資料</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="resource.html" class="sidebar-meta-link">上層命令: status resource</a></li><li><a href="resource-export.html" class="sidebar-meta-link">同層命令: status resource summary</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/resource-list.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

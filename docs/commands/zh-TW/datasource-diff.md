@@ -1,5 +1,13 @@
 # datasource diff
 
+使用 `--output-format json` 時，即使所有項目都相同，標準輸出也只包含一份 JSON 文件。
+
+目錄可直接指定，也可沿用 `--diff-dir`。兩種寫法只能選一種。
+
+```bash
+grafana-util datasource diff ./datasources --profile dev --output-format json
+```
+
 ## 用途
 比較本地 bundle 中的 datasource inventory 與線上 Grafana，並輸出給操作人員看的 diff 報告。
 

@@ -1,5 +1,45 @@
 # dashboard import
 
+Classic 預覽與匯入會比對目標外掛清單，包含折疊列裡的面板。列本身不需要外掛。原生 v2 新增或更新時，若缺少 ID 結尾為 `-panel` 的視覺化外掛，或無法讀取外掛清單，會在標準錯誤輸出警示，仍可繼續匯入。其他自訂外掛請另外確認。
+
+Classic 預覽會彙整多張 Dashboard 可獨立檢查的相依問題。遇到權限、連線或回應格式錯誤時會停止。請修正後重新預覽。
+
+預覽需要讀取權限。實際寫入時 Grafana 才會檢查寫入權限。Classic 更新使用本次命令讀到的目標版本。遇到衝突時，請先核對最新內容再重試。
+
+Classic 預設只新增。寫入時會移除備份中的面板版本號，避免版本相同時誤更新既有 UID。確定要更新既有面板才加 `--replace-existing`。
+
+互動匯入會在寫入前重新檢查已檢視的目標。如果目標變動，請先核對再重新匯入。單獨執行 `--dry-run` 不會鎖定目標，也不會把版本傳給下一次命令。
+
+批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。
+Classic 可用 `dashboard history restore` 還原單張面板。先確認版本並加上 `--dry-run` 預覽。
+
+Classic 和原生 v2 匯入會先檢查引用的 Library Panel。缺少時請先在目標還原，權限不足則表示無法查證。匯入面板不會建立 Library Panel 或 Alert 規則。
+
+原生 v2 新增及更新時，預覽與匯入都會核對 DataQuery 的固定資料來源 UID 和類型。請使用目前組織與目標 namespace 相符的 profile。`${source}` 等變數引用會保留，搬移後請確認目標環境的變數選項。
+
+目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
+
+```bash
+grafana-util dashboard import ./dashboards --profile dev --dry-run --output-format json
+```
+
+單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。
+
+目標缺少資料來源 UID 時，工具會依匯出清單比對名稱與類型，找到唯一候選才提示。確認目標後，用 `--map-datasource OLD=NEW` 指定對應，多組可重複指定。這會在記憶體中替換 Classic 的固定資料來源 UID 或原生 v2 DataQuery 引用，每個引用只替換一次。查詢文字、名稱、`$ds` 和 `[[ds]]` 等變數與備份原檔都保持不變。正式匯入也要帶相同對應。一次處理一個組織，不可搭配 `--interactive` 或 `--use-export-org`。
+
+```bash
+grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
+```
+
+匯入後要核對改綁結果，請用相同對應加上 `--replace-existing` 再預覽一次。`dashboard diff` 直接比較原始備份，因此仍可能列出資料來源 UID 的差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。
+
+Classic 使用 `--replace-existing` 或 `--update-existing-only` 更新時，若內容與資料夾相同，會顯示 `no_change` 並略過寫入。備份的數字 ID 和版本號不同不會觸發更新。
+
+從 raw 匯出新增面板時，加上 `--ensure-folders` 可依 `index.json` 和 `folders.json` 還原資料夾。省略此選項時，沒有資料夾資訊的面板可能落在 General。明確指定的 `--import-folder-uid` 優先。可在 JSON 預覽中比較 `sourceFolderPath` 和 `folderPath`。
+
+索引指定的資料夾或父層與目標衝突時，請核對 UID 與路徑再重試。搬移時保留完整目錄結構。若索引能辨認原目錄，raw 與 provisioning 的相對路徑可隨匯出目錄改名。指向輸入目錄之外的絕對路徑會被拒絕。
+
+
 ## 用途
 透過對應的 Grafana API 匯入 classic dashboard JSON 或原生 dashboard schema v2 resource JSON。
 
@@ -43,11 +83,11 @@
 
 `--input-format resource-v2` 只接受 JSON resource，且必須包含 `apiVersion: dashboard.grafana.app/v2`、`kind: Dashboard`、穩定且非空的 `metadata.name`，以及 object 型態的 `spec`。此 lane 會保留 v2 schema，不會轉換成 classic dashboard JSON。
 
-此 lane 只會呼叫 `/apis/dashboard.grafana.app/v2/namespaces/<namespace>/dashboards`，絕不退回 legacy `/api/dashboards/db` endpoint。v2 API 回傳 `404` 代表伺服器不支援這個匯入 lane；驗證或授權失敗仍會直接回報錯誤。
+指定 `--input-format resource-v2` 時，若集合探測 `/apis/dashboard.grafana.app/v2/namespaces/<namespace>/dashboards?limit=1` 回傳 `404`，匯入會停止，不會改用 `/api/dashboards/db`。集合探測成功後，若讀取單張儀表板時收到 `404`，匯入工具會將該儀表板列為待建立項目。若指定 `--update-existing-only`，則會略過該項目。身分驗證或授權失敗時，匯入會停止。
 
 Resource-v2 匯入僅支援單一 namespace，不能搭配以下 classic 路由與驗證旗標：`--org-id`、`--use-export-org`、`--only-org-id`、`--create-missing-orgs`、`--require-matching-export-org`、`--require-matching-folder-path`、`--ensure-folders`、`--strict-schema`、`--target-schema-version`。
 
-先執行 `--dry-run`，在不送出 mutation 的情況下檢查 create、update、no-change、skip 或 blocked 動作。不存在的 resource 可以建立；已存在的 resource 只有在傳入 `--replace-existing` 時才會更新；`--update-existing-only` 會跳過不存在的 resource。若 Grafana 回報 Git Sync 或 file provisioning ownership，直接更新仍會被阻擋，也沒有繞過 ownership 的旗標。Resource 匯入不會刪除、prune 或 rollback dashboard。
+先執行 `--dry-run`，在不送出 mutation 的情況下檢查 create、update、no-change、skip 或 blocked 動作。`--replace-existing` 可新增或更新資源。`--update-existing-only` 只更新既有資源，略過不存在的項目。若 Grafana 回報 Git Sync 或 file provisioning ownership，直接更新仍會被阻擋，也沒有繞過 ownership 的旗標。Resource 匯入不會刪除、prune 或 rollback dashboard。
 
 Resource-v2 dry-run 的 text、table 與 JSON 都會顯示來源路徑、API version、namespace、resource name、folder、ownership、blocker 與 changed fields。Table 的 `--output-columns` 可使用 `api_version`、`namespace`、`name`、`source_path`、`action`、`folder`、`ownership`、`blocker` 與 `changed_fields`。使用具 TUI 功能的 build 執行 `--interactive` 時，可搜尋並捲動檢查相同證據；只有明確確認後才會寫入 create/update resource。Interactive mode 需要 stdin 與 stdout 都是 TTY。
 

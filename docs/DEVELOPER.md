@@ -127,12 +127,27 @@ the top-level `Makefile` and `README.md`; run the matching live targets when a
 change crosses a Grafana API boundary.
 
 Run `make test-grafana-compatibility-matrix` for Rust on Grafana 12.0.10,
-12.4.9, and 13.2.1 plus Python datasource coverage on 12.0.10 and 13.2.1.
+12.4.18, and 13.4.1 plus Python datasource coverage on 12.0.10 and 13.4.1.
+See `todo/2026-12-26-upstream-review.md` in the repository
+for the tagged sources, additional 12.0.0 checks and resource discovery results.
+The current-image CI jobs check the latest 100 GitHub releases for newer stable
+tags on the same major line. This reminder never changes an image. When updating
+pins, review the version cases in `check_dashboard_share` and `check_resource_metadata`.
+The metadata check includes preferences v1. It expects a scoped list on 13.4.1
+and HTTP 404 on 12.0.10 and 12.4.18. A service account can return an empty
+list. Exercise named reads separately with a disposable user preference.
+The [resource roadmap](../todo/2026-12-26-resource-roadmap.md) records metadata
+projection, API choices and the single-dashboard sharing contract.
 The Rust smoke uses the executable reported by its Cargo build, including when
 `CARGO_TARGET_DIR` is set. Both smoke scripts clean their temporary data and
 containers on exit and report the image and health version before workflows run.
 Cleanup uses Docker's recorded container ID, including when container creation
 succeeds but startup fails.
+An occupied container name fails startup without removing the existing container.
+Classic folder inventory walks each parent's children. Organization inventory
+uses zero-based pages, while search, teams and service accounts start at one.
+Live status keeps readable domains and records failed alert reads and organization
+lookups in the affected domain's next actions.
 
 Grafana 13.2.0 and 13.2.1 reproduce the known [organization deletion regression](https://github.com/grafana/grafana/issues/127386).
 The smoke skips deletion-dependent organization recreation only when one of

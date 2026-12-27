@@ -1,5 +1,13 @@
 # datasource diff
 
+With `--output-format json`, stdout contains a single JSON document even when all items match.
+
+Pass the directory directly or use `--diff-dir`. Choose one input only.
+
+```bash
+grafana-util datasource diff ./datasources --profile dev --output-format json
+```
+
 ## Purpose
 Compare datasource inventory from a local bundle against live Grafana and print an operator-summary diff report.
 

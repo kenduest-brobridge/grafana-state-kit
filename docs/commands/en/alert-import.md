@@ -1,5 +1,21 @@
 # `grafana-util alert import`
 
+When importing a complete export, each file must match its index entry by kind and by UID or name. The single policy tree has no UID. If the index is stale, export again or select just the intended resource directory.
+
+If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.
+To restore rules alone, copy only the affected files from the previous `raw/rules` into an empty directory. Preview with `--replace-existing --dry-run` to check the scope without changing notification settings.
+
+To move only rules, point the command at `./alerts/raw/rules` and preview with `--dry-run`. Restore linked dashboards first. Standalone rules need no dashboard. A full export may include Grafana's default `empty` receiver. If the target lacks it and the bundle supplies no matching contact point, import stops before writing.
+
+Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
+
+```bash
+grafana-util alert import ./alerts --profile dev --dry-run --output-format json
+```
+
+Reuse the complete single-organization export directory. If the index and files disagree, check for missing or stale files. To select a subset, inspect it first and pass the resource directory explicitly.
+
+
 ## Purpose
 
 Import alerting resource JSON files through the Grafana API.
@@ -12,7 +28,7 @@ Import alerting resource JSON files through the Grafana API.
 
 ## Key flags
 
-- `--input-dir` points at the `raw/` export directory.
+- `--input-dir` accepts the complete export or its `raw/` directory.
 - `--replace-existing` updates resources with matching identities.
 - `--dry-run` previews the import.
 - `--json` renders dry-run output as structured JSON.
@@ -31,7 +47,7 @@ Import alerting resource JSON files through the Grafana API.
 
 ## Failure checks
 
-- Make sure `--input-dir` points at the `raw/` directory, not the parent export folder.
+- You can run diff or import from another working directory. Keep the original export path intact. If you rename or relocate the export, verify the index against `raw/` before proceeding.
 - If dashboard-linked rules move, supply the dashboard and panel mapping flags before importing.
 - Use `--replace-existing` only when you expect to overwrite matching live resources.
 

@@ -1,5 +1,17 @@
 # dashboard diff
 
+Pass the directory directly or use `--input-dir`. Choose one input only.
+
+For raw dashboards without embedded folder metadata, diff uses the exported index and folder inventory to compare the source folder against Grafana. By default a revision change counts as a difference. Add `--ignore-version` to ignore only the dashboard's top-level version. Folder changes and nested fields such as panel plugin versions still count.
+
+```bash
+grafana-util dashboard diff ./dashboards --profile dev --output-format json
+grafana-util dashboard diff ./dashboards --profile dev --ignore-version
+```
+
+Reuse the complete single-organization export directory. If the index and files disagree, check for missing or stale files. To select a subset, inspect it first and pass the resource directory explicitly.
+
+
 ## Purpose
 Compare local dashboard files against live Grafana dashboards.
 

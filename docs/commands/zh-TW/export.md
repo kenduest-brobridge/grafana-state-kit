@@ -1,13 +1,19 @@
 # export
 
 ## 用途
-`grafana-util export` 是給常見備份與本地 inventory 擷取工作的 task-first 入口。
+匯出 Grafana 資源供備份、遷移或查詢。用 CLI 還原儀表板時，請使用 raw 檔案。分享檔、摘要與備份請分開保存。
 
-## 何時使用
-當你的工作就是單純匯出或備份，而不想一開始就進入 domain-heavy 的進階樹時，請先用這個 namespace。
+## 哪些檔案能用來還原？
 
-## 說明
-`export` 故意保持狹窄。它只是包住既有的 domain export 流程，不改變底層行為，讓第一次使用的人不用先理解整棵 `dashboard`、`alert`、`datasource`、`access` 命令樹。
+| 檔案 | 使用方式 |
+| --- | --- |
+| 儀表板 `raw/` 或原生 `resource-v2/` 匯出 | 保留索引、資料夾資訊與目錄結構。用 [dashboard import](./dashboard-import.md) 加 `--dry-run` 預覽。 |
+| 儀表板 `prompt/` 或 `share/` | 透過 Grafana 選擇目標資料來源。分享檔可能已移除資料夾或資料來源關聯，請另留原始備份。 |
+| 告警 `raw/` | 用 [alert import](./alert-import.md) 預覽，另行確認通知聯絡點的密鑰。 |
+| 資料來源清單或 provisioning 檔案 | 確認格式與目標組織。缺少的密鑰可用 [datasource import](./datasource-import.md) 的 `--secret-values-file` 補上，密鑰檔請分開保存。 |
+| [資源摘要](./resource-export.md) | 只能比對清單內的欄位，無法還原資源。 |
+
+即使重新命名，儀表板匯入仍會拒絕含有 v2 外部查詢標記或 Classic 資料來源提示的檔案。沒有這些標記的分享檔可能與原生檔案相同，改檔名也無法補回已移除的關聯。
 
 ## 子命令
 

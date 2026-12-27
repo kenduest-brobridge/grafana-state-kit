@@ -954,7 +954,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>如果你還做不到這些，先停在第一個失敗的唯讀命令，搭配 <a href="troubleshooting.html">疑難排解與名詞解釋</a> 找原因，不要急著往變更或匯入流程走。</p>
 <p>若要對照本章提到的旗標，請一併參考 <a href="../../commands/zh-TW/profile.html">config profile</a> 與 <a href="../../commands/zh-TW/index.html">指令參考</a>。</p>
 <h2 id="先選第一條路">先選第一條路</h2>
-<table><thead><tr><th>你現在要做的是...</th><th>從這裡開始</th><th>原因</th></tr></thead><tbody><tr><td>確認一組連線可用</td><td><code>status live --output-format yaml</code></td><td>唯讀，而且能先暴露 auth、URL 與 scope 問題</td></tr><tr><td>快速理解 live Grafana 現況</td><td><code>status overview live --output-format interactive</code></td><td>先看可瀏覽總覽，再決定要鑽 dashboard、datasource、alert 或 access</td></tr><tr><td>搬移 dashboard 或 datasource</td><td><code>export</code>，再 <code>diff</code>，最後 dry-run <code>import</code></td><td>保持先 review、再 replay</td></tr><tr><td>自動化一包本地變更</td><td><code>workspace scan</code>，再 <code>workspace preview</code>，再 <code>workspace test</code></td><td>先把 staged files 變成可審查 plan，再進 apply</td></tr></tbody></table>
+<table><thead><tr><th>你現在要做的是...</th><th>從這裡開始</th><th>原因</th></tr></thead><tbody><tr><td>檢查已儲存的連線</td><td><code>config profile validate --profile dev --live</code></td><td>驗證設定並查詢 <code>/api/health</code>。如需確認資源讀取權限，再跑 <code>status live</code></td></tr><tr><td>快速理解 live Grafana 現況</td><td><code>status overview live --output-format interactive</code></td><td>先看可瀏覽總覽，再決定要鑽 dashboard、datasource、alert 或 access</td></tr><tr><td>搬移 dashboard 或 datasource</td><td><code>export</code>，再 <code>diff</code>，最後 dry-run <code>import</code></td><td>保持先 review、再 replay</td></tr><tr><td>自動化一包本地變更</td><td><code>workspace scan</code>，再 <code>workspace preview</code>，再 <code>workspace test</code></td><td>先把 staged files 變成可審查 plan，再進 apply</td></tr></tbody></table>
 <h2 id="步驟-1安裝">步驟 1：安裝</h2>
 <h3 id="下載並安裝">下載並安裝</h3>
 <pre><code># 安裝最新 release。
@@ -1033,8 +1033,8 @@ grafana-util config profile add dev \
 <pre><code># 建立一個給 CI 使用的 profile，token 從環境變數讀取。
 grafana-util config profile add ci \
   --url https://grafana.example.com \
-  --token-env GRAFANA_CI_TOKEN \
-  --store-secret os</code></pre>
+  --token-env GRAFANA_CI_TOKEN
+</code></pre>
 <pre><code># 印出完整註解版範本，適合拿來對照欄位。
 grafana-util config profile example --mode full</code></pre>
 <p><code>config profile init</code> 會產生一份最小可用的 <code>grafana-util.yaml</code>。<code>config profile add</code> 可以一步建立 Basic-auth 或 token-backed 的可用 profile，不用自己手改 YAML。<code>config profile example</code> 則會印出完整註解版範本，方便你拿去改。</p>

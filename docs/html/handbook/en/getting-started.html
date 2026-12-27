@@ -954,7 +954,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>If you cannot reach that state yet, stop at the first failing read-only command and use <a href="troubleshooting.html">Troubleshooting</a> before moving into mutation workflows.</p>
 <p>For the exact flags behind this chapter, keep <a href="../../commands/en/config.html">config</a>, <a href="../../commands/en/profile.html">config profile</a>, <a href="../../commands/en/status.html">status live</a>, and <a href="../../commands/en/status.html">status overview</a> open beside it.</p>
 <h2 id="pick-the-first-path">Pick the first path</h2>
-<table><thead><tr><th>If your job is...</th><th>Start here</th><th>Why</th></tr></thead><tbody><tr><td>prove one connection works</td><td><code>status live --output-format yaml</code></td><td>it is read-only and shows auth, URL, and scope problems early</td></tr><tr><td>understand a live estate</td><td><code>status overview live --output-format interactive</code></td><td>it gives a browsable summary before you drill into one resource type</td></tr><tr><td>migrate dashboards or datasources</td><td><code>export</code>, then <code>diff</code>, then dry-run <code>import</code></td><td>it keeps review before replay</td></tr><tr><td>automate a local package</td><td><code>workspace scan</code>, then <code>workspace preview</code>, then <code>workspace test</code></td><td>it turns staged files into a reviewable plan before apply</td></tr></tbody></table>
+<table><thead><tr><th>If your job is...</th><th>Start here</th><th>Why</th></tr></thead><tbody><tr><td>check a saved connection</td><td><code>config profile validate --profile dev --live</code></td><td>validates the profile and calls <code>/api/health</code>. Use <code>status live</code> to check resource access separately</td></tr><tr><td>understand a live estate</td><td><code>status overview live --output-format interactive</code></td><td>it gives a browsable summary before you drill into one resource type</td></tr><tr><td>migrate dashboards or datasources</td><td><code>export</code>, then <code>diff</code>, then dry-run <code>import</code></td><td>it keeps review before replay</td></tr><tr><td>automate a local package</td><td><code>workspace scan</code>, then <code>workspace preview</code>, then <code>workspace test</code></td><td>it turns staged files into a reviewable plan before apply</td></tr></tbody></table>
 <h2 id="step-1-installation">Step 1: Installation</h2>
 <h3 id="download-and-install">Download and Install</h3>
 <pre><code># Install the latest release.
@@ -1033,8 +1033,8 @@ grafana-util config profile add dev \
 <pre><code># Create a CI profile that reads its token from the environment.
 grafana-util config profile add ci \
   --url https://grafana.example.com \
-  --token-env GRAFANA_CI_TOKEN \
-  --store-secret os</code></pre>
+  --token-env GRAFANA_CI_TOKEN
+</code></pre>
 <pre><code># Print the fully annotated profile template for comparison.
 grafana-util config profile example --mode full</code></pre>
 <p><code>config profile init</code> creates a minimal starter <code>grafana-util.yaml</code>. <code>config profile add</code> can create a reusable Basic-auth or token-backed profile in one step, and <code>config profile example</code> prints a fully commented reference template that you can copy and edit.</p>

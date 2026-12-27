@@ -1039,7 +1039,7 @@ grafana-util config profile init --overwrite</code></pre>
 <pre><code># Create a dev profile that prompts for the password.
 grafana-util config profile add dev --url http://127.0.0.1:3000 --basic-user admin --prompt-password</code></pre>
 <pre><code># Create a CI profile that reads its token from the environment.
-grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN --store-secret os</code></pre>
+grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN</code></pre>
 <pre><code># List the profile names resolved from the current config.
 grafana-util config profile list</code></pre>
 <pre><code># Print the fully commented profile template.

@@ -11,7 +11,7 @@ Show what would change from the current workspace inputs.
 
 ## Key flags
 
-- positional workspace path
+- `--save-plan`: save a new JSON plan and keep the terminal summary. Use `--output-file` separately for rendered output.
 - `--desired-file`
 - `--target-inventory`, `--mapping-file`, `--availability-file`
 - `--live-file`
@@ -24,7 +24,7 @@ Show what would change from the current workspace inputs.
 
 ```bash
 # Run this example command.
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod
+grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
 ```
 
 ## Related commands

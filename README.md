@@ -1,5 +1,5 @@
 # grafana-state-kit
-### A review-first Grafana operations toolkit for inventory, workspace preview, and safe apply across environments
+### Manage Grafana dashboards, datasources, alerts and access from the terminal
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kenduest-brobridge/grafana-state-kit/ci.yml?branch=main)](https://github.com/kenduest-brobridge/grafana-state-kit/actions)
 [![License](https://img.shields.io/github/license/kenduest-brobridge/grafana-state-kit)](LICENSE)
@@ -7,9 +7,11 @@
 
 English | [繁體中文](./README.zh-TW.md)
 
-**Inspect live state, stage workspace changes, review diffs, and apply only after approval.**
+**List resources, back up a dashboard or compare local files with Grafana.**
 
-`grafana-state-kit` ships `grafana-util`, a Rust CLI for Grafana operators, SREs, and dashboard teams. It helps you inspect live Grafana resources, package a local workspace, preview changes before they land, and apply reviewed updates across environments. It is not just a thin API wrapper; it turns day-to-day Grafana work into one repeatable review-first workflow centered on `workspace scan`, `workspace preview`, and `workspace apply`.
+With a configured profile, try `grafana-util dashboard list --profile dev` or `grafana-util alert list --profile dev`. Compare a dashboard export with `grafana-util dashboard diff ./dashboards/raw --profile dev`. Use `import --dry-run` to check changes before writing.
+
+For batches, the optional review-first workflow uses `workspace preview` to inspect changes and `workspace apply --live` to write a saved plan.
 
 Developer note:
 
@@ -33,10 +35,10 @@ Common uses:
 
 | You want to... | Start with |
 | :--- | :--- |
-| confirm Grafana is reachable | `grafana-util status live` |
+| check a saved profile and Grafana health | `grafana-util config profile validate --live` |
 | save a reusable connection | `grafana-util config profile add ...` |
 | export or review dashboards | `grafana-util export dashboard`, `grafana-util dashboard summary` for live review, or `grafana-util dashboard dependencies` for local/export review |
-| review local changes before apply | `grafana-util workspace scan` then `workspace preview` |
+| preview several resources together | `grafana-util workspace preview` and optionally `--save-plan plan.json`. Use `workspace ci` for automation. |
 | work on alerts or routes | `grafana-util alert plan` or `alert preview-route` |
 | manage users, teams, orgs, or service accounts | `grafana-util access ...` |
 

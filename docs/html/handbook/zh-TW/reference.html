@@ -1038,7 +1038,7 @@ grafana-util config profile init --overwrite</code></pre>
 <pre><code># 建立會互動輸入密碼的 dev profile。
 grafana-util config profile add dev --url http://127.0.0.1:3000 --basic-user admin --prompt-password</code></pre>
 <pre><code># 建立從環境變數讀 token 的 CI profile。
-grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN --store-secret os</code></pre>
+grafana-util config profile add ci --url https://grafana.example.com --verify-ssl --token-env GRAFANA_CI_TOKEN</code></pre>
 <pre><code># 列出目前設定檔解析到的 profile 名稱。
 grafana-util config profile list</code></pre>
 <pre><code># 印出完整註解版 profile 範本。

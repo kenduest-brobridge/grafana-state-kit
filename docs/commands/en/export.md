@@ -1,13 +1,19 @@
 # export
 
 ## Purpose
-`grafana-util export` is the task-first surface for common backup and local inventory capture jobs.
+Export Grafana resources for backup, migration or inspection. Use dashboard raw files for CLI restore. Keep share files and summaries separate from backups.
 
-## When to use
-Use this namespace when the job is straightforward export or backup and you do not want to start from a domain-heavy tree.
+## Which files can I restore?
 
-## Description
-`export` is intentionally narrow. It wraps the existing domain export flows without changing their underlying behavior. This keeps first-run usage simple while preserving the deeper domain trees for expert work.
+| Files | How to use them |
+| --- | --- |
+| Dashboard `raw/` or a native `resource-v2/` export | Keep the index, folder metadata and original directory layout. Preview with [dashboard import](./dashboard-import.md) and `--dry-run`. |
+| Dashboard `prompt/` or `share/` | Use Grafana to select the target datasources. A shared dashboard can lack folder or datasource bindings. Keep the original backup separately. |
+| Alert `raw/` | Preview with [alert import](./alert-import.md). Check contact point secrets separately. |
+| Datasource inventory or provisioning files | Check the format and target organization. Supply missing secrets via [datasource import](./datasource-import.md) and `--secret-values-file`. Store that file separately. |
+| [Resource summary](./resource-export.md) | Compare recorded fields only. A summary cannot restore a resource. |
+
+Dashboard import rejects external v2 query labels and Classic datasource prompts even after renaming. Files without these markers may look identical to native input. Renaming a file does not restore missing bindings.
 
 ## Subcommands
 

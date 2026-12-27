@@ -15,6 +15,15 @@ Before: export is a one\-off action, and you only discover later whether the tre
 After: export becomes the first artifact in a repeatable workflow that can feed inspect, diff, dry\-run import, and Git review.
 .SH COMMON OPTIONS
 .TP
+.B \-\-dashboard\-uid
+export one saved dashboard to a JSON file under share/.
+.TP
+.B \-\-model
+select classic or stable v2 for a single dashboard. Grafana 12 users should use Classic.
+.TP
+.B \-\-share\-externally
+prepare datasource selection for a single dashboard. Review queries, constants and display names before sharing.
+.TP
 .B \-\-output\-dir
 target directory for the export tree.
 .TP

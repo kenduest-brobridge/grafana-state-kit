@@ -936,39 +936,17 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 
 <section class="command-intro">
   <div class="command-intro-grid"><div class="command-intro-block">
-  <p class="command-intro-label">What this page covers</p>
-  <p class="command-intro-text">scan, test, preview, package, and apply one local Grafana workspace.</p>
-</div>
-<div class="command-intro-block">
-  <p class="command-intro-label">When to open this page</p>
-  <ul class="command-intro-list"><li>when you already have a local repo root or staged package and want to understand it, validate it, preview the impact, package it for handoff, or apply a reviewed result.</li></ul>
-</div>
-<div class="command-intro-block">
   <p class="command-intro-label">Who this page is for</p>
   <p class="command-intro-text">Best for operators who need one local workspace flow to scan, test, preview, package, and apply staged changes.</p>
 </div>
 </div>
 </section>
 <h2 id="root">Root</h2>
-<p>Purpose: scan, test, preview, package, and apply one local Grafana workspace.</p>
-<p>When to use: when you already have a local repo root or staged package and want to understand it, validate it, preview the impact, package it for handoff, or apply a reviewed result.</p>
-<p>Description: <code>workspace</code> is the user-facing local package lane. Start with <code>scan</code> to discover inputs, use <code>test</code> to check whether they are structurally safe, use <code>preview</code> to see what would change, and use <code>apply</code> only after review. Use <code>ci</code> for lower-level contract checks and handoff documents.</p>
-<p>Git Sync and file-provisioned dashboards are source-owned. <code>workspace scan</code>, <code>test</code>, and <code>preview</code> can inspect those trees, but live dashboard writes must go through the Git repository/PR or provisioning workflow rather than <code>workspace apply --execute-live</code>.</p>
-<p>First-run path:</p>
-<ol><li><code>workspace scan</code></li><li><code>workspace test</code></li><li><code>workspace preview</code></li><li><code>workspace apply</code></li></ol>
-<p>Key inputs: an optional workspace path, <code>--desired-file</code>, <code>--dashboard-export-dir</code>, <code>--dashboard-provisioning-dir</code>, <code>--alert-export-dir</code>, <code>--target-inventory</code>, <code>--availability-file</code>, <code>--mapping-file</code>, <code>--fetch-live</code>, <code>--live-file</code>, <code>--preview-file</code>, <code>--approve</code>, <code>--execute-live</code>, and <code>--output-format</code>.</p>
-<p>Examples:</p>
-<pre><code># Run this example command.
-grafana-util workspace scan ./grafana-oac-repo
-# Run this example command.
-grafana-util workspace test ./grafana-oac-repo --fetch-live --output-format json
-# Run this example command.
-grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile prod
-# Run this example command.
-grafana-util workspace package ./grafana-oac-repo --output-file ./workspace-package.json
-# Run this example command.
-grafana-util workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile prod</code></pre>
-<p>Related commands: <code>grafana-util status</code>, <code>grafana-util export</code>, <code>grafana-util config profile</code>.</p>
+<p>For one variable, alert rule, recording rule or rule sequence, use <a href="workspace-import-resource.html">import-resource</a>. For a dashboard, datasource or alert backup, start with the corresponding domain&#x27;s import command and <code>--dry-run</code>.</p>
+<p>For a workspace, preview the changes, inspect the summary and apply the saved plan only when ready. The second command writes to Grafana. Use the same profile for both steps.</p>
+<pre><code>grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json
+grafana-util workspace apply --live plan.json --profile lab</code></pre>
+<p>Keep plans private. Use <code>scan</code> to discover files and <code>test</code> for additional checks. Reviewer names, approval notes, CI handoff and packaging are optional. Edit Git Sync and file-provisioned dashboards at their source.</p>
 <h2 id="scan"><code>scan</code></h2>
 <p>Purpose: discover what is in one local workspace or staged package.</p>
 <h2 id="test"><code>test</code></h2>
@@ -980,13 +958,17 @@ grafana-util workspace apply --preview-file ./workspace-preview.json --approve -
 <h2 id="package"><code>package</code></h2>
 <p>Purpose: package dashboards, alerts, datasources, and metadata into one local handoff artifact.</p>
 <h2 id="ci"><code>ci</code></h2>
-<p>Purpose: expose lower-level contract checks for CI and automation.</p>
+<p>Purpose: run optional automation checks for packages, drift and promotion. Use workspace preview and apply for everyday batches.</p>
+<h3 id="advanced-automation">Advanced automation</h3>
+<p>Use these checks when a deployment needs them. Direct resource commands keep their own write protections.</p>
+<table><thead><tr><th>Task</th><th>Command</th></tr></thead><tbody><tr><td>Check a dashboard summary against policy</td><td><code>dashboard policy</code></td></tr><tr><td>Check inputs or alert readiness</td><td><code>workspace ci input-test</code>, <code>workspace ci alert-readiness</code></td></tr><tr><td>Build or inspect local plans</td><td><code>workspace ci summary</code>, <code>workspace ci plan</code></td></tr><tr><td>Record a review or check drift</td><td><code>workspace ci mark-reviewed</code>, <code>workspace ci audit</code></td></tr><tr><td>Validate a package or promotion</td><td><code>workspace ci package-test</code>, <code>workspace ci promote-test</code></td></tr></tbody></table>
+<p>Open <code>grafana-util workspace ci --help</code> for options. A review record alone does not write changes to Grafana.</p>
 
 </article>
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>On This Page</h2><ul class="toc-list"><li class="toc-level-2"><a href="#root"><span class="toc-label">Root</span></a></li><li class="toc-level-2"><a href="#scan"><span class="toc-label">scan`</span></a></li><li class="toc-level-2"><a href="#test"><span class="toc-label">test`</span></a></li><li class="toc-level-2"><a href="#preview"><span class="toc-label">preview`</span></a></li><li class="toc-level-2"><a href="#apply"><span class="toc-label">apply`</span></a></li><li class="toc-level-2"><a href="#package"><span class="toc-label">package`</span></a></li><li class="toc-level-2"><a href="#ci"><span class="toc-label">ci`</span></a></li></ul></section><section class="sidebar-section"><h2>Related</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/en/status-workspace.html" class="sidebar-meta-link">Matching handbook chapter</a></li></ul></section><section class="sidebar-section"><h2>Version</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>Language</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: English</a></li><li><a href="../zh-TW/workspace.html" class="sidebar-meta-link">Switch to 繁體中文</a></li></ul></section>
+    <section class="sidebar-section"><h2>On This Page</h2><ul class="toc-list"><li class="toc-level-2"><a href="#root"><span class="toc-label">Root</span></a></li><li class="toc-level-2"><a href="#scan"><span class="toc-label">scan`</span></a></li><li class="toc-level-2"><a href="#test"><span class="toc-label">test`</span></a></li><li class="toc-level-2"><a href="#preview"><span class="toc-label">preview`</span></a></li><li class="toc-level-2"><a href="#apply"><span class="toc-label">apply`</span></a></li><li class="toc-level-2"><a href="#package"><span class="toc-label">package`</span></a></li><li class="toc-level-2"><a href="#ci"><span class="toc-label">ci`</span></a></li><li class="toc-level-3"><a href="#advanced-automation"><span class="toc-label">Advanced automation</span></a></li></ul></section><section class="sidebar-section"><h2>Related</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/en/status-workspace.html" class="sidebar-meta-link">Matching handbook chapter</a></li></ul></section><section class="sidebar-section"><h2>Version</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>Language</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: English</a></li><li><a href="../zh-TW/workspace.html" class="sidebar-meta-link">Switch to 繁體中文</a></li></ul></section>
   </div>
 </aside>
 

@@ -1,5 +1,16 @@
 # `grafana-util alert diff`
 
+使用 `--output-format json` 時，即使所有項目都相同，標準輸出也只包含一份 JSON 文件。
+
+目錄可直接指定，也可沿用 `--diff-dir`。兩種寫法只能選一種。
+
+```bash
+grafana-util alert diff ./alerts --profile dev --output-format json
+```
+
+單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。
+
+
 ## 目的
 
 比較本機 alert 匯出檔與線上 Grafana 資源的差異。
@@ -11,7 +22,7 @@
 
 ## 主要旗標
 
-- `--diff-dir` 指向原始匯出目錄。
+- `--diff-dir` 可指定完整匯出或 `raw/` 目錄。
 - `--output-format json` 將 diff 呈現為結構化 JSON。
 - `--json` 仍保留作為相容旗標，等同於 `--output-format json`。
 - `--dashboard-uid-map` 與 `--panel-id-map` 用來在比較時修正關聯的 alert 規則。

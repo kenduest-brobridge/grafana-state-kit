@@ -8,13 +8,13 @@
         "target": "commands/en/version.html"
       },
       {
-        "label": "Run the first read-only check",
-        "command": "grafana-util status live --profile prod",
-        "target": "commands/en/status.html"
+        "label": "Save connection defaults",
+        "command": "grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN",
+        "target": "commands/en/profile.html"
       },
       {
-        "label": "Save connection defaults",
-        "command": "grafana-util config profile add --name prod",
+        "label": "Check profile and server health",
+        "command": "grafana-util config profile validate --profile dev --live",
         "target": "commands/en/profile.html"
       }
     ],
@@ -25,13 +25,13 @@
         "target": "commands/zh-TW/version.html"
       },
       {
-        "label": "跑第一次唯讀檢查",
-        "command": "grafana-util status live --profile prod",
-        "target": "commands/zh-TW/status.html"
+        "label": "建立連線預設值",
+        "command": "grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN",
+        "target": "commands/zh-TW/profile.html"
       },
       {
-        "label": "建立連線預設值",
-        "command": "grafana-util config profile add --name prod",
+        "label": "檢查設定與伺服器健康狀態",
+        "command": "grafana-util config profile validate --profile dev --live",
         "target": "commands/zh-TW/profile.html"
       }
     ]

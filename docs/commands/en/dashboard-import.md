@@ -1,5 +1,45 @@
 # dashboard import
 
+Classic preview and import check panel types against the target plugin list, including panels inside collapsed rows. A row itself needs no plugin. For native v2 creates and updates, a missing visualization plugin with an ID ending in `-panel` or an unreadable plugin list produces a warning on stderr. The warning does not stop the import. Verify other custom plugin IDs separately.
+
+Classic preview groups independent dependency failures across dashboards. Permission, connection and unexpected response errors stop the check. Fix the reported problems and preview again.
+
+Preview requires read access. Grafana checks write permission when you import. Classic updates use the target revision read during that command. On a conflict, inspect the latest dashboard before retrying.
+
+Classic create-only imports omit the backup's dashboard version from the write request so a matching revision cannot update an existing UID. Use `--replace-existing` only when you intend to update existing dashboards.
+
+Interactive import rechecks reviewed targets before writing. If a target changed, inspect it and rerun the import. A separate `--dry-run` does not lock the target or save its version for a later command.
+
+If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.
+For Classic dashboards, preview a single revision with `dashboard history restore` and `--dry-run` before restoring it.
+
+Classic and native v2 imports check referenced library panels before writing. Restore missing panels on the target first. A permission error means the CLI could not verify the panel. Importing a dashboard does not create library panels or alert rules.
+
+For v2 creates and updates, preview and import check fixed DataQuery datasource UIDs and types in the target organization. Select a profile whose current organization matches the destination namespace. Variable references such as `${source}` stay dynamic. Verify the variable's selections on the target.
+
+Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
+
+```bash
+grafana-util dashboard import ./dashboards --profile dev --dry-run --output-format json
+```
+
+Reuse the complete single-organization export directory. If the index and files disagree, check for missing or stale files. To select a subset, inspect it first and pass the resource directory explicitly.
+
+If a datasource UID is missing, the export inventory can suggest a unique candidate by name and type. Check the destination before mapping it. Repeat `--map-datasource OLD=NEW` for each fixed UID. The CLI applies each mapping once in memory to Classic datasource UIDs or native v2 DataQuery references. It preserves query text, names, variables such as `$ds` and `[[ds]]`, and the backup files. Use the same mappings when importing. Choose one organization and omit `--interactive` and `--use-export-org`.
+
+```bash
+grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
+```
+
+To check the mapped result after import, repeat the preview with the same mapping and `--replace-existing`. A plain `dashboard diff` compares the original backup, so it can still show the changed datasource UID. A Classic batch must not contain two selected files with the same non-empty dashboard UID.
+
+For Classic updates with `--replace-existing` or `--update-existing-only`, matching content and folder produce `no_change` without a write. The backup's numeric ID and revision do not trigger an update.
+
+For new dashboards in a raw export, use `--ensure-folders` to restore folder membership from `index.json` and `folders.json`. Without it, an unwrapped dashboard with no folder override can land in General. An explicit `--import-folder-uid` takes precedence. Check `sourceFolderPath` and `folderPath` in the JSON preview.
+
+If an indexed folder or ancestor conflicts with the target, verify its UID and path before retrying. Keep the export tree intact when moving it. Relative raw and provisioning paths can be rebased when the variant index identifies the original directory. Absolute paths outside the input root are rejected.
+
+
 ## Purpose
 Import classic dashboard JSON or native dashboard schema v2 resource JSON through the matching Grafana API.
 
@@ -52,11 +92,11 @@ export on its raw lane without probing resource-v2.
 
 `--input-format resource-v2` accepts JSON resources with `apiVersion: dashboard.grafana.app/v2`, `kind: Dashboard`, a stable non-empty `metadata.name`, and an object-valued `spec`. It preserves the v2 schema instead of converting it to classic dashboard JSON.
 
-This lane talks only to `/apis/dashboard.grafana.app/v2/namespaces/<namespace>/dashboards`. It never falls back to the legacy `/api/dashboards/db` endpoint. A `404` from the v2 API means the server does not support this import lane; authentication and authorization failures remain errors.
+With `--input-format resource-v2`, a `404` from the collection probe at `/apis/dashboard.grafana.app/v2/namespaces/<namespace>/dashboards?limit=1` stops the import without falling back to `/api/dashboards/db`. Once the probe succeeds, a `404` when reading an individual dashboard means the importer plans to create it, or skip it with `--update-existing-only`. Authentication and authorization failures stop the import.
 
 Resource-v2 import is single-namespace. The following classic routing and validation flags are incompatible: `--org-id`, `--use-export-org`, `--only-org-id`, `--create-missing-orgs`, `--require-matching-export-org`, `--require-matching-folder-path`, `--ensure-folders`, `--strict-schema`, and `--target-schema-version`.
 
-Run `--dry-run` first to review create, update, no-change, skip, or blocked actions without sending mutations. A missing resource can be created. An existing resource is updated only with `--replace-existing`; `--update-existing-only` skips missing resources. Direct updates remain blocked when Grafana reports Git Sync or file-provisioning ownership, and there is no ownership-bypass flag. Resource import does not delete, prune, or roll back dashboards.
+Run `--dry-run` first to review create, update, no-change, skip, or blocked actions without sending mutations. A missing resource can be created. Use `--replace-existing` to create or update resources. Use `--update-existing-only` to update existing resources and skip missing ones. Direct updates remain blocked when Grafana reports Git Sync or file-provisioning ownership, and there is no ownership-bypass flag. Resource import does not delete, prune, or roll back dashboards.
 
 Resource-v2 dry-run text, table, and JSON include the source path, API version, namespace, resource name, folder, ownership, blocker, and changed fields. Table output accepts `api_version`, `namespace`, `name`, `source_path`, `action`, `folder`, `ownership`, `blocker`, and `changed_fields` in `--output-columns`. With `--interactive` and a TUI-enabled build, the same review evidence is searchable and scrollable; create/update resources are written only after explicit confirmation. Interactive mode requires stdin and stdout TTYs.
 

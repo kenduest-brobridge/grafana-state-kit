@@ -47,6 +47,7 @@ Restore creates a new latest revision instead of overwriting the historical vers
 - The original historical version remains in the dashboard history chain.
 - `--dry-run` shows the restore intent without changing Grafana.
 - A real restore requires confirmation with `--yes` unless you use `--prompt`.
+- The command checks the current revision and folder again before restoring. If another edit wins, check the latest dashboard before retrying. A separate dry run does not reserve a revision.
 - File-provisioned and Git Sync managed dashboards reject both restore preview
   and direct restoration. Restore their historical content at the owning source.
 

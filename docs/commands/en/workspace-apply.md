@@ -2,32 +2,23 @@
 
 ## Purpose
 
-Turn a reviewed preview into staged or live apply output.
+Dashboard writes omit the backup's numeric ID and version. A rule update stays preview-only if the plan shows existing annotations or routing settings that a replacement could clear.
 
-## When to use
+If a selected preview is missing, check the path or rerun your original `workspace preview` command with `--save-plan plan.json`. Inspect the new file before applying. The CLI will not substitute another preview.
 
-- Use this after preview and review are already complete.
-- Add `--execute-live` only when you are ready to mutate Grafana for real.
-- Do not use live apply to overwrite Git Sync-managed or file-provisioned dashboards. Route those changes through the Git repository/PR or provisioning source that owns the dashboard.
+Use `--live PLAN` to write a specific saved preview to Grafana. Inspect the plan and confirm the target profile first. A separate review command is optional.
 
 ## Key flags
+- `--live`: supply the JSON file created by preview with `--save-plan`.
+- `--allow-folder-delete` and `--allow-policy-reset`: explicitly allow the corresponding destructive operations.
+- `--preview-file` with `--approve`: print a local intent. Existing scripts can add `--execute-live` for live execution. Automatic selection stops if several candidate files exist for a live run.
 
-- `--preview-file`
-- `--plan-file`
-- `--approve`
-- `--execute-live`
-- `--approval-reason`, `--apply-note`
-- `--output-format`
-
-## Example
-
+## Examples
 ```bash
-# Run this example command.
-grafana-util workspace apply --preview-file ./workspace-preview.json --approve --execute-live --profile prod
+grafana-util workspace apply --live plan.json --profile lab
 ```
 
 ## Related commands
-
 - [workspace](./workspace.md)
 - [workspace preview](./workspace-preview.md)
 - [workspace ci](./workspace.md#ci)

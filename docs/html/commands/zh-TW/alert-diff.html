@@ -949,12 +949,16 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>使用 <code>--output-format json</code> 時，即使所有項目都相同，標準輸出也只包含一份 JSON 文件。</p>
+<p>目錄可直接指定，也可沿用 <code>--diff-dir</code>。兩種寫法只能選一種。</p>
+<pre><code>grafana-util alert diff ./alerts --profile dev --output-format json</code></pre>
+<p>單一組織的完整匯出可沿用匯出目錄。索引與檔案不一致時，先檢查缺檔或殘留舊檔。若只想處理特定內容，確認後直接指定資源目錄。</p>
 <h2 id="目的">目的</h2>
 <p>比較本機 alert 匯出檔與線上 Grafana 資源的差異。</p>
 <h2 id="使用時機">使用時機</h2>
 <ul><li>在匯入或規劃之前，先檢查原始匯出目錄與 Grafana 的差異。</li><li>將 diff 以純文字或結構化 JSON 呈現。</li></ul>
 <h2 id="主要旗標">主要旗標</h2>
-<ul><li><code>--diff-dir</code> 指向原始匯出目錄。</li><li><code>--output-format json</code> 將 diff 呈現為結構化 JSON。</li><li><code>--json</code> 仍保留作為相容旗標，等同於 <code>--output-format json</code>。</li><li><code>--dashboard-uid-map</code> 與 <code>--panel-id-map</code> 用來在比較時修正關聯的 alert 規則。</li></ul>
+<ul><li><code>--diff-dir</code> 可指定完整匯出或 <code>raw/</code> 目錄。</li><li><code>--output-format json</code> 將 diff 呈現為結構化 JSON。</li><li><code>--json</code> 仍保留作為相容旗標，等同於 <code>--output-format json</code>。</li><li><code>--dashboard-uid-map</code> 與 <code>--panel-id-map</code> 用來在比較時修正關聯的 alert 規則。</li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 比較本機 alert 匯出檔與線上 Grafana 資源的差異。
 grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw</code></pre>
@@ -969,7 +973,7 @@ grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw --ou
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#目的"><span class="toc-label">目的</span></a></li><li class="toc-level-2"><a href="#使用時機"><span class="toc-label">使用時機</span></a></li><li class="toc-level-2"><a href="#主要旗標"><span class="toc-label">主要旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關命令"><span class="toc-label">相關命令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="alert.html" class="sidebar-meta-link">上層命令: alert</a></li><li><a href="../../handbook/zh-TW/alert.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/alert-diff.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#目的"><span class="toc-label">目的</span></a></li><li class="toc-level-2"><a href="#使用時機"><span class="toc-label">使用時機</span></a></li><li class="toc-level-2"><a href="#主要旗標"><span class="toc-label">主要旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關命令"><span class="toc-label">相關命令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="alert.html" class="sidebar-meta-link">上層命令: alert</a></li><li><a href="alert-list-rules.html" class="sidebar-meta-link">同層命令: alert list</a></li><li><a href="../../handbook/zh-TW/alert.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/alert-diff.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

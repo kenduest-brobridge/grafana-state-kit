@@ -1,5 +1,7 @@
 # `grafana-util alert list-rules`
 
+`grafana-util alert list --profile dev` 是查詢告警規則的簡寫。
+
 ## 目的
 
 列出目前 Grafana 線上的 alert 規則。
