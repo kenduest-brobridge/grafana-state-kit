@@ -100,6 +100,7 @@ fn artifact_test_diff_args(run_id: &str) -> crate::dashboard::DiffArgs {
         input_format: DashboardImportInputFormat::Raw,
         import_folder_uid: None,
         ignore_version: false,
+        map_datasource: Vec::new(),
         context_lines: 3,
         output_format: DiffOutputFormat::Text,
     }
