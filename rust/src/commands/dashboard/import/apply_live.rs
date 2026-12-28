@@ -32,15 +32,80 @@ fn review_overwrite(
     Ok(review)
 }
 
+pub(super) fn review_targets<B: LiveImportBackend>(
+    backend: &mut B,
+    args: &ImportArgs,
+    prepared: &PreparedImportRun,
+    lookup_cache: &mut ImportLookupCache,
+    indexed: &std::collections::BTreeMap<String, String>,
+) -> Result<(super::super::fingerprint::Fingerprint, Vec<Value>)> {
+    let mut backup_documents = Vec::new();
+    let mut review =
+        super::super::fingerprint::Fingerprint::classic(args, indexed, &prepared.folders_by_uid)?;
+    for file in &prepared.dashboard_files {
+        let document = prepared.mapped.load(file)?;
+        // Backup imports pin these documents through the write loop.
+        if args.interactive
+            && args.backup_dir.is_some()
+            && lookup_cache.reviewed_sources.get(file) != Some(&document)
+        {
+            return Err(message(format!(
+                "Dashboard source changed after review: {}. Review it again before importing.",
+                file.display()
+            )));
+        }
+        let obj = crate::common::value_as_object(&document, "Expected dashboard object.")?;
+        let uid = crate::common::string_field(extract_dashboard_object(obj)?, "uid", "");
+        let current = backend.fetch_existing_dashboard(lookup_cache, &uid)?;
+        let matches_folder = if args.require_matching_folder_path {
+            let source = super::super::lookup::resolve_indexed_source_folder_path(
+                indexed.get(&uid),
+                &document,
+                file,
+                prepared.resolved_import.dashboard_dir(),
+                &prepared.folders_by_uid,
+            )?;
+            let destination = backend.resolve_existing_dashboard_folder_path(lookup_cache, &uid)?;
+            review.add(&(&source, &destination))?;
+            build_folder_path_match_result(
+                Some(&source),
+                destination.as_deref(),
+                current.is_some(),
+                true,
+            )
+            .0
+        } else {
+            true
+        };
+        if let Some(live) = current.as_ref().filter(|_| matches_folder) {
+            review_overwrite(live, &uid)?;
+            super::super::target::target_version(&live["dashboard"], &uid)?;
+            if args.backup_dir.is_some() {
+                backup_documents.push(live.clone());
+            }
+        }
+        review.dashboard(&document, current.as_ref())?;
+    }
+    Ok((review, backup_documents))
+}
+
 pub(super) fn run_live_import<B: LiveImportBackend>(
     backend: &mut B,
     args: &ImportArgs,
     prepared: &PreparedImportRun,
     lookup_cache: &mut ImportLookupCache,
+    requested_org_id: Option<i64>,
 ) -> Result<usize> {
     let mut progress = crate::common::ImportProgress::new(prepared.dashboard_files.len());
-    import_batch(backend, args, prepared, lookup_cache, &mut progress)
-        .inspect_err(|_| progress.report("Dashboard"))
+    import_batch(
+        backend,
+        args,
+        prepared,
+        lookup_cache,
+        &mut progress,
+        requested_org_id,
+    )
+    .inspect_err(|_| progress.report("Dashboard"))
 }
 
 fn import_batch<B: LiveImportBackend>(
@@ -49,6 +114,7 @@ fn import_batch<B: LiveImportBackend>(
     prepared: &PreparedImportRun,
     lookup_cache: &mut ImportLookupCache,
     progress: &mut crate::common::ImportProgress,
+    requested_org_id: Option<i64>,
 ) -> Result<usize> {
     let total = prepared.dashboard_files.len();
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
@@ -69,45 +135,10 @@ fn import_batch<B: LiveImportBackend>(
         &prepared.folders_by_uid,
     )?;
     if args.if_match.is_some() || args.backup_dir.is_some() {
-        let mut review = super::super::fingerprint::Fingerprint::classic(
-            args,
-            &indexed,
-            &prepared.folders_by_uid,
-        )?;
-        for file in &prepared.dashboard_files {
-            let document = prepared.mapped.load(file)?;
-            let obj = crate::common::value_as_object(&document, "Expected dashboard object.")?;
-            let uid = crate::common::string_field(extract_dashboard_object(obj)?, "uid", "");
-            let current = backend.fetch_existing_dashboard(lookup_cache, &uid)?;
-            let matches_folder = if args.require_matching_folder_path {
-                let source = super::super::lookup::resolve_indexed_source_folder_path(
-                    indexed.get(&uid),
-                    &document,
-                    file,
-                    prepared.resolved_import.dashboard_dir(),
-                    &prepared.folders_by_uid,
-                )?;
-                let destination =
-                    backend.resolve_existing_dashboard_folder_path(lookup_cache, &uid)?;
-                review.add(&(&source, &destination))?;
-                build_folder_path_match_result(
-                    Some(&source),
-                    destination.as_deref(),
-                    current.is_some(),
-                    true,
-                )
-                .0
-            } else {
-                true
-            };
-            if let Some(live) = current.as_ref().filter(|_| matches_folder) {
-                review_overwrite(live, &uid)?;
-                super::super::target::target_version(&live["dashboard"], &uid)?;
-            }
-            review.dashboard(&document, current.as_ref())?;
-        }
+        let (review, backup_documents) =
+            review_targets(backend, args, prepared, lookup_cache, &indexed)?;
         review.finish(args)?;
-        super::super::backup::save(args, lookup_cache.dashboards_by_uid.values().flatten())?;
+        super::super::backup::save(args, backup_documents.iter(), requested_org_id)?;
     }
     for (index, dashboard_file) in prepared.dashboard_files.iter().enumerate() {
         progress.start(index, "");

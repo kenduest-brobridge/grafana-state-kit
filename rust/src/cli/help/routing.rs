@@ -100,13 +100,23 @@ pub fn render_unified_version_text() -> String {
 }
 
 fn should_render_path_help_before_root_match(path: &[String]) -> bool {
+    if path
+        .iter()
+        .map(String::as_str)
+        .eq(["dashboard", "history", "restore"])
+    {
+        return false;
+    }
     if find_grouped_help_entrypoint(path).is_some() {
         return false;
     }
     match path.first().map(String::as_str) {
         None => false,
         Some("dashboard" | "db") if path.len() <= 2 => {
-            matches!(path.get(1).map(String::as_str), Some("convert" | "history"))
+            matches!(
+                path.get(1).map(String::as_str),
+                Some("convert" | "history" | "restore")
+            )
         }
         Some(_) => true,
     }

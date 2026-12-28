@@ -3,8 +3,12 @@
 //! Flow:
 //! - Parse raw argv for the special `--help-full` pre-check path.
 //! - Fall back to normal unified CLI parse and dispatch.
-//! - Print any top-level error and exit with status 1.
-use grafana_utils_rust::cli::{maybe_render_unified_help_from_os_args, parse_cli_from, run_cli};
+//! - Distinguish a completed dashboard diff from a failed comparison.
+use grafana_utils_rust::cli::{
+    maybe_render_unified_help_from_os_args, parse_cli_from, run_cli, DashboardRootCommand,
+    UnifiedCommand,
+};
+use grafana_utils_rust::common::GrafanaCliError;
 use std::io::IsTerminal;
 
 /// Binary entrypoint for the Rust unified CLI.
@@ -25,9 +29,20 @@ fn main() {
     }
 
     // Normal execution: parse once, then dispatch through the shared runner.
-    // Hand off to the shared dispatcher; non-zero exit indicates command-level error.
-    if let Err(error) = run_cli(parse_cli_from(args)) {
+    let cli = parse_cli_from(args);
+    let dashboard_diff = matches!(
+        &cli.command,
+        UnifiedCommand::Dashboard {
+            command: DashboardRootCommand::Diff { .. }
+        }
+    );
+    if let Err(error) = run_cli(cli) {
         eprintln!("{error}");
-        std::process::exit(1);
+        let code = match error {
+            GrafanaCliError::DashboardDifferences(_) => 1,
+            _ if dashboard_diff => 2,
+            _ => 1,
+        };
+        std::process::exit(code);
     }
 }

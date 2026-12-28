@@ -145,6 +145,7 @@ fn history_restore_help_mentions_prompt() {
     assert!(help.contains("--version"));
     assert!(help.contains("--if-current-version"));
     assert!(help.contains("Required unless --prompt is used"));
+    assert!(help.contains("Required unless --dry-run or --prompt is set"));
 }
 
 #[test]

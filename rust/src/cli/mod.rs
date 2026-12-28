@@ -47,7 +47,7 @@ const EXPORT_ACCESS_USER_HELP_TEXT: &str = "Examples:\n\n  Export Grafana users 
 const EXPORT_ACCESS_ORG_HELP_TEXT: &str = "Examples:\n\n  Export Grafana organizations into a local bundle:\n    grafana-util export access org --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./access-orgs --overwrite";
 const EXPORT_ACCESS_TEAM_HELP_TEXT: &str = "Examples:\n\n  Export Grafana teams into a local bundle:\n    grafana-util export access team --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./access-teams --overwrite";
 const EXPORT_ACCESS_SERVICE_ACCOUNT_HELP_TEXT: &str = "Examples:\n\n  Export Grafana service accounts into a local bundle:\n    grafana-util export access service-account --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./access-service-accounts --overwrite";
-const EXPORT_DASHBOARD_HELP_TEXT: &str = "Notes:\n  - Writes raw/, prompt/, and provisioning/ by default.\n  - Use Basic auth with --all-orgs.\n  - Dashboard files use stable UID filenames for Git-friendly diffs.\n  - Use --flat for files directly under each variant directory.\n  - Use --include-history to add per-version history/<uid>/vN.history.json artifacts.\n  - The provider file is provisioning/provisioning/dashboards.yaml.\n  - Keep raw/ for API import or diff, prompt/ for UI import, and provisioning/ for file provisioning.\n\nExamples:\n\n  Export dashboards from the current org:\n    grafana-util export dashboard --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./dashboards --overwrite\n\n  Export dashboards across all visible orgs:\n    grafana-util export dashboard --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-dir ./dashboards --overwrite";
+const EXPORT_DASHBOARD_HELP_TEXT: &str = "Notes:\n  - Writes raw/, prompt/, and provisioning/ by default.\n  - Use Basic auth with --all-orgs.\n  - Dashboard files use stable UID filenames for Git-friendly diffs.\n  - Use --flat for files directly under each variant directory.\n  - Use --include-history to add per-version history/<uid>/vN.history.json artifacts.\n  - The provider file is provisioning/provisioning/dashboards.yaml.\n  - Keep raw/ for API import or diff, prompt/ for UI import, and provisioning/ for file provisioning.\n\nExamples:\n\n  Export dashboards from the current org:\n    grafana-util export dashboard --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./dashboards --overwrite\n\n  Export dashboards across all visible orgs:\n    grafana-util export dashboard --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-dir ./dashboards --overwrite";
 const EXPORT_ALERT_HELP_TEXT: &str = "Examples:\n\n  Export alerting resources from Grafana:\n    grafana-util export alert --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./alerts --overwrite";
 const EXPORT_DATASOURCE_HELP_TEXT: &str = "Examples:\n\n  Export datasource inventory into a local artifact tree:\n    grafana-util export datasource --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./datasources --overwrite";
 const VERSION_HELP_TEXT: &str =
@@ -162,6 +162,53 @@ pub enum DashboardConvertCommand {
     ExportLayout(ExportLayoutArgs),
 }
 
+#[derive(Debug, Clone, Args)]
+pub struct DashboardRestoreArgs {
+    #[arg(
+        value_name = "PATH",
+        help = "Backup directory or one Classic or native v2 dashboard JSON file."
+    )]
+    pub(crate) path: PathBuf,
+    #[command(flatten)]
+    pub(crate) common: crate::dashboard::CommonCliArgs,
+    #[arg(
+        long,
+        conflicts_with = "dry_run",
+        help = "Write updates to existing dashboards. Missing dashboards are skipped."
+    )]
+    pub(crate) yes: bool,
+    #[arg(long, help = "Preview only (default).")]
+    pub(crate) dry_run: bool,
+    #[arg(long, conflicts_with = "yes", help = "Print the preview as JSON.")]
+    pub(crate) json: bool,
+    #[arg(
+        long,
+        conflicts_with = "use_export_org",
+        help = "Restore Classic dashboards to this organization using Basic auth."
+    )]
+    pub(crate) org_id: Option<i64>,
+    #[arg(long, conflicts_with_all = ["if_match", "resource_namespace"], help = "Route a Classic orgs/ backup to existing organizations using Basic auth.")]
+    pub(crate) use_export_org: bool,
+    #[arg(
+        long,
+        conflicts_with = "org_id",
+        help = "Require native v2 in this target namespace. Never fall back to Classic."
+    )]
+    pub(crate) resource_namespace: Option<String>,
+    #[arg(
+        long,
+        value_name = "FINGERPRINT",
+        help = "Stop if this single-org preview fingerprint no longer matches."
+    )]
+    pub(crate) if_match: Option<String>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Save the current dashboards to a new directory before writing."
+    )]
+    pub(crate) backup_dir: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Subcommand)]
 pub enum DashboardRootCommand {
     #[command(
@@ -217,17 +264,22 @@ pub enum DashboardRootCommand {
         about = "Import dashboard JSON files through the Grafana API."
     )]
     Import {
-        #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory. Use instead of --input-dir.")]
+        #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory or one Classic or v2 JSON file. Use instead of --input-dir.")]
         path: Option<PathBuf>,
         #[command(flatten)]
         args: ImportArgs,
     },
     #[command(
+        about = "Preview a local backup. Use --yes to restore existing dashboards only.",
+        after_help = "Examples:\n  grafana-util dashboard restore ./before --profile dev\n  grafana-util dashboard restore ./before --profile dev --yes --if-match \"$FINGERPRINT\" --backup-dir ./current\n  grafana-util dashboard restore ./before/orgs --profile admin --use-export-org\n\nCheck for newer edits before writing. Restore does not delete dashboards or rebuild folders or permissions. For a live revision, use dashboard history restore."
+    )]
+    Restore(DashboardRestoreArgs),
+    #[command(
         name = "diff",
-        about = "Compare local raw dashboard files against live Grafana dashboards."
+        about = "Compare Classic, provisioning or native v2 dashboards with Grafana."
     )]
     Diff {
-        #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory. Use instead of --input-dir.")]
+        #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory or one Classic or v2 JSON file. Use instead of --input-dir.")]
         path: Option<PathBuf>,
         #[command(flatten)]
         args: DiffArgs,
@@ -244,6 +296,7 @@ pub enum DashboardRootCommand {
     },
     #[command(
         name = "review",
+        aliases = ["r", "re"],
         about = "Review one local dashboard JSON file without touching Grafana."
     )]
     Review(ReviewArgs),

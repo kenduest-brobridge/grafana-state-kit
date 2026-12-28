@@ -4,11 +4,11 @@ use reqwest::Method;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use crate::common::{message, string_field, value_as_object, Result};
+use crate::common::{string_field, value_as_object, Result};
 use crate::dashboard::{
     build_import_payload, extract_dashboard_object, format_folder_inventory_status_line,
     load_export_metadata, load_folder_inventory, validate, FolderInventoryItem,
-    FolderInventoryStatus, ImportArgs, FOLDER_INVENTORY_FILENAME,
+    FolderInventoryStatus, ImportArgs,
 };
 use crate::grafana_api::DashboardResourceClient;
 use crate::http::JsonHttpClient;
@@ -35,6 +35,46 @@ struct PreviewChecks {
     plugins: Option<std::collections::BTreeSet<String>>,
     libraries: std::collections::BTreeSet<String>,
     failures: Vec<String>,
+}
+
+fn raw_folder_advisory_index(
+    args: &ImportArgs,
+    root: &std::path::Path,
+    folders: &BTreeMap<String, FolderInventoryItem>,
+) -> BTreeMap<String, String> {
+    if args.ensure_folders
+        || args.import_folder_uid.is_some()
+        || folders.is_empty()
+        || args.update_existing_only
+        || args.input_format != crate::dashboard::DashboardImportInputFormat::Raw
+    {
+        return BTreeMap::new();
+    }
+    // An optional advisory must not make an otherwise valid preview fail.
+    super::lookup::read_indexed_folders(root, folders).unwrap_or_default()
+}
+
+fn append_raw_folder_advisory(
+    reason: &mut String,
+    args: &ImportArgs,
+    document: &Value,
+    payload: &Value,
+    uid: &str,
+    action: &str,
+    index: &BTreeMap<String, String>,
+) {
+    if args.ensure_folders
+        || document.get("dashboard").is_some()
+        || payload.get("folderUid").is_some()
+        || action != "would-create"
+        || !index.contains_key(uid)
+    {
+        return;
+    }
+    if !reason.is_empty() {
+        reason.push_str("; ");
+    }
+    reason.push_str("source-folder: this dashboard would go to General. To recreate missing source folders and preserve placement, preview with --ensure-folders");
 }
 
 impl PreviewChecks {
@@ -94,9 +134,19 @@ impl PreviewChecks {
 }
 
 pub(crate) fn collect_import_dry_run_report_with_request<F>(
-    mut request_json: F,
+    request_json: F,
     args: &ImportArgs,
 ) -> Result<ImportDryRunReport>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    preview_with_request(request_json, args).map(|(report, _)| report)
+}
+
+pub(super) fn preview_with_request<F>(
+    mut request_json: F,
+    args: &ImportArgs,
+) -> Result<(ImportDryRunReport, Option<String>)>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
@@ -114,22 +164,13 @@ where
         metadata.as_ref(),
         None,
     )?;
-    let folder_inventory =
-        if args.ensure_folders || args.require_matching_folder_path || args.dry_run {
-            load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
-        } else {
-            Vec::new()
-        };
-    if args.ensure_folders && folder_inventory.is_empty() {
-        let folders_file = metadata
-            .as_ref()
-            .and_then(|item| item.folders_file.as_deref())
-            .unwrap_or(FOLDER_INVENTORY_FILENAME);
-        return Err(message(format!(
-            "Folder inventory file not found for --ensure-folders: {}. Re-export dashboards with raw folder inventory or omit --ensure-folders.",
-            resolved_import.metadata_dir().join(folders_file).display()
-        )));
-    }
+    let folder_inventory = if args.ensure_folders {
+        super::load_required_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
+    } else if args.require_matching_folder_path || args.dry_run {
+        load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
+    } else {
+        Vec::new()
+    };
     let folder_statuses = if args.ensure_folders {
         collect_folder_inventory_statuses_cached(
             &mut request_json,
@@ -172,6 +213,8 @@ where
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
     let indexed =
         super::lookup::indexed_folders(args, resolved_import.metadata_dir(), &folders_by_uid)?;
+    let advisory_index =
+        raw_folder_advisory_index(args, resolved_import.metadata_dir(), &folders_by_uid);
     let mut dashboard_records: Vec<[String; 8]> = Vec::new();
     let mapped = super::apply::datasource_mapping::MappedDashboards::prepare(
         args,
@@ -293,6 +336,15 @@ where
             &uid,
         )?;
         let mut reason = folder_match_reason.to_string();
+        append_raw_folder_advisory(
+            &mut reason,
+            args,
+            &document,
+            &payload,
+            &uid,
+            action,
+            &advisory_index,
+        );
         if !target_reason.is_empty() {
             if !reason.is_empty() {
                 reason.push_str("; ");
@@ -325,32 +377,35 @@ where
         ));
     }
     checks.finish()?;
-    review.finish(args)?;
-    Ok(ImportDryRunReport {
-        mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
-            .to_string(),
-        input_dir: args.input_dir.clone(),
-        folder_statuses,
-        skipped_missing_count: if args.update_existing_only {
-            dashboard_records
+    let token = review.finish(args)?;
+    Ok((
+        ImportDryRunReport {
+            mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
+                .to_string(),
+            input_dir: args.input_dir.clone(),
+            folder_statuses,
+            skipped_missing_count: if args.update_existing_only {
+                dashboard_records
+                    .iter()
+                    .filter(|record| record[2] == "skip-missing")
+                    .count()
+            } else {
+                0
+            },
+            skipped_folder_mismatch_count: dashboard_records
                 .iter()
-                .filter(|record| record[2] == "skip-missing")
-                .count()
-        } else {
-            0
+                .filter(|record| record[2] == "skip-folder-mismatch")
+                .count(),
+            dashboard_records,
         },
-        skipped_folder_mismatch_count: dashboard_records
-            .iter()
-            .filter(|record| record[2] == "skip-folder-mismatch")
-            .count(),
-        dashboard_records,
-    })
+        token,
+    ))
 }
 
 pub(crate) fn collect_import_dry_run_report_with_client(
     client: &JsonHttpClient,
     args: &ImportArgs,
-) -> Result<ImportDryRunReport> {
+) -> Result<(ImportDryRunReport, Option<String>)> {
     let resolved_import = super::resolve_import_source(args)?;
     let dashboard_client = DashboardResourceClient::new(client);
     let mut lookup_cache = ImportLookupCache::default();
@@ -365,22 +420,13 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         metadata.as_ref(),
         None,
     )?;
-    let folder_inventory =
-        if args.ensure_folders || args.require_matching_folder_path || args.dry_run {
-            load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
-        } else {
-            Vec::new()
-        };
-    if args.ensure_folders && folder_inventory.is_empty() {
-        let folders_file = metadata
-            .as_ref()
-            .and_then(|item| item.folders_file.as_deref())
-            .unwrap_or(FOLDER_INVENTORY_FILENAME);
-        return Err(message(format!(
-            "Folder inventory file not found for --ensure-folders: {}. Re-export dashboards with raw folder inventory or omit --ensure-folders.",
-            resolved_import.metadata_dir().join(folders_file).display()
-        )));
-    }
+    let folder_inventory = if args.ensure_folders {
+        super::load_required_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
+    } else if args.require_matching_folder_path || args.dry_run {
+        load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
+    } else {
+        Vec::new()
+    };
     let folder_statuses = if args.ensure_folders {
         collect_folder_inventory_statuses_with_client(
             &dashboard_client,
@@ -425,6 +471,8 @@ pub(crate) fn collect_import_dry_run_report_with_client(
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
     let indexed =
         super::lookup::indexed_folders(args, resolved_import.metadata_dir(), &folders_by_uid)?;
+    let advisory_index =
+        raw_folder_advisory_index(args, resolved_import.metadata_dir(), &folders_by_uid);
     let mut dashboard_records: Vec<[String; 8]> = Vec::new();
     let mapped = super::apply::datasource_mapping::MappedDashboards::prepare(
         args,
@@ -546,6 +594,15 @@ pub(crate) fn collect_import_dry_run_report_with_client(
             &uid,
         )?;
         let mut reason = folder_match_reason.to_string();
+        append_raw_folder_advisory(
+            &mut reason,
+            args,
+            &document,
+            &payload,
+            &uid,
+            action,
+            &advisory_index,
+        );
         if !target_reason.is_empty() {
             if !reason.is_empty() {
                 reason.push_str("; ");
@@ -578,26 +635,29 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         ));
     }
     checks.finish()?;
-    review.finish(args)?;
-    Ok(ImportDryRunReport {
-        mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
-            .to_string(),
-        input_dir: args.input_dir.clone(),
-        folder_statuses,
-        skipped_missing_count: if args.update_existing_only {
-            dashboard_records
+    let token = review.finish(args)?;
+    Ok((
+        ImportDryRunReport {
+            mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
+                .to_string(),
+            input_dir: args.input_dir.clone(),
+            folder_statuses,
+            skipped_missing_count: if args.update_existing_only {
+                dashboard_records
+                    .iter()
+                    .filter(|record| record[2] == "skip-missing")
+                    .count()
+            } else {
+                0
+            },
+            skipped_folder_mismatch_count: dashboard_records
                 .iter()
-                .filter(|record| record[2] == "skip-missing")
-                .count()
-        } else {
-            0
+                .filter(|record| record[2] == "skip-folder-mismatch")
+                .count(),
+            dashboard_records,
         },
-        skipped_folder_mismatch_count: dashboard_records
-            .iter()
-            .filter(|record| record[2] == "skip-folder-mismatch")
-            .count(),
-        dashboard_records,
-    })
+        token,
+    ))
 }
 
 pub(crate) fn folder_inventory_status_output_lines(
@@ -606,7 +666,7 @@ pub(crate) fn folder_inventory_status_output_lines(
     json_output: bool,
     table_output: bool,
 ) {
-    if json_output {
+    if json_output || folder_statuses.is_empty() {
         return;
     }
     if table_output {

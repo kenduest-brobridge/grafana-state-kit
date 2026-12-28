@@ -3,13 +3,13 @@
 pub(crate) const DASHBOARD_LIST_AFTER_HELP: &str = r#"Examples:
 
   List dashboards from the current org with Basic auth:
-    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --basic-password admin
+    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --prompt-password
 
   List dashboards across all visible orgs with Basic auth:
-    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --json
+    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --json
 
   List dashboards from one explicit org ID:
-    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 2 --csv
+    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --prompt-password --org-id 2 --csv
 
   List dashboards from the current org with an API token:
     grafana-util dashboard list --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --json"#;
@@ -34,8 +34,8 @@ Examples:
   Fetch one live dashboard and write a local draft file:
     grafana-util dashboard get --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --dashboard-uid cpu-main --output ./cpu-main.json
 
-  Fetch one dashboard with Basic auth and a saved profile:
-    grafana-util dashboard get --profile prod --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --output ./cpu-main.json"#;
+  Fetch one dashboard using a saved profile:
+    grafana-util dashboard get cpu-main --profile prod --output ./cpu-main.json"#;
 
 pub(crate) const DASHBOARD_CLONE_LIVE_AFTER_HELP: &str = r#"What it does:
   Fetch one live dashboard into a local draft and optionally override title, UID, or folder metadata before saving it.
@@ -52,7 +52,7 @@ Related commands:
 Examples:
 
   Clone one live dashboard, keep the source UID and title, and write a local draft:
-    grafana-util dashboard clone --url http://localhost:3000 --basic-user admin --basic-password admin --source-uid cpu-main --output ./cpu-main-clone.json
+    grafana-util dashboard clone --url http://localhost:3000 --basic-user admin --prompt-password --source-uid cpu-main --output ./cpu-main-clone.json
 
   Clone a live dashboard with a new title, UID, and folder UID:
     grafana-util dashboard clone --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --source-uid cpu-main --name 'CPU Clone' --uid cpu-main-clone --folder-uid infra --output ./cpu-main-clone.json"#;
@@ -75,7 +75,7 @@ Examples:
     grafana-util dashboard clone-folder --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --source-folder-uid infra --target-folder-uid staging-infra --dry-run --table
 
   Create the target folder and copy a folder subtree:
-    grafana-util dashboard clone-folder --url http://localhost:3000 --basic-user admin --basic-password admin --source-path 'Platform / Infra' --target-folder-uid staging-infra --target-folder-title 'Staging Infra' --create-target-folder --recursive --uid-suffix '-staging' --yes"#;
+    grafana-util dashboard clone-folder --url http://localhost:3000 --basic-user admin --prompt-password --source-path 'Platform / Infra' --target-folder-uid staging-infra --target-folder-title 'Staging Infra' --create-target-folder --recursive --uid-suffix '-staging' --yes"#;
 
 pub(crate) const DASHBOARD_SERVE_AFTER_HELP: &str = r#"Examples:
 
@@ -94,7 +94,7 @@ pub(crate) const DASHBOARD_EDIT_LIVE_AFTER_HELP: &str = r#"What it does:
 Examples:
 
   Edit one live dashboard and immediately preview the live publish without saving a draft file:
-    grafana-util dashboard edit-live --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main
+    grafana-util dashboard edit-live --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main
 
   Edit one live dashboard into an explicit output file:
     grafana-util dashboard edit-live --profile prod --dashboard-uid cpu-main --output ./drafts/cpu-main.edited.json
@@ -126,16 +126,16 @@ pub(crate) const DASHBOARD_EXPORT_AFTER_HELP: &str = r#"Notes:
 Examples:
 
   Export dashboards from the current org with Basic auth and history artifacts:
-    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./dashboards --overwrite --include-history
+    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --output-dir ./dashboards --overwrite --include-history
 
   Export dashboards across all visible orgs with Basic auth and history artifacts:
-    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-dir ./dashboards --overwrite --include-history
+    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-dir ./dashboards --overwrite --include-history
 
   Export dashboards with a custom provisioning provider path:
-    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./dashboards --overwrite --provisioning-provider-name grafana-utils-prod --provisioning-provider-org-id 2 --provisioning-provider-path /srv/grafana/dashboards --provisioning-provider-disable-deletion --provisioning-provider-update-interval-seconds 60
+    grafana-util dashboard export --profile dev --output-dir ./dashboards --overwrite --provider-name grafana-utils-prod --provider-org-id 2 --provider-path /srv/grafana/dashboards --provider-disable-deletion --provider-update-interval-seconds 60
 
   Export dashboards from one explicit org ID:
-    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 2 --output-dir ./dashboards --overwrite
+    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --org-id 2 --output-dir ./dashboards --overwrite
 
   Export dashboards from the current org with an API token:
     export GRAFANA_API_TOKEN='your-token'
@@ -146,14 +146,30 @@ Examples:
 
 pub(crate) const DASHBOARD_IMPORT_AFTER_HELP: &str = r#"Examples:
 
-  Import one raw export directory into the current org:
-    grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --replace-existing
+  Preview one dashboard exported without --share-externally:
+    grafana-util dashboard import ./one/share/cpu-main.classic.json --profile dev --dry-run
 
-  Preview import actions without changing Grafana:
-    grafana-util dashboard import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./dashboards/raw --dry-run --table
+  Select dashboards in the terminal and back up existing targets before writing:
+    grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before
+
+  Preview existing organizations using a Basic auth profile:
+    grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before --dry-run
+  Omit --dry-run to write. Preview recovery with the same profile:
+    grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only --dry-run
+
+  Preview updates. Check the command printed to stderr before running it:
+    grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run --table
+
+  Or supply the preview fingerprint yourself and save existing dashboards first:
+    grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --if-match "$FINGERPRINT"
+
+  Review recovery against the same destination after checking for later edits:
+    grafana-util dashboard import ./before --profile dev --update-existing-only --dry-run --table
+
+  Recovery does not delete newly created dashboards, restore permissions, or recreate folders.
 
   Interactively choose exported dashboards to restore/import:
-    grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --interactive --replace-existing
+    grafana-util dashboard import --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw --interactive --replace-existing
 
   Let auto mode choose resource-v2 when Grafana 12+/13 serves its collection endpoint:
     grafana-util dashboard import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./dashboards --dry-run --table
@@ -173,7 +189,7 @@ Examples:
     grafana-util dashboard browse --url http://localhost:3000 --token "$GRAFANA_API_TOKEN"
 
   Open the browser at one folder subtree:
-    grafana-util dashboard browse --url http://localhost:3000 --basic-user admin --basic-password admin --path 'Platform / Infra'
+    grafana-util dashboard browse --url http://localhost:3000 --basic-user admin --prompt-password --path 'Platform / Infra'
 
   Browse a raw export tree from disk:
     grafana-util dashboard browse --input-dir ./dashboards/raw --path 'Platform / Infra'
@@ -182,35 +198,46 @@ Examples:
     grafana-util dashboard browse --workspace ./grafana-oac-repo --path 'Platform / Infra'
 
   Browse one explicit org:
-    grafana-util dashboard browse --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 2
+    grafana-util dashboard browse --url http://localhost:3000 --basic-user admin --prompt-password --org-id 2
 
   Browse all visible orgs with Basic auth:
-    grafana-util dashboard browse --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs"#;
+    grafana-util dashboard browse --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs"#;
 
 pub(crate) const DASHBOARD_DELETE_AFTER_HELP: &str = r#"Examples:
 
-  Dry-run one dashboard delete by UID:
-    grafana-util dashboard delete --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --uid cpu-main --dry-run --json
+  Preview deletion of dashboards under one folder subtree:
+    grafana-util dashboard delete --profile dev --path 'Platform / Infra' --dry-run --json
 
   Delete all dashboards under one folder subtree:
-    grafana-util dashboard delete --url http://localhost:3000 --basic-user admin --basic-password admin --path 'Platform / Infra' --yes
+    grafana-util dashboard delete --profile dev --path 'Platform / Infra' --yes
 
   Prompt for a folder delete selector, preview the plan, and confirm in the terminal:
     grafana-util dashboard delete --url http://localhost:3000 --prompt"#;
 
-pub(crate) const DASHBOARD_DIFF_AFTER_HELP: &str = r#"Examples:
+pub(crate) const DASHBOARD_DIFF_AFTER_HELP: &str = r#"Exit codes: 0 identical, 1 differences, 2 comparison failed.
+
+Examples:
+
+  Compare one dashboard without reading adjacent files:
+    grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
+
+  Detect the import format and compare mapped datasource UIDs:
+    grafana-util dashboard diff ./dashboards --profile stage --input-format auto --map-datasource prom-dev=prom-stage
+
+  Compare native v2 resources without falling back to Classic:
+    grafana-util dashboard diff ./native --profile dev --input-format resource-v2 --resource-namespace default
 
   Compare one raw export directory against the current org:
-    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw
+    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw
 
   Compare a provisioning export root against the current org:
-    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/provisioning --input-format provisioning
+    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/provisioning --input-format provisioning
 
   Check a Classic import after remapping a datasource:
     grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version --context-lines 0
 
   Compare against the current org as structured JSON:
-    grafana-util dashboard diff ./dashboards/raw --profile dev --output-format json"#;
+    grafana-util dashboard diff ./dashboards --profile dev --output-format json"#;
 pub(crate) const DASHBOARD_PLAN_AFTER_HELP: &str = r#"What it does:
   Build a review-first reconcile plan from a local dashboard export tree and live Grafana without mutating anything.
 
@@ -221,19 +248,19 @@ When to use:
 Examples:
 
   Build a dashboard plan from a raw export root:
-    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --output-format table
+    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw --output-format table
 
   Include read-only folder permission drift review from raw/permissions.json:
-    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --include-folder-permissions --folder-permission-match uid-then-path --output-format table
+    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw --include-folder-permissions --folder-permission-match uid-then-path --output-format table
 
   Build a dashboard plan from a prompt/source export root:
     grafana-util dashboard plan --profile prod --input-dir ./dashboards/prompt --input-type source --output-format json
 
   Build a dashboard plan from a repo-backed Git Sync review tree:
-    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./grafana-oac-repo --output-format table
+    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./grafana-oac-repo --output-format table
 
   Review a combined all-org export root and show delete candidates:
-    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards --use-export-org --prune --output-format table"#;
+    grafana-util dashboard plan --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards --use-export-org --prune --output-format table"#;
 
 pub(crate) const DASHBOARD_PATCH_FILE_AFTER_HELP: &str = r#"Examples:
 
@@ -283,17 +310,17 @@ Related commands:
 
 Examples:
 
-  Publish one draft file to the current Grafana org:
-    grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --basic-password admin --input ./drafts/cpu-main.json --folder-uid infra --message 'Promote CPU dashboard'
+  Preview a draft without writing to Grafana:
+    grafana-util dashboard publish --profile dev --input ./drafts/cpu-main.json --folder-uid infra --message 'Promote CPU dashboard' --dry-run --table
 
-  Preview the same publish without writing to Grafana:
-    grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --basic-password admin --input ./drafts/cpu-main.json --dry-run --table
+  Publish the reviewed draft to the current Grafana org:
+    grafana-util dashboard publish --profile dev --input ./drafts/cpu-main.json --folder-uid infra --message 'Promote CPU dashboard'
 
   Publish one generated dashboard from standard input:
     jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --replace-existing
 
   Watch one local draft file and rerun dry-run after each save:
-    grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --basic-password admin --input ./drafts/cpu-main.json --dry-run --watch"#;
+    grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --prompt-password --input ./drafts/cpu-main.json --dry-run --watch"#;
 
 pub(crate) const DASHBOARD_SUMMARY_AFTER_HELP: &str = r#"What it does:
   Summarize dashboards from live Grafana or a local export tree and render summary, governance, dependency, or queries-json outputs.
@@ -345,7 +372,7 @@ pub(crate) const DASHBOARD_SUMMARY_LIVE_AFTER_HELP: &str = r#"Examples:
     grafana-util dashboard summary --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --output-format queries-json
 
   Open the interactive summary workbench over live Grafana:
-    grafana-util dashboard summary --url http://localhost:3000 --basic-user admin --basic-password admin --interactive"#;
+    grafana-util dashboard summary --url http://localhost:3000 --basic-user admin --prompt-password --interactive"#;
 
 pub(crate) const DASHBOARD_LIST_VARS_AFTER_HELP: &str = r#"Examples:
 
@@ -414,34 +441,34 @@ pub(crate) const DASHBOARD_CLI_AFTER_HELP: &str = r#"Examples:
     grafana-util dashboard get --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --dashboard-uid cpu-main --output ./cpu-main.json
 
   Clone one live dashboard with a new UID and folder:
-    grafana-util dashboard clone --url http://localhost:3000 --basic-user admin --basic-password admin --source-uid cpu-main --uid cpu-main-clone --folder-uid infra --output ./cpu-main-clone.json
+    grafana-util dashboard clone --url http://localhost:3000 --basic-user admin --prompt-password --source-uid cpu-main --uid cpu-main-clone --folder-uid infra --output ./cpu-main-clone.json
 
   Export dashboards from local Grafana with Basic auth:
-    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./dashboards --overwrite
+    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --output-dir ./dashboards --overwrite
 
   Export dashboards across all visible orgs with Basic auth:
-    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-dir ./dashboards --overwrite
+    grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-dir ./dashboards --overwrite
 
   List dashboards across all visible orgs with Basic auth:
-    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --json
+    grafana-util dashboard list --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --json
 
   Export dashboards with an API token from the current org:
     export GRAFANA_API_TOKEN='your-token'
     grafana-util dashboard export --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --output-dir ./dashboards --overwrite
 
   Compare raw dashboard exports against local Grafana:
-    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw
+    grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw
 
   Patch a local dashboard file before publishing:
     grafana-util dashboard patch --input ./dashboards/raw/cpu-main.json --name 'CPU Overview' --folder-uid infra --tag prod --tag sre
 
   Publish one local draft to Grafana:
-    grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --basic-password admin --input ./drafts/cpu-main.json --dry-run --table"#;
+    grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --prompt-password --input ./drafts/cpu-main.json --dry-run --table"#;
 
 pub(crate) const DASHBOARD_HISTORY_LIST_AFTER_HELP: &str = r#"Examples:
 
   List the last 20 live versions as a table:
-    grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --limit 20 --output-format table
+    grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --limit 20 --output-format table
 
   Review one saved history artifact without calling Grafana:
     grafana-util dashboard history list --input ./cpu-main.history.json --output-format yaml
@@ -452,18 +479,18 @@ pub(crate) const DASHBOARD_HISTORY_LIST_AFTER_HELP: &str = r#"Examples:
 pub(crate) const DASHBOARD_HISTORY_RESTORE_AFTER_HELP: &str = r#"Examples:
 
   Preview a restore without changing Grafana:
-    grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --version 17 --dry-run --output-format table
+    grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --version 17 --dry-run --output-format table
 
   Prompt for one recent version, preview it, and confirm the restore:
-    grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --prompt
+    grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt
 
   Restore a historical version and record a new revision message:
-    grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --version 17 --message 'Restore known good CPU dashboard after regression' --yes"#;
+    grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --version 17 --message 'Restore known good CPU dashboard after regression' --yes"#;
 
 pub(crate) const DASHBOARD_HISTORY_DIFF_AFTER_HELP: &str = r#"Examples:
 
   Compare two live revisions from Grafana:
-    grafana-util dashboard history diff --url http://localhost:3000 --basic-user admin --basic-password admin --base-dashboard-uid cpu-main --base-version 17 --new-dashboard-uid cpu-main --new-version 21
+    grafana-util dashboard history diff --url http://localhost:3000 --basic-user admin --prompt-password --base-dashboard-uid cpu-main --base-version 17 --new-dashboard-uid cpu-main --new-version 21
 
   Compare two versions from one local history artifact:
     grafana-util dashboard history diff --base-input ./cpu-main.history.json --base-version 17 --new-input ./cpu-main.history.json --new-version 21 --output-format json
@@ -474,7 +501,7 @@ pub(crate) const DASHBOARD_HISTORY_DIFF_AFTER_HELP: &str = r#"Examples:
 pub(crate) const DASHBOARD_HISTORY_EXPORT_AFTER_HELP: &str = r#"Examples:
 
   Export the last 20 revisions to a JSON artifact:
-    grafana-util dashboard history export --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --output ./cpu-main.history.json
+    grafana-util dashboard history export --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --output ./cpu-main.history.json
 
   Overwrite an existing history artifact and raise the export limit:
     grafana-util dashboard history export --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --dashboard-uid cpu-main --limit 50 --output ./cpu-main.history.json --overwrite"#;

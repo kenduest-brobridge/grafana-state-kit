@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use crate::common::{message, Result};
 use crate::dashboard::{
     load_export_metadata, load_folder_inventory, ExportMetadata, FolderInventoryItem, ImportArgs,
-    FOLDER_INVENTORY_FILENAME,
 };
 
 pub(super) struct PreparedImportRun {
@@ -23,8 +22,15 @@ pub(super) fn validate_import_args(args: &ImportArgs) -> Result<()> {
 }
 
 pub(super) fn validate_import_common_args(args: &ImportArgs) -> Result<()> {
-    if args.backup_dir.is_some() && !super::super::fingerprint::supported(args) {
-        return Err(message("--backup-dir requires a single-org, non-interactive --replace-existing or --update-existing-only import."));
+    if args.backup_dir.is_some() {
+        if !(args.replace_existing || args.update_existing_only) {
+            return Err(message(
+                "--backup-dir requires --replace-existing or --update-existing-only.",
+            ));
+        }
+        if args.use_export_org && (args.interactive || args.create_missing_orgs) {
+            return Err(message("With --backup-dir and --use-export-org, use existing organizations without --interactive or --create-missing-orgs. Preview each organization separately for interactive updates."));
+        }
     }
     if let Some(token) = &args.if_match {
         if !super::super::fingerprint::supported(args)
@@ -173,22 +179,16 @@ where
         resolved_import.metadata_dir(),
         Some(super::super::import_metadata_variant(args)),
     )?;
-    let folder_inventory =
-        if args.ensure_folders || args.require_matching_folder_path || args.dry_run {
-            load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
-        } else {
-            Vec::new()
-        };
-    if args.ensure_folders && folder_inventory.is_empty() {
-        let folders_file = metadata
-            .as_ref()
-            .and_then(|item| item.folders_file.as_deref())
-            .unwrap_or(FOLDER_INVENTORY_FILENAME);
-        return Err(message(format!(
-            "Folder inventory file not found for --ensure-folders: {}. Re-export dashboards with raw folder inventory or omit --ensure-folders.",
-            resolved_import.metadata_dir().join(folders_file).display()
-        )));
-    }
+    let folder_inventory = if args.ensure_folders {
+        super::super::load_required_folder_inventory(
+            resolved_import.metadata_dir(),
+            metadata.as_ref(),
+        )?
+    } else if args.require_matching_folder_path || args.dry_run {
+        load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
+    } else {
+        Vec::new()
+    };
     let folders_by_uid = folder_inventory
         .into_iter()
         .map(|item| (item.uid.clone(), item))
@@ -236,7 +236,7 @@ mod backup_args_tests {
     use crate::dashboard::dashboard_rust_tests::make_import_args;
 
     #[test]
-    fn backup_requires_single_org_non_interactive_update_mode() {
+    fn backup_requires_update_mode_and_existing_orgs_for_routed_imports() {
         let temp = tempfile::tempdir().unwrap();
         let mut args = make_import_args(temp.path().into());
         args.backup_dir = Some(temp.path().join("backup"));
@@ -246,10 +246,14 @@ mod backup_args_tests {
             args.replace_existing = true;
             assert!(validate_import_common_args(&args).is_ok());
             args.interactive = true;
-            assert!(validate_import_common_args(&args).is_err());
-            args.interactive = false;
+            assert!(validate_import_common_args(&args).is_ok());
             args.use_export_org = true;
             assert!(validate_import_common_args(&args).is_err());
+            args.interactive = false;
+            assert!(validate_import_common_args(&args).is_ok());
+            args.create_missing_orgs = true;
+            assert!(validate_import_common_args(&args).is_err());
+            args.create_missing_orgs = false;
             args.use_export_org = false;
             args.replace_existing = false;
             args.update_existing_only = true;

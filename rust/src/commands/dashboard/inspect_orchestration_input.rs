@@ -56,7 +56,7 @@ where
             })
         }
         DashboardImportInputFormat::ResourceV2 => Err(message(
-            "Dashboard resource-v2 input is supported only by dashboard import.",
+            "Use dashboard diff or dashboard import for resource-v2 input.",
         )),
     }
 }

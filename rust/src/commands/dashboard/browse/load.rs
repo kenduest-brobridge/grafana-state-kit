@@ -103,7 +103,7 @@ fn resolve_local_browse_source(
 ) -> Result<LoadedDashboardSource> {
     if input_format == DashboardImportInputFormat::ResourceV2 {
         return Err(crate::common::message(
-            "Dashboard resource-v2 input is supported only by dashboard import.",
+            "Use dashboard diff or dashboard import for resource-v2 input.",
         ));
     }
     load_dashboard_source(input_dir, input_format, None, strict_workspace)

@@ -8,9 +8,26 @@ use super::super::render::{
 };
 
 pub(super) fn render_dry_run_report(
-    report: &ImportDryRunReport,
+    mut report: ImportDryRunReport,
     args: &ImportArgs,
+    source: Option<&std::path::Path>,
+    original: &ImportArgs,
+    token: Option<String>,
 ) -> Result<usize> {
+    if let Some(path) = source {
+        report.input_dir = path.to_path_buf();
+        for row in &mut report.dashboard_records {
+            row[7] = path.display().to_string();
+        }
+    }
+    let report = &report;
+    for record in &report.dashboard_records {
+        for reason in record[6].split(';').map(str::trim) {
+            if let Some(advisory) = reason.strip_prefix("source-folder: ") {
+                eprintln!("Dashboard {}: {}", record[0], advisory);
+            }
+        }
+    }
     let (target_warning_count, target_blocked_count) =
         target_review_counts(&report.dashboard_records);
     if args.json {
@@ -50,6 +67,18 @@ pub(super) fn render_dry_run_report(
             render_progress_lines(report);
         }
         render_summary_line(report, args, target_warning_count, target_blocked_count);
+    }
+    if target_blocked_count == 0
+        && !report
+            .folder_statuses
+            .iter()
+            .any(|status| status.kind == crate::dashboard::FolderInventoryStatusKind::Mismatch)
+        && report
+            .dashboard_records
+            .iter()
+            .any(|row| matches!(row[2].as_str(), "update" | "create"))
+    {
+        super::super::replay::suggest(original, token);
     }
     Ok(report.dashboard_records.len())
 }

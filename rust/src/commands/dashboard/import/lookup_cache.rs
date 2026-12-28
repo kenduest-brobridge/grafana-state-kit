@@ -12,6 +12,7 @@ use crate::grafana_api::DashboardResourceClient;
 #[derive(Default)]
 pub(crate) struct ImportLookupCache {
     pub dashboards_by_uid: BTreeMap<String, Option<Value>>,
+    pub reviewed_sources: BTreeMap<std::path::PathBuf, Value>,
     pub dashboard_uids_from_search: Option<BTreeSet<String>>,
     pub resolved_existing_dashboard_folder_paths: BTreeMap<String, String>,
     pub resolved_dashboard_import_folder_paths: BTreeMap<(String, bool), String>,

@@ -493,7 +493,7 @@ fn export_help_mentions_provisioning_provider_customization() {
 #[test]
 fn import_help_explains_common_operator_flags() {
     let help = render_dashboard_subcommand_help("import");
-    assert!(help.contains("Use the raw/ export directory for single-org import"));
+    assert!(help.contains("single-org backup root or select raw/"));
     assert!(help.contains("folder missing/match/mismatch state"));
     assert!(help.contains("skipped/blocked"));
     assert!(help.contains("folder check is also shown in table form"));

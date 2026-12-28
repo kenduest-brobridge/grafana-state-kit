@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use super::super::super::DEFAULT_IMPORT_MESSAGE;
 use super::super::cli_defs_shared::{CommonCliArgs, DryRunOutputFormat, SimpleOutputFormat};
 
-fn parse_dashboard_import_input_format(
+pub(super) fn parse_dashboard_import_input_format(
     value: &str,
 ) -> Result<super::DashboardImportInputFormat, String> {
     match value.trim().to_ascii_lowercase().as_str() {
@@ -61,7 +61,7 @@ pub struct ImportArgs {
         default_value = "",
         value_parser = crate::artifact_workspace::artifact_path_parser(),
         hide_default_value = true,
-        help = "Import dashboards from this directory. Auto detects Classic raw, Grafana file-provisioning, or resource-v2 artifacts. Use the raw/ export directory for single-org import, or the combined export root when --use-export-org is enabled.",
+        help = "Import one Classic or v2 file, a single-org backup root or select raw/, provisioning/ or resource-v2/ explicitly. Use the combined export root with --use-export-org.",
         help_heading = "Input Options"
     )]
     pub input_dir: PathBuf,
@@ -162,14 +162,14 @@ pub struct ImportArgs {
     #[arg(
         long,
         value_name = "FINGERPRINT",
-        help = "Stop before writing if the input or target changed. Copy the fingerprint from a single-org, non-interactive --dry-run with --replace-existing or --update-existing-only.",
+        help = "Stop before writing if the input or target changed. A single-org, non-interactive --dry-run with --replace-existing or --update-existing-only prints a fingerprint and suggests a guarded command for pending changes.",
         help_heading = "Safety Options"
     )]
     pub if_match: Option<String>,
     #[arg(
         long,
         value_name = "DIR",
-        help = "Save existing dashboards to a new directory before writes. Requires a single-org, non-interactive --replace-existing or --update-existing-only import.",
+        help = "Save existing dashboards to a new directory before writes. Use --replace-existing or --update-existing-only. Supports interactive selection or separate backups for existing organizations with --use-export-org.",
         help_heading = "Safety Options"
     )]
     pub backup_dir: Option<PathBuf>,
@@ -183,7 +183,7 @@ pub struct ImportArgs {
     #[arg(
         long = "map-datasource",
         value_name = "OLD=NEW",
-        conflicts_with_all = ["use_export_org", "interactive"],
+        conflicts_with = "use_export_org",
         help = "Map an explicit datasource UID to a target UID for Classic or resource-v2 dashboards. Repeat for multiple mappings. Names, variables and source files stay unchanged.",
         help_heading = "Input Options"
     )]
@@ -264,6 +264,46 @@ pub struct ImportArgs {
         help_heading = "Progress Options"
     )]
     pub verbose: bool,
+}
+
+impl ImportArgs {
+    pub(crate) fn for_source(common: CommonCliArgs, input_dir: PathBuf) -> Self {
+        Self {
+            common,
+            input_dir,
+            input_format: super::DashboardImportInputFormat::Auto,
+            org_id: None,
+            use_export_org: false,
+            only_org_id: Vec::new(),
+            create_missing_orgs: false,
+            local: false,
+            run: None,
+            run_id: None,
+            resource_namespace: None,
+            import_folder_uid: None,
+            ensure_folders: false,
+            replace_existing: false,
+            update_existing_only: false,
+            require_matching_folder_path: false,
+            require_matching_export_org: false,
+            strict_schema: false,
+            target_schema_version: None,
+            if_match: None,
+            backup_dir: None,
+            import_message: DEFAULT_IMPORT_MESSAGE.into(),
+            map_datasource: Vec::new(),
+            interactive: false,
+            dry_run: false,
+            table: false,
+            json: false,
+            output_format: None,
+            no_header: false,
+            output_columns: Vec::new(),
+            list_columns: false,
+            progress: false,
+            verbose: false,
+        }
+    }
 }
 
 /// Arguments for patching one local dashboard JSON file in place or to a new path.

@@ -322,10 +322,9 @@ pub fn run_dashboard_cli_with_client(
         DashboardCommand::Diff(diff_args) => {
             let differences = super::diff_dashboards_with_client(client, &diff_args)?;
             if differences > 0 {
-                return Err(message(format!(
-                    "Dashboard diff found {} differing item(s).",
-                    differences
-                )));
+                return Err(crate::common::GrafanaCliError::DashboardDifferences(
+                    differences,
+                ));
             }
             Ok(())
         }
@@ -387,6 +386,9 @@ pub fn run_dashboard_cli_with_client(
 pub fn run_dashboard_cli(args: DashboardCliArgs) -> Result<()> {
     set_json_color_choice(args.color);
     let mut args = super::normalize_dashboard_cli_args(args);
+    if let DashboardCommand::Import(import_args) = &args.command {
+        import::validate_mapping_options(import_args)?;
+    }
     command_artifacts::materialize_dashboard_artifact_args(&mut args)?;
     match &args.command {
         DashboardCommand::List(list_args) if list_args.list_columns => {
@@ -472,10 +474,9 @@ pub fn run_dashboard_cli(args: DashboardCliArgs) -> Result<()> {
             let client = build_http_client(&diff_args.common)?;
             let differences = super::diff_dashboards_with_client(&client, &diff_args)?;
             if differences > 0 {
-                return Err(message(format!(
-                    "Dashboard diff found {} differing item(s).",
-                    differences
-                )));
+                return Err(crate::common::GrafanaCliError::DashboardDifferences(
+                    differences,
+                ));
             }
             Ok(())
         }

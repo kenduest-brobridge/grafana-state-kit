@@ -75,9 +75,12 @@ impl Fingerprint {
         self.add(&(source, current.map(classic_snapshot)))
     }
 
-    pub(super) fn finish(self, args: &ImportArgs) -> Result<()> {
-        if let Some(hash) = self.0 {
-            let token = format!("{:x}", hash.finalize());
+    pub(super) fn token(self) -> Option<String> {
+        self.0.map(|hash| format!("{:x}", hash.finalize()))
+    }
+
+    pub(super) fn finish(self, args: &ImportArgs) -> Result<Option<String>> {
+        if let Some(token) = self.token() {
             if args
                 .if_match
                 .as_ref()
@@ -91,8 +94,9 @@ impl Fingerprint {
                 } else {
                     eprintln!("Preview fingerprint: {token}");
                 }
+                return Ok(Some(token));
             }
         }
-        Ok(())
+        Ok(None)
     }
 }

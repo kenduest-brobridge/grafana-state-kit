@@ -75,6 +75,22 @@ fn wrap_dashboard_root(command: DashboardRootCommand) -> DashboardCommand {
             }
             DashboardCommand::Import(args)
         }
+        DashboardRootCommand::Restore(restore) => {
+            let mut args = crate::dashboard::ImportArgs::for_source(restore.common, restore.path);
+            args.update_existing_only = true;
+            args.dry_run = !restore.yes;
+            args.table = args.dry_run && !restore.json;
+            args.json = restore.json;
+            args.org_id = restore.org_id;
+            args.use_export_org = restore.use_export_org;
+            if restore.resource_namespace.is_some() {
+                args.input_format = crate::dashboard::DashboardImportInputFormat::ResourceV2;
+            }
+            args.resource_namespace = restore.resource_namespace;
+            args.if_match = restore.if_match;
+            args.backup_dir = restore.backup_dir;
+            DashboardCommand::Import(args)
+        }
         DashboardRootCommand::Diff { path, mut args } => {
             if let Some(path) = path {
                 args.input_dir = path;
@@ -93,6 +109,62 @@ fn wrap_dashboard_root(command: DashboardRootCommand) -> DashboardCommand {
         DashboardRootCommand::Dependencies(inner) => DashboardCommand::Topology(inner),
         DashboardRootCommand::Impact(inner) => DashboardCommand::Impact(inner),
         DashboardRootCommand::Policy(inner) => DashboardCommand::GovernanceGate(inner),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn dashboard_restore_is_preview_first_and_never_enables_creation() {
+    use clap::Parser;
+    let parse = |args: &[&str]| {
+        CliArgs::try_parse_from(
+            ["grafana-util", "dashboard"]
+                .into_iter()
+                .chain(args.iter().copied()),
+        )
+    };
+    for (extra, preview) in [
+        (vec![], true),
+        (vec!["--json", "--dry-run"], true),
+        (vec!["--resource-namespace", "team"], true),
+        (vec!["--yes", "--backup-dir", "./current"], false),
+    ] {
+        let mut argv = vec!["restore", "./before", "--profile", "dev"];
+        argv.extend(extra);
+        let DomainInvocation::Dashboard(invocation) = route_cli_args(parse(&argv).unwrap()) else {
+            panic!()
+        };
+        let DashboardCommand::Import(args) = invocation.command else {
+            panic!()
+        };
+        assert!(args.update_existing_only && !args.replace_existing && !args.create_missing_orgs);
+        assert_eq!(args.dry_run, preview);
+        assert_eq!(args.table, preview && !args.json);
+        assert_eq!(
+            args.input_format == crate::dashboard::DashboardImportInputFormat::ResourceV2,
+            argv.contains(&"--resource-namespace")
+        );
+        assert_eq!(args.input_dir, std::path::Path::new("./before"));
+        assert_eq!(args.common.profile.as_deref(), Some("dev"));
+    }
+    for flags in [
+        vec!["--yes", "--dry-run"],
+        vec!["--yes", "--json"],
+        vec!["--replace-existing"],
+        vec!["--create-missing-orgs"],
+        vec!["--use-export-org", "--org-id", "1"],
+    ] {
+        let mut argv = vec!["restore", "./before"];
+        argv.extend(flags);
+        assert!(parse(&argv).is_err());
+    }
+    for short in ["r", "re"] {
+        let DomainInvocation::Dashboard(invocation) =
+            route_cli_args(parse(&[short, "--input", "draft.json"]).unwrap())
+        else {
+            panic!()
+        };
+        assert!(matches!(invocation.command, DashboardCommand::Review(_)));
     }
 }
 

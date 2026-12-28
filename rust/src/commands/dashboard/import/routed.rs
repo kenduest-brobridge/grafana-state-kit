@@ -119,10 +119,35 @@ where
     build_routed_import_dry_run_json_document(&orgs, &imports)
 }
 
+fn scoped_args(args: &super::ImportArgs, plan: &ExportOrgTargetPlan, id: i64) -> super::ImportArgs {
+    let mut scoped = args.clone();
+    scoped.org_id = Some(id);
+    scoped.use_export_org = false;
+    scoped.only_org_id.clear();
+    scoped.create_missing_orgs = false;
+    scoped.input_dir.clone_from(&plan.input_dir);
+    scoped
+}
+
 pub(crate) fn import_dashboards_by_export_org_with_request<F, G, H>(
+    request: F,
+    import: G,
+    preview: H,
+    args: &super::ImportArgs,
+) -> Result<usize>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+    G: FnMut(i64, &super::ImportArgs) -> Result<usize>,
+    H: FnMut(i64, &super::ImportArgs) -> Result<ImportDryRunReport>,
+{
+    run(request, import, preview, super::apply::review_org, args)
+}
+
+fn run<F, G, H>(
     mut request_json: F,
     mut import_for_org: G,
     collect_preview_for_org: H,
+    mut review: impl FnMut(i64, &super::ImportArgs) -> Result<(String, Vec<Value>)>,
     args: &super::ImportArgs,
 ) -> Result<usize>
 where
@@ -162,6 +187,43 @@ where
         }
         return Ok(0);
     }
+    let mut tokens = std::collections::BTreeMap::new();
+    if let Some(dir) = args.backup_dir.as_ref().filter(|_| !args.dry_run) {
+        let staged = super::backup::staging(dir)?;
+        let mut count = 0;
+        let mut orgs = Vec::new();
+        for (plan, size) in &resolved_plans {
+            if *size == 0 {
+                continue;
+            }
+            let id = plan
+                .target_org_id
+                .ok_or_else(|| message("Missing backup destination organization."))?;
+            let scoped = scoped_args(args, plan, id);
+            let (token, documents) = review(id, &scoped).map_err(|e| {
+                e.with_context(format!(
+                    "Dashboard backup preflight failed for orgId={id}. No writes attempted"
+                ))
+            })?;
+            tokens.insert(id, token);
+            if !documents.is_empty() {
+                super::backup::stage_org(staged.path(), id, &plan.source_org_name, &documents)?;
+                orgs.push(serde_json::json!({"org":plan.source_org_name,"orgId":id.to_string(),"dashboardCount":documents.len()}));
+                count += documents.len();
+            }
+        }
+        if count > 0 {
+            super::backup::publish_orgs(staged, dir, orgs, count)?;
+            eprintln!("Saved {count} existing dashboards.");
+            if let Some(command) = super::backup::routed_recovery_preview(args, dir) {
+                eprintln!("Preview recovery on the same server with Basic auth and the same connection settings:\n  {command}");
+            } else {
+                eprintln!("To preview recovery, use dashboard import --input-format raw --use-export-org --update-existing-only --dry-run with the backup orgs directory and the same server and Basic auth connection settings.");
+            }
+        } else {
+            eprintln!("No existing dashboards to back up.");
+        }
+    }
     for (target_plan, dashboard_count) in resolved_plans {
         if dashboard_count == 0 {
             if !args.table {
@@ -191,12 +253,17 @@ where
         };
         // Rebind the args to the destination org and disable export-org
         // expansion so each routed import stays scoped to one org at a time.
-        let mut scoped_args = args.clone();
-        scoped_args.org_id = Some(target_org_id);
-        scoped_args.use_export_org = false;
-        scoped_args.only_org_id = Vec::new();
-        scoped_args.create_missing_orgs = false;
-        scoped_args.input_dir = target_plan.input_dir.clone();
+        let mut scoped_args = scoped_args(args, &target_plan, target_org_id);
+        if args.backup_dir.is_some() {
+            scoped_args.backup_dir = None;
+            if !args.dry_run {
+                scoped_args.if_match = Some(
+                    tokens
+                        .remove(&target_org_id)
+                        .ok_or_else(|| message("Missing organization backup review."))?,
+                );
+            }
+        }
         imported_count += import_for_org(target_org_id, &scoped_args).map_err(|error| {
             message(format!(
                 "Dashboard routed import failed for {}: {}",
@@ -212,4 +279,77 @@ where
         })?;
     }
     Ok(imported_count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dashboard::dashboard_rust_tests::make_import_args;
+    use serde_json::json;
+
+    #[test]
+    fn all_org_snapshots_precede_writes_and_recover_same_uid_separately() {
+        let tmp = tempfile::tempdir().unwrap();
+        let input = tmp.path().join("source");
+        let before = tmp.path().join("before");
+        std::fs::create_dir(&input).unwrap();
+        let doc = |title: String| json!({"dashboard":{"id":1,"uid":"cpu","title":title,"version":1,"panels":[],"schemaVersion":39},"meta":{}});
+        for id in [1, 2] {
+            super::super::backup::stage_org(&input, id, "org", &[doc("new".into())]).unwrap();
+        }
+        let mut args = make_import_args(input);
+        args.dry_run = false;
+        args.use_export_org = true;
+        args.replace_existing = true;
+        args.backup_dir = Some(before.clone());
+        for fail in [true, false] {
+            let mut writes = Vec::new();
+            let result = run(
+                |method, path, _, _| {
+                    assert_eq!(method, Method::GET);
+                    assert_eq!(path, "/api/orgs");
+                    Ok(Some(json!([{"id":1,"name":"one"},{"id":2,"name":"two"}])))
+                },
+                |id, scoped| {
+                    assert!(before.join("orgs/org_2/raw/000001.json").is_file());
+                    assert!(scoped.backup_dir.is_none());
+                    assert_eq!(scoped.if_match, Some(id.to_string()));
+                    writes.push(id);
+                    Ok(1)
+                },
+                |_, _| panic!("unexpected preview"),
+                |id, _| {
+                    if fail && id == 2 {
+                        return Err(message("second org denied"));
+                    }
+                    Ok((id.to_string(), vec![doc(format!("old {id}"))]))
+                },
+                &args,
+            );
+            if fail {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("second org denied"));
+                assert!(writes.is_empty() && !before.exists());
+            } else {
+                assert_eq!(result.unwrap(), 2);
+                assert_eq!(writes, [1, 2]);
+            }
+        }
+        args.input_dir = before.join("orgs");
+        args.backup_dir = None;
+        args.use_export_org = false;
+        assert!(super::super::backup::check_destination(&args).is_err());
+        args.use_export_org = true;
+        let scopes = discover_export_org_import_scopes(&args).unwrap();
+        assert_eq!(scopes.len(), 2);
+        for scope in scopes {
+            let saved =
+                crate::dashboard::load_json_file(&scope.input_dir.join("000001.json")).unwrap();
+            assert_eq!(saved, doc(format!("old {}", scope.source_org_id)));
+        }
+        std::fs::rename(args.input_dir.join("org_2"), args.input_dir.join("missing")).unwrap();
+        assert!(discover_export_org_import_scopes(&args).is_err());
+    }
 }

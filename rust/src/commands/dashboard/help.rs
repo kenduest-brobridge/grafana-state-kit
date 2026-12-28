@@ -1,5 +1,5 @@
 //! Dashboard help extension helpers.
-//! Provides long-help fallback rendering for dashboard summary and review commands when `--help-full` is requested.
+//! Daily shortcuts and the complete dashboard option reference.
 use clap::{ColorChoice, CommandFactory};
 
 use super::DashboardCliArgs;
@@ -19,7 +19,109 @@ fn ensure_trailing_blank_line(mut text: String) -> String {
     text
 }
 
-fn render_dashboard_subcommand_help_text(subcommand_name: &str, colorize: bool) -> Option<String> {
+fn daily_examples(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "export" => {
+            "Examples:
+  grafana-util dashboard export --profile dev --output-dir ./dashboards
+  grafana-util dashboard export --profile dev --dashboard-uid cpu-main --output-dir ./one
+
+Notes:
+  Use the Classic backup root for diff and import. Use prompt/ for UI import.
+  Import ./one/share/cpu-main.classic.json directly. Use --share-externally
+  only for Grafana UI import with datasource selection.
+  Add --native for supported native formats. Only v2 supports native replay."
+        }
+        "import" => {
+            "Examples:
+  grafana-util dashboard import ./dashboards --profile dev --dry-run
+  grafana-util dashboard import ./one/share/cpu-main.classic.json --profile dev --dry-run
+
+  Review and update in the terminal, saving the previous dashboards first:
+  grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before
+
+  Existing UIDs are blocked by default. For scripts, preview with
+  --replace-existing --dry-run. For pending changes, stderr suggests a
+  command with --if-match and --backup-dir. Check it before running.
+  Preview recovery on the same target:
+  grafana-util dashboard restore ./before --profile dev
+  For a new Classic dashboard going to General, preview with --ensure-folders
+  to check the exported folder layout.
+  Recovery leaves new dashboards, folders and permissions in place.
+  To map datasource UIDs, use --map-datasource OLD=NEW with --dry-run
+  instead of --interactive. Keep the mapping when writing.
+  For one Grafana revision, see grafana-util dashboard history restore --help."
+        }
+        "diff" => {
+            "Examples:
+  grafana-util dashboard diff ./dashboards --profile dev
+  grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
+  grafana-util dashboard diff ./native --profile dev --input-format resource-v2
+
+  Single files are detected automatically. Directories default to raw.
+  For mixed exports use --input-format auto on both commands unless importing
+  with Classic options like --ensure-folders. Then use --input-format raw on both.
+  Use the same --map-datasource OLD=NEW as import.
+  Exit codes: 0 identical, 1 differences, 2 comparison failed.
+
+  Use diff for content changes, plan for proposed actions and import --dry-run
+  to check the exact import options before writing."
+        }
+        _ => return None,
+    })
+}
+
+fn render_history_restore_help(colorize: bool, full: bool) -> Option<String> {
+    let unified = CliArgs::command();
+    let mut command = unified
+        .find_subcommand("dashboard")?
+        .find_subcommand("history")?
+        .find_subcommand("restore")?
+        .clone()
+        .styles(crate::help_styles::CLI_HELP_STYLES)
+        .color(if colorize {
+            ColorChoice::Always
+        } else {
+            ColorChoice::Never
+        });
+    for arg in unified.get_arguments().filter(|arg| arg.is_global_set()) {
+        command = command.arg(arg.clone());
+    }
+    if !full {
+        command = command
+            .mut_args(|arg| match arg.get_long() {
+                None | Some("config" | "profile" | "dashboard-uid" | "version"
+                    | "if-current-version" | "prompt" | "dry-run" | "output-format"
+                    | "yes" | "help") => arg,
+                _ => arg.hide(true),
+            })
+            .help_template("{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}")
+            .before_help("Examples:\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --dry-run --output-format json\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --prompt\n\nCheck currentVersion in the preview before restoring. A restore creates a new revision.")
+            .after_help("All options and examples:\n  grafana-util dashboard history restore --help-full");
+    }
+    let mut output = Vec::new();
+    if full {
+        command.write_long_help(&mut output).ok()?;
+    } else {
+        command.write_help(&mut output).ok()?;
+    }
+    let text = String::from_utf8(output).ok()?.replacen(
+        "Usage: restore",
+        "Usage: grafana-util dashboard history restore",
+        1,
+    );
+    Some(ensure_trailing_blank_line(if colorize {
+        colorize_dashboard_subcommand_help(&text)
+    } else {
+        text
+    }))
+}
+
+fn render_dashboard_subcommand_help_text(
+    subcommand_name: &str,
+    colorize: bool,
+    full: bool,
+) -> Option<String> {
     let canonical_name = subcommand_name;
     let mut command = DashboardCliArgs::command();
     let configured = std::mem::take(&mut command)
@@ -45,7 +147,45 @@ fn render_dashboard_subcommand_help_text(subcommand_name: &str, colorize: bool) 
         *subcommand = std::mem::take(subcommand).arg(arg.clone());
     }
     let mut output = Vec::new();
-    subcommand.write_long_help(&mut output).ok()?;
+    if let Some(examples) = daily_examples(canonical_name).filter(|_| !full) {
+        *subcommand = std::mem::take(subcommand)
+            .mut_args(|arg| match arg.get_long() {
+                None
+                | Some(
+                    "config"
+                    | "profile"
+                    | "url"
+                    | "output-dir"
+                    | "dashboard-uid"
+                    | "share-externally"
+                    | "include-history"
+                    | "native"
+                    | "overwrite"
+                    | "dry-run"
+                    | "replace-existing"
+                    | "update-existing-only"
+                    | "if-match"
+                    | "backup-dir"
+                    | "map-datasource"
+                    | "ignore-version"
+                    | "input-format"
+                    | "output-format"
+                    | "interactive"
+                    | "help",
+                ) => arg,
+                _ => arg.hide(true),
+            })
+            .help_template(
+                "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}",
+            )
+            .before_help(examples)
+            .after_help(format!(
+                "All options and examples:\n  grafana-util dashboard {canonical_name} --help-full"
+            ));
+        subcommand.write_help(&mut output).ok()?;
+    } else {
+        subcommand.write_long_help(&mut output).ok()?;
+    }
     let text = String::from_utf8(output).ok()?;
     let usage_prefix = format!("Usage: {canonical_name}");
     let text = text.replacen(
@@ -67,7 +207,8 @@ fn render_dashboard_subcommand_help_text(subcommand_name: &str, colorize: bool) 
 /// Args: see function signature.
 /// Returns: see implementation.
 pub fn render_summary_export_help_full() -> String {
-    let mut text = render_dashboard_subcommand_help_text("summary", false).unwrap_or_default();
+    let mut text =
+        render_dashboard_subcommand_help_text("summary", false, true).unwrap_or_default();
     text.push_str(INSPECT_EXPORT_HELP_FULL_EXAMPLES);
     text
 }
@@ -77,7 +218,8 @@ pub fn render_summary_export_help_full() -> String {
 /// Args: see function signature.
 /// Returns: see implementation.
 pub fn render_summary_live_help_full() -> String {
-    let mut text = render_dashboard_subcommand_help_text("summary", false).unwrap_or_default();
+    let mut text =
+        render_dashboard_subcommand_help_text("summary", false, true).unwrap_or_default();
     text.push_str(INSPECT_LIVE_HELP_FULL_EXAMPLES);
     text
 }
@@ -96,6 +238,12 @@ where
         .collect::<Vec<String>>();
     let args = canonicalize_inferred_subcommands(CliArgs::command(), &args);
     let rest = args.get(1..).unwrap_or(&[]);
+    if matches!(rest, [dashboard, history, restore, flag]
+        if dashboard == "dashboard" && history == "history" && restore == "restore"
+            && (flag == "--help" || flag == "-h"))
+    {
+        return render_history_restore_help(colorize, false);
+    }
     if rest.first().map(String::as_str) == Some("dashboard")
         && rest.iter().any(|value| value == "--help" || value == "-h")
     {
@@ -105,20 +253,11 @@ where
             .map(String::as_str)
         {
             if !matches!(command, "history" | "convert") {
-                return render_dashboard_subcommand_help_text(command, colorize);
+                return render_dashboard_subcommand_help_text(command, colorize, rest.len() != 3);
             }
         }
     }
-    match rest {
-        [dashboard, command, flag]
-            if dashboard == "dashboard"
-                && !matches!(command.as_str(), "history" | "convert")
-                && (flag == "--help" || flag == "-h") =>
-        {
-            render_dashboard_subcommand_help_text(command, colorize)
-        }
-        _ => None,
-    }
+    None
 }
 
 /// maybe render dashboard help full from os args.
@@ -137,13 +276,26 @@ where
     }
     let rest = args.get(1..).unwrap_or(&[]);
     match rest {
+        [dashboard, history, restore, flag]
+            if dashboard == "dashboard"
+                && history == "history"
+                && restore == "restore"
+                && flag == "--help-full" =>
+        {
+            render_history_restore_help(false, true)
+        }
+        [dashboard, command, ..]
+            if dashboard == "dashboard" && daily_examples(command).is_some() =>
+        {
+            render_dashboard_subcommand_help_text(command, false, true)
+        }
         [dashboard, command, ..] if dashboard == "dashboard" && command == "summary" => {
-            let mut text = render_dashboard_subcommand_help_text("summary", false)?;
+            let mut text = render_dashboard_subcommand_help_text("summary", false, true)?;
             text.push_str(SUMMARY_HELP_FULL_EXAMPLES);
             Some(text)
         }
         [command, ..] if command == "summary" => {
-            let mut text = render_dashboard_subcommand_help_text("summary", false)?;
+            let mut text = render_dashboard_subcommand_help_text("summary", false, true)?;
             text.push_str(SUMMARY_HELP_FULL_EXAMPLES);
             Some(text)
         }

@@ -80,7 +80,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         "Suggested flow:",
         "  grafana-util --version",
         "  grafana-util status live --url http://localhost:3000 --basic-user admin --prompt-password --output-format yaml",
-        "  grafana-util config profile add dev --url http://localhost:3000 --basic-user admin --prompt-password",
+        "  grafana-util config profile add dev --url http://localhost:3000 --token-env GRAFANA_API_TOKEN",
         "  grafana-util dashboard list --profile dev",
         "  grafana-util alert list --profile dev",
         "",
@@ -101,7 +101,10 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("list", "List dashboard summaries."),
                 row!("get", "Fetch one dashboard JSON draft."),
                 row!("variables", "List dashboard variables."),
-                row!("history", "Inspect dashboard revision history."),
+                row!(
+                    "history",
+                    "Inspect revisions or restore one with history restore."
+                ),
             ]
         ),
         section!(
@@ -115,14 +118,24 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "import",
                     "Import from PATH. Add --dry-run to preview without writing."
                 ),
+                row!(
+                    "restore",
+                    "Preview a backup. Add --yes to update existing dashboards only."
+                ),
                 row!("convert", "Convert or repair local dashboard artifacts."),
             ]
         ),
         section!(
             "Review & Diff",
             [
-                row!("diff", "Compare local raw dashboards against Grafana."),
-                row!("plan", "Preview dashboard changes against live Grafana."),
+                row!(
+                    "diff",
+                    "Compare Classic or native v2 dashboards against Grafana."
+                ),
+                row!(
+                    "plan",
+                    "List proposed actions and remote-only dashboards without writing."
+                ),
                 row!("review", "Check one local dashboard JSON draft."),
                 row!("summary", "Summarize live or exported dashboards."),
                 row!(
@@ -162,6 +175,7 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
     footer: &[
         "More help:",
         "  grafana-util dashboard <COMMAND> --help",
+        "  grafana-util dashboard import --help-full",
         "  grafana-util dashboard summary --help-full",
     ],
 };

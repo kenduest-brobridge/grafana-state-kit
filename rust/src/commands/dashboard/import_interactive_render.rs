@@ -41,6 +41,7 @@ where
             .to_string(),
         args.dry_run,
     );
+    state.require_selected_review = args.backup_dir.is_some();
     loop {
         session.terminal.draw(|frame| {
             let size = frame.area();
@@ -246,6 +247,7 @@ pub(crate) fn run_import_selector_with_client(
             .to_string(),
         args.dry_run,
     );
+    state.require_selected_review = args.backup_dir.is_some();
     loop {
         session.terminal.draw(|frame| {
             let size = frame.area();

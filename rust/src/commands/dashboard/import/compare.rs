@@ -9,9 +9,23 @@ use crate::common::{
 };
 use crate::dashboard::{
     build_import_payload, build_preserved_web_import_document,
-    fetch_dashboard_if_exists_with_request, load_export_metadata, DashboardSourceKind, DiffArgs,
-    DEFAULT_FOLDER_UID,
+    fetch_dashboard_if_exists_with_request, load_export_metadata, DashboardImportInputFormat,
+    DashboardSourceKind, DiffArgs, ImportArgs, DEFAULT_FOLDER_UID,
 };
+
+fn import_options(args: &DiffArgs) -> ImportArgs {
+    ImportArgs {
+        input_format: args.input_format.unwrap_or(if args.input_dir.is_file() {
+            DashboardImportInputFormat::Auto
+        } else {
+            DashboardImportInputFormat::Raw
+        }),
+        resource_namespace: args.resource_namespace.clone(),
+        import_folder_uid: args.import_folder_uid.clone(),
+        map_datasource: args.map_datasource.clone(),
+        ..ImportArgs::for_source(args.common.clone(), args.input_dir.clone())
+    }
+}
 
 pub(crate) fn build_compare_document(
     dashboard: &Map<String, Value>,
@@ -163,10 +177,45 @@ pub(crate) fn diff_dashboards_with_request<F>(mut request_json: F, args: &DiffAr
 where
     F: FnMut(reqwest::Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    let import_args = import_options(args);
+    let single = super::single_file::prepare(&import_args)?;
+    let import_args = single.as_ref().map_or(&import_args, |(_, scoped)| scoped);
+    let resolved = super::auto::resolve_auto_import_with_request(&mut request_json, import_args)?;
+    eprintln!(
+        "{}",
+        super::auto::selection_stderr_line(
+            &resolved,
+            "diff",
+            args.input_format.is_none() && !args.input_dir.is_file(),
+        )
+    );
+    let mut scoped = args.clone();
+    scoped.input_dir = resolved.args.input_dir.clone();
+    scoped.input_format = Some(resolved.args.input_format);
+    scoped.resource_namespace = resolved.args.resource_namespace.clone();
+    let source_path = single.as_ref().map(|_| args.input_dir.as_path());
+    let args = &scoped;
+    if args.input_format == Some(DashboardImportInputFormat::ResourceV2) {
+        return diff_resource_v2_with_request(
+            &mut request_json,
+            args,
+            &resolved.args,
+            source_path,
+            resolved.resource_v2_preflight_complete,
+        );
+    }
+    if args.resource_namespace.is_some() {
+        return Err(message(
+            "--resource-namespace requires --input-format resource-v2.",
+        ));
+    }
+    let expected_variant =
+        DashboardSourceKind::from_import_input_format(resolved.args.input_format)
+            .expected_variant()
+            .ok_or_else(|| {
+                message("Dashboard diff local mode requires an export-backed source.")
+            })?;
     let resolved = super::resolve_diff_source(args)?;
-    let expected_variant = DashboardSourceKind::from_import_input_format(args.input_format)
-        .expected_variant()
-        .ok_or_else(|| message("Dashboard diff local mode requires an export-backed source."))?;
     let metadata = load_export_metadata(resolved.metadata_dir(), Some(expected_variant))?;
     let indexed = if expected_variant == "raw" && args.import_folder_uid.is_none() {
         let folders =
@@ -193,6 +242,7 @@ where
     let mut differences = 0;
     let mut rows = Vec::new();
     for dashboard_file in &dashboard_files {
+        let display_file = source_path.unwrap_or(dashboard_file);
         let document = mapped.load(dashboard_file)?;
         let payload = build_import_payload(&document, None, false, "")?;
         let payload_object =
@@ -215,7 +265,7 @@ where
                 println!(
                     "Diff missing in Grafana for uid={} from {}",
                     uid,
-                    dashboard_file.display()
+                    display_file.display()
                 );
             }
             rows.push(serde_json::json!({
@@ -223,7 +273,7 @@ where
                 "resourceKind": "dashboard",
                 "identity": uid,
                 "status": "missing-remote",
-                "path": dashboard_file.display().to_string(),
+                "path": display_file.display().to_string(),
                 "changedFields": Vec::<String>::new(),
                 "diffText": Value::Null,
                 "contextLines": args.context_lines,
@@ -245,7 +295,7 @@ where
                 &remote_compare,
                 &local_compare,
                 &uid,
-                dashboard_file,
+                display_file,
                 args.context_lines,
             )?;
             if matches!(args.output_format, crate::common::DiffOutputFormat::Text) {
@@ -256,7 +306,7 @@ where
                 "resourceKind": "dashboard",
                 "identity": uid,
                 "status": "different",
-                "path": dashboard_file.display().to_string(),
+                "path": display_file.display().to_string(),
                 "changedFields": ["dashboard"],
                 "diffText": diff_text,
                 "contextLines": args.context_lines,
@@ -264,26 +314,148 @@ where
             differences += 1;
         } else {
             if matches!(args.output_format, crate::common::DiffOutputFormat::Text) {
-                println!("Diff matched uid={} for {}", uid, dashboard_file.display());
+                println!("Diff matched uid={} for {}", uid, display_file.display());
             }
             rows.push(serde_json::json!({
                 "domain": "dashboard",
                 "resourceKind": "dashboard",
                 "identity": uid,
                 "status": "same",
-                "path": dashboard_file.display().to_string(),
+                "path": display_file.display().to_string(),
                 "changedFields": Vec::<String>::new(),
                 "diffText": Value::Null,
                 "contextLines": args.context_lines,
             }));
         }
     }
+    render_diff_rows(args, &rows, dashboard_files.len(), differences)?;
+    Ok(differences)
+}
+
+fn diff_resource_v2_with_request<F>(
+    request: &mut F,
+    args: &DiffArgs,
+    import_args: &ImportArgs,
+    source_path: Option<&Path>,
+    preflight_complete: bool,
+) -> Result<usize>
+where
+    F: FnMut(reqwest::Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    use super::resource_v2::{
+        comparable_resource, discover_dashboard_v2_resources, normalize_dashboard_v2_create_payload,
+    };
+    use crate::grafana_api::{
+        dashboard_resource_item_path, dashboard_resource_path,
+        validate_dashboard_resource_v2_list_response, validate_dashboard_resource_v2_response,
+        DashboardResourceApiVersion,
+    };
+
+    let namespace = args
+        .resource_namespace
+        .as_deref()
+        .unwrap_or("default")
+        .trim();
+    if namespace.is_empty() {
+        return Err(message("--resource-namespace must be non-empty."));
+    }
+    let mut resources = discover_dashboard_v2_resources(&args.input_dir)?;
+    super::apply::datasource_mapping::map_v2(import_args, &mut resources)?;
+    let collection = dashboard_resource_path(DashboardResourceApiVersion::V2, namespace)?;
+    if !preflight_complete {
+        match request(reqwest::Method::GET, &collection, &[("limit".into(), "1".into())], None) {
+        Ok(value) => { validate_dashboard_resource_v2_list_response(value, namespace)?; }
+        Err(error) if error.status_code() == Some(404) => return Err(message(format!(
+            "Grafana does not serve dashboard.grafana.app/v2 in namespace {namespace}; no classic API fallback was attempted."
+        ))),
+        Err(error) => return Err(error),
+    }
+    }
+    let mut rows = Vec::new();
+    let mut differences = 0;
+    for resource in &resources {
+        let display_path = source_path.unwrap_or(&resource.path);
+        let desired = normalize_dashboard_v2_create_payload(
+            &resource.document,
+            namespace,
+            args.import_folder_uid.as_deref(),
+            "",
+        )?;
+        let local = comparable_resource(&desired)?;
+        let path = dashboard_resource_item_path(
+            DashboardResourceApiVersion::V2,
+            namespace,
+            &resource.name,
+        )?;
+        let remote = match request(reqwest::Method::GET, &path, &[], None) {
+            Ok(value) => Some(validate_dashboard_resource_v2_response(
+                value,
+                namespace,
+                &resource.name,
+            )?),
+            Err(error) if error.status_code() == Some(404) => None,
+            Err(error) => return Err(error),
+        };
+        let (status, diff_text) = match remote {
+            None => ("missing-remote", None),
+            Some(remote) => {
+                let remote = comparable_resource(&remote)?;
+                if local == remote {
+                    ("same", None)
+                } else {
+                    (
+                        "different",
+                        Some(build_compare_diff_text(
+                            &remote,
+                            &local,
+                            &resource.name,
+                            display_path,
+                            args.context_lines,
+                        )?),
+                    )
+                }
+            }
+        };
+        if status != "same" {
+            differences += 1;
+        }
+        if matches!(args.output_format, crate::common::DiffOutputFormat::Text) {
+            match status {
+                "same" => println!(
+                    "Diff matched uid={} for {}",
+                    resource.name,
+                    display_path.display()
+                ),
+                "missing-remote" => println!(
+                    "Diff missing in Grafana for uid={} from {}",
+                    resource.name,
+                    display_path.display()
+                ),
+                _ => println!("{}", diff_text.as_deref().unwrap_or_default()),
+            }
+        }
+        rows.push(serde_json::json!({
+            "domain": "dashboard", "resourceKind": "dashboard", "identity": resource.name,
+            "status": status, "path": display_path.display().to_string(),
+            "changedFields": if status == "different" { vec!["dashboard"] } else { vec![] },
+            "diffText": diff_text, "contextLines": args.context_lines,
+        }));
+    }
+    render_diff_rows(args, &rows, resources.len(), differences)?;
+    Ok(differences)
+}
+
+fn render_diff_rows(
+    args: &DiffArgs,
+    rows: &[Value],
+    checked: usize,
+    differences: usize,
+) -> Result<()> {
     match args.output_format {
         crate::common::DiffOutputFormat::Text => {
             println!(
                 "Diff checked {} dashboard(s); {} difference(s) found.",
-                dashboard_files.len(),
-                differences
+                checked, differences
             );
         }
         crate::common::DiffOutputFormat::Json => {
@@ -305,25 +477,231 @@ where
                     "grafana-util-dashboard-diff",
                     1,
                     SharedDiffSummary {
-                        checked: dashboard_files.len(),
+                        checked,
                         same,
                         different,
                         missing_remote,
                         extra_remote: 0,
                         ambiguous: 0,
                     },
-                    &rows,
+                    rows,
                 ))?
             );
         }
     }
-    Ok(differences)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser;
     use serde_json::json;
+
+    fn v2_args(path: &Path) -> DiffArgs {
+        use crate::dashboard::test_support::{DashboardCliArgs, DashboardCommand};
+        let DashboardCommand::Diff(args) = DashboardCliArgs::try_parse_from([
+            "grafana-util",
+            "diff",
+            "--input-dir",
+            path.to_str().unwrap(),
+            "--input-format",
+            "resource-v2",
+            "--resource-namespace",
+            "team",
+            "--output-format",
+            "json",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("expected diff")
+        };
+        args
+    }
+
+    #[test]
+    fn single_files_detect_classic_and_v2_without_flags_and_preserve_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("selected.json");
+        std::fs::write(dir.path().join("sibling.json"), "{}").unwrap();
+        let mut args = v2_args(&path);
+        args.input_format = None;
+        args.resource_namespace = None;
+        for native in [false, true] {
+            let document = if native {
+                json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu","namespace":"team"},"spec":{"title":"CPU"}})
+            } else {
+                json!({"uid":"cpu","title":"CPU"})
+            };
+            let original = document.to_string();
+            std::fs::write(&path, &original).unwrap();
+            let mut calls = Vec::new();
+            let count = diff_dashboards_with_request(|method, endpoint, _, _| {
+                assert_eq!(method, reqwest::Method::GET);
+                calls.push(endpoint.to_string());
+                if endpoint.ends_with("/dashboards") {
+                    Ok(Some(json!({"apiVersion":"dashboard.grafana.app/v2","kind":"DashboardList","items":[]})))
+                } else if native {
+                    Ok(Some(document.clone()))
+                } else {
+                    Ok(Some(json!({"dashboard":document,"meta":{}})))
+                }
+            }, &args).unwrap();
+            assert_eq!(count, 0);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+            assert!(calls.iter().any(|endpoint| if native {
+                endpoint.contains("/namespaces/team/dashboards/cpu")
+            } else {
+                endpoint == "/api/dashboards/uid/cpu"
+            }));
+            if native {
+                args.input_format = Some(DashboardImportInputFormat::Raw);
+                let error = diff_dashboards_with_request(
+                    |_, _, _, _| panic!("format mismatch must fail before network"),
+                    &args,
+                )
+                .unwrap_err();
+                assert!(error
+                    .to_string()
+                    .contains("requires --input-format auto or resource-v2"));
+                args.input_format = None;
+            }
+        }
+    }
+
+    #[test]
+    fn auto_format_parses_and_propagates_v2_authorization_errors() {
+        use crate::dashboard::test_support::{DashboardCliArgs, DashboardCommand};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cpu.json");
+        std::fs::write(&path, json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu"},"spec":{}}).to_string()).unwrap();
+        let DashboardCommand::Diff(args) = DashboardCliArgs::try_parse_from([
+            "grafana-util",
+            "diff",
+            "--input-dir",
+            path.to_str().unwrap(),
+            "--input-format",
+            "auto",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("expected diff")
+        };
+        assert_eq!(args.input_format, Some(DashboardImportInputFormat::Auto));
+        let error = diff_dashboards_with_request(
+            |_, path, _, _| Err(crate::common::api_response(403, path, "forbidden")),
+            &args,
+        )
+        .unwrap_err();
+        assert_eq!(error.status_code(), Some(403));
+    }
+
+    #[test]
+    fn resource_v2_diff_maps_local_dataquery_and_rejects_unmatched_mapping() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cpu.json");
+        let document = json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu","namespace":"team"},"spec":{"variables":[{"kind":"QueryVariable","spec":{"query":{"kind":"DataQuery","group":"prometheus","datasource":{"name":"old"},"spec":{"expr":"old"}}}}]}});
+        std::fs::write(&path, document.to_string()).unwrap();
+        let mut target = document.clone();
+        target["spec"]["variables"][0]["spec"]["query"]["datasource"]["name"] = json!("new");
+        let mut args = v2_args(dir.path());
+        args.map_datasource = vec!["old=new".into()];
+        let count = diff_dashboards_with_request(|_, endpoint, _, _| Ok(Some(if endpoint.ends_with("/dashboards") { json!({"apiVersion":"dashboard.grafana.app/v2","kind":"DashboardList","items":[]}) } else { target.clone() })), &args).unwrap();
+        assert_eq!(count, 0);
+        args.map_datasource = vec!["missing=new".into()];
+        assert!(diff_dashboards_with_request(
+            |_, _, _, _| panic!("invalid mapping must fail before network"),
+            &args
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn resource_v2_diff_uses_native_identity_and_ignores_server_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = json!({"apiVersion":"dashboard.grafana.app/v2", "kind":"Dashboard",
+            "metadata":{"name":"cpu", "namespace":"old", "annotations":{"grafana.app/folder":"folder"}},
+            "spec":{"title":"CPU"}});
+        std::fs::write(dir.path().join("cpu.json"), source.to_string()).unwrap();
+        let mut live = source.clone();
+        live["metadata"]["namespace"] = json!("team");
+        live["metadata"]["resourceVersion"] = json!("7");
+        live["metadata"]["annotations"]["grafana.app/updatedBy"] = json!("user");
+        let args = v2_args(dir.path());
+        let list =
+            json!({"apiVersion":"dashboard.grafana.app/v2", "kind":"DashboardList", "items":[]});
+        for (changed, expected) in [(false, 0), (true, 1)] {
+            let mut target = live.clone();
+            if changed {
+                target["metadata"]["annotations"]["grafana.app/folder"] = json!("other");
+            }
+            let mut calls = Vec::new();
+            let count = diff_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    calls.push(path.to_string());
+                    Ok(Some(if path.ends_with("/dashboards") {
+                        list.clone()
+                    } else {
+                        target.clone()
+                    }))
+                },
+                &args,
+            )
+            .unwrap();
+            assert_eq!(count, expected);
+            assert_eq!(
+                calls,
+                [
+                    "/apis/dashboard.grafana.app/v2/namespaces/team/dashboards",
+                    "/apis/dashboard.grafana.app/v2/namespaces/team/dashboards/cpu"
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn resource_v2_diff_distinguishes_missing_from_api_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("cpu.json"), json!({"apiVersion":"dashboard.grafana.app/v2", "kind":"Dashboard", "metadata":{"name":"cpu"}, "spec":{}}).to_string()).unwrap();
+        let args = v2_args(dir.path());
+        let list =
+            json!({"apiVersion":"dashboard.grafana.app/v2", "kind":"DashboardList", "items":[]});
+        for status in [404, 401, 403, 500] {
+            let result = diff_dashboards_with_request(
+                |_, path, _, _| {
+                    if path.ends_with("/dashboards") {
+                        Ok(Some(list.clone()))
+                    } else {
+                        Err(crate::common::api_response(status, "test", "failure"))
+                    }
+                },
+                &args,
+            );
+            if status == 404 {
+                assert_eq!(result.unwrap(), 1);
+            } else {
+                assert_eq!(result.unwrap_err().status_code(), Some(status));
+            }
+        }
+        assert!(diff_dashboards_with_request(|_, _, _, _| Ok(Some(json!({}))), &args).is_err());
+        let error = diff_dashboards_with_request(
+            |_, _, _, _| Err(crate::common::api_response(404, "test", "failure")),
+            &args,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("does not serve"));
+        assert!(diff_dashboards_with_request(
+            |_, path, _, _| if path.ends_with("/dashboards") {
+                Ok(Some(list.clone()))
+            } else {
+                Ok(Some(json!({"apiVersion":"dashboard.grafana.app/v2", "kind":"Dashboard", "metadata":{"name":"other", "namespace":"team"}, "spec":{}})))
+            },
+            &args,
+        ).is_err());
+    }
 
     #[test]
     fn malformed_remote_folder_cannot_match_a_root_dashboard() {

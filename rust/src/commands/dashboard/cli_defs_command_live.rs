@@ -237,7 +237,7 @@ pub struct CloneFolderArgs {
     pub no_header: bool,
 }
 
-/// Arguments for deleting live dashboards by UID or folder path.
+/// Compare exported dashboard content with a live destination.
 #[derive(Debug, Clone, Args)]
 pub struct DeleteArgs {
     #[command(flatten)]
@@ -416,7 +416,7 @@ pub struct DiffArgs {
         default_value = "",
         value_parser = crate::artifact_workspace::artifact_path_parser(),
         hide_default_value = true,
-        help = "Compare dashboards from this directory against Grafana. Point this to the raw/ export directory explicitly, or use with --input-format provisioning for a provisioning root or its dashboards/ subdirectory."
+        help = "Compare one Classic or v2 dashboard file, a Classic backup root or raw/ directory, or a native v2 backup. For provisioning, select the provisioning/ root or its dashboards/ subdirectory."
     )]
     pub input_dir: PathBuf,
     #[arg(
@@ -442,11 +442,15 @@ pub struct DiffArgs {
     pub run_id: Option<String>,
     #[arg(
         long,
-        value_enum,
-        default_value_t = super::DashboardImportInputFormat::Raw,
-        help = "Interpret --input-dir as raw export files or Grafana file-provisioning artifacts. Use provisioning to accept either the provisioning/ root or its dashboards/ subdirectory."
+        value_parser = super::cli_defs_command_local::parse_dashboard_import_input_format,
+        help = "Use raw for Classic backups (default), auto to detect an input lane, provisioning for Grafana file-provisioning artifacts, or resource-v2 for native dashboards. Single files are detected automatically."
     )]
-    pub input_format: super::DashboardImportInputFormat,
+    pub input_format: Option<super::DashboardImportInputFormat>,
+    #[arg(
+        long,
+        help = "Target namespace for resource-v2 dashboards (default: default)."
+    )]
+    pub resource_namespace: Option<String>,
     #[arg(
         long,
         help = "Override the destination Grafana folder UID when comparing imported dashboards."
@@ -460,7 +464,7 @@ pub struct DiffArgs {
     #[arg(
         long = "map-datasource",
         value_name = "OLD=NEW",
-        help = "Map fixed local datasource UIDs as in Classic import. Repeat for multiple mappings."
+        help = "Map fixed local datasource UIDs as in dashboard import. Repeat for multiple mappings."
     )]
     pub map_datasource: Vec<String>,
     #[arg(

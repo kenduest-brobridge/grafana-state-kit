@@ -119,6 +119,27 @@ fn interactive_import_rejects_selected_failed_review_without_dropping_pending_ro
 }
 
 #[test]
+fn interactive_backup_requires_review_of_each_selected_item() {
+    let items = vec![InteractiveImportItem {
+        path: PathBuf::from("a.json"),
+        uid: "a".into(),
+        title: "A".into(),
+        folder_path: String::new(),
+        file_label: "a.json".into(),
+        review: InteractiveImportReviewState::Pending,
+    }];
+    let mut state = InteractiveImportState::new(items, "update".into(), false);
+    state.require_selected_review = true;
+    state.handle_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+    assert_eq!(
+        state.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        InteractiveImportAction::Continue
+    );
+    assert!(state.status.contains("Review uid=a"));
+    assert_eq!(state.selected_files(), vec![PathBuf::from("a.json")]);
+}
+
+#[test]
 fn interactive_import_grouping_cycles_folder_action_flat() {
     let items = vec![
         crate::dashboard::import_interactive::InteractiveImportItem {

@@ -246,12 +246,19 @@ fn public_help_covers_commands_options_and_usage() {
                 missing.push(format!("{path} {}", child.get_name()));
             }
         }
+        // Follow the exact reference advertised by compact help and require complete coverage there.
+        let reference = format!("grafana-util {path} --help-full");
+        let full = help.lines().any(|line| line.trim() == reference).then(|| {
+            maybe_render_unified_help_from_os_args(reference.split_whitespace(), false)
+                .unwrap_or_else(|| panic!("missing reference: {reference}"))
+        });
+        let options = full.as_deref().unwrap_or(&help);
         for arg in command.get_arguments().filter(|arg| !arg.is_hide_set()) {
             if arg.get_help().is_none() && arg.get_long_help().is_none() {
                 missing.push(format!("{path} description for {}", arg.get_id()));
             }
             if let Some(flag) = arg.get_long() {
-                if !help.contains(&format!("--{flag}")) {
+                if !options.contains(&format!("--{flag}")) {
                     missing.push(format!("{path} --{flag}"));
                 }
             }
@@ -730,6 +737,72 @@ fn contextual_subcommand_help_preserves_parent_options() {
     assert!(help.contains("Override JSON/YAML/table color for the alert namespace."));
     assert!(help.contains("\n\n      --output-dir <OUTPUT_DIR>\n          Directory to write"));
     assert!(!help.contains("--output-dir <OUTPUT_DIR>  Directory to write"));
+}
+
+#[test]
+fn dashboard_daily_help_links_to_complete_options() {
+    for (command, advanced) in [
+        ("export", "--provider-name"),
+        ("import", "--require-matching-folder-path"),
+        ("diff", "--context-lines"),
+    ] {
+        let render = |flag| {
+            maybe_render_unified_help_from_os_args(
+                ["grafana-util", "dashboard", command, flag],
+                false,
+            )
+            .unwrap()
+        };
+        let short = render("--help");
+        assert_eq!(short, render("-h"));
+        assert!(short.contains(&format!("grafana-util dashboard {command} --help-full")));
+        assert!(short.contains("--profile dev"));
+        assert!(!short.contains(advanced));
+        let full = render("--help-full");
+        assert!(full.contains(advanced));
+        assert!(full.contains("--config <FILE>"));
+        assert!(short.lines().count() < full.lines().count());
+        if command == "import" {
+            assert!(short.contains("history restore --help"));
+            assert!(short.contains("dashboard restore ./before"));
+            assert!(short.contains("--map-datasource OLD=NEW"));
+            assert!(short.contains("--ensure-folders"));
+            assert!(short.contains("--dry-run"));
+            assert!(short.contains("--backup-dir"));
+            assert!(short.contains("--if-match"));
+        }
+        if command == "diff" {
+            assert!(short.contains("--ensure-folders"));
+            assert!(short.contains("--input-format raw"));
+            assert!(short.contains("0 identical, 1 differences, 2 comparison failed"));
+            assert!(full.contains("0 identical, 1 differences, 2 comparison failed"));
+            assert!(short.contains("dashboard diff ./dashboards --profile dev"));
+            assert!(!full.contains("raw, provisioning, resource-v2"));
+        }
+    }
+}
+
+#[test]
+fn dashboard_history_restore_daily_help_links_to_complete_options() {
+    let render = |flag| {
+        maybe_render_unified_help_from_os_args(
+            ["grafana-util", "dashboard", "history", "restore", flag],
+            false,
+        )
+        .expect("history restore help")
+    };
+    let short = render("--help");
+    assert_eq!(short, render("-h"));
+    assert!(short.contains("dashboard history restore --help-full"));
+    assert!(short.contains("--profile dev"));
+    assert!(short.contains("--if-current-version"));
+    assert!(short.contains("--dry-run"));
+    assert!(!short.contains("--message <MESSAGE>"));
+    let full = render("--help-full");
+    assert!(full.contains("--message <MESSAGE>"));
+    assert!(full.contains("--if-current-version"));
+    assert!(full.contains("--config <FILE>"));
+    assert!(short.lines().count() < full.lines().count());
 }
 
 #[test]

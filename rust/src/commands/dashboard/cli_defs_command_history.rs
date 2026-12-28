@@ -114,7 +114,7 @@ pub struct HistoryRestoreArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Confirm the live restore. Required unless --dry-run is set."
+        help = "Confirm the live restore. Required unless --dry-run or --prompt is set."
     )]
     pub yes: bool,
 }

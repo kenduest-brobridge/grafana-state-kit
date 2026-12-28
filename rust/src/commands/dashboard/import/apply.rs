@@ -54,25 +54,27 @@ pub(crate) fn import_dashboards_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    let original = args;
+    let requested_org_id = args.org_id;
     validate_import_common_args(args)?;
     super::backup::check_destination(args)?;
+    let single = super::single_file::prepare(args)?;
+    let source = single.as_ref().map(|_| args.input_dir.as_path());
+    let args = single.as_ref().map_or(args, |(_, scoped)| scoped);
     let mut resolved = super::auto::resolve_auto_import_with_request(&mut request_json, args)?;
-    if let Some(decision) = resolved.decision.as_ref() {
-        eprintln!("{}", decision.stderr_line());
-    }
+    eprintln!(
+        "{}",
+        super::auto::selection_stderr_line(&resolved, "import", false)
+    );
     let args = &resolved.args;
     validate_import_args(args)?;
     if args.input_format == crate::dashboard::DashboardImportInputFormat::ResourceV2 {
-        if !resolved.resource_v2_preflight_complete {
-            return super::resource_v2::run_dashboard_v2_import_with_request(
-                &mut request_json,
-                args,
-            );
-        }
         return super::resource_v2::run_dashboard_v2_import_with_request_preflight(
             &mut request_json,
             args,
             resolved.resource_v2_preflight_complete,
+            source,
+            original,
         );
     }
     let args = &mut resolved.args;
@@ -84,8 +86,8 @@ where
         args.org_id = Some(crate::dashboard::list::org_id_value(&org)?);
     }
     if args.dry_run {
-        let report = collect_import_dry_run_report_with_request(&mut request_json, args)?;
-        return render_dry_run_report(&report, args);
+        let (report, token) = super::dry_run::preview_with_request(&mut request_json, args)?;
+        return render_dry_run_report(report, args, source, original, token);
     }
 
     let mut lookup_cache = ImportLookupCache::default();
@@ -95,7 +97,13 @@ where
     }
     let mut backend = RequestImportBackend::new(&mut request_json);
     validate_live_import_backend(&mut backend, args, &prepared, &mut lookup_cache)?;
-    run_live_import(&mut backend, args, &prepared, &mut lookup_cache)
+    run_live_import(
+        &mut backend,
+        args,
+        &prepared,
+        &mut lookup_cache,
+        requested_org_id,
+    )
 }
 
 fn prepare_request_import_run<F>(
@@ -157,30 +165,30 @@ fn validate_live_import_backend<B: LiveImportBackend>(
 
 /// Purpose: implementation note.
 pub fn import_dashboards_with_client(client: &JsonHttpClient, args: &ImportArgs) -> Result<usize> {
+    let original = args;
+    let requested_org_id = args.org_id;
     validate_import_common_args(args)?;
     super::backup::check_destination(args)?;
+    let single = super::single_file::prepare(args)?;
+    let source = single.as_ref().map(|_| args.input_dir.as_path());
+    let args = single.as_ref().map_or(args, |(_, scoped)| scoped);
     let mut resolved = super::auto::resolve_auto_import_with_request(
         &mut |method, path, params, payload| client.request_json(method, path, params, payload),
         args,
     )?;
-    if let Some(decision) = resolved.decision.as_ref() {
-        eprintln!("{}", decision.stderr_line());
-    }
+    eprintln!(
+        "{}",
+        super::auto::selection_stderr_line(&resolved, "import", false)
+    );
     let args = &resolved.args;
     validate_import_args(args)?;
     if args.input_format == crate::dashboard::DashboardImportInputFormat::ResourceV2 {
-        if !resolved.resource_v2_preflight_complete {
-            return super::resource_v2::run_dashboard_v2_import_with_request(
-                &mut |method, path, params, payload| {
-                    client.request_json(method, path, params, payload)
-                },
-                args,
-            );
-        }
         return super::resource_v2::run_dashboard_v2_import_with_request_preflight(
             &mut |method, path, params, payload| client.request_json(method, path, params, payload),
             args,
             resolved.resource_v2_preflight_complete,
+            source,
+            original,
         );
     }
     let args = &mut resolved.args;
@@ -192,8 +200,8 @@ pub fn import_dashboards_with_client(client: &JsonHttpClient, args: &ImportArgs)
         args.org_id = Some(crate::dashboard::list::org_id_value(&org)?);
     }
     if args.dry_run {
-        let report = collect_import_dry_run_report_with_client(client, args)?;
-        return render_dry_run_report(&report, args);
+        let (report, token) = collect_import_dry_run_report_with_client(client, args)?;
+        return render_dry_run_report(report, args, source, original, token);
     }
     let mut backend = ClientImportBackend::new(client);
     let mut lookup_cache = ImportLookupCache::default();
@@ -202,7 +210,13 @@ pub fn import_dashboards_with_client(client: &JsonHttpClient, args: &ImportArgs)
         return Ok(0);
     }
     validate_live_import_backend(&mut backend, args, &prepared, &mut lookup_cache)?;
-    run_live_import(&mut backend, args, &prepared, &mut lookup_cache)
+    run_live_import(
+        &mut backend,
+        args,
+        &prepared,
+        &mut lookup_cache,
+        requested_org_id,
+    )
 }
 
 fn prepare_client_import_run(
@@ -238,7 +252,41 @@ fn prepare_client_import_run(
     )
 }
 
-/// Purpose: implementation note.
+fn verify_org(client: &JsonHttpClient, expected: i64) -> Result<()> {
+    let org = crate::grafana_api::DashboardResourceClient::new(client).fetch_current_org()?;
+    let actual = crate::dashboard::list::org_id_value(&org)?;
+    if actual != expected {
+        return Err(crate::common::message(format!(
+            "Grafana did not select the requested organization {expected}. Current organization is {actual}."
+        )));
+    }
+    Ok(())
+}
+
+pub(super) fn review_org(id: i64, args: &ImportArgs) -> Result<(String, Vec<Value>)> {
+    let client = build_http_client_for_org(&args.common, id)?;
+    verify_org(&client, id)?;
+    let mut backend = ClientImportBackend::new(&client);
+    let mut cache = ImportLookupCache::default();
+    let prepared = prepare_client_import_run(&mut backend, args, &mut cache)?;
+    validate_live_import_backend(&mut backend, args, &prepared, &mut cache)?;
+    let indexed = super::lookup::indexed_folders(
+        args,
+        prepared.resolved_import.metadata_dir(),
+        &prepared.folders_by_uid,
+    )?;
+    let mut preview = args.clone();
+    preview.dry_run = true;
+    let (review, documents) =
+        apply_live::review_targets(&mut backend, &preview, &prepared, &mut cache, &indexed)?;
+    Ok((
+        review
+            .token()
+            .ok_or_else(|| crate::common::message("Missing organization review fingerprint."))?,
+        documents,
+    ))
+}
+
 pub(crate) fn import_dashboards_with_org_clients(args: &ImportArgs) -> Result<usize> {
     datasource_mapping::validate_options(args)?;
     let context = super::build_import_auth_context(args)?;
@@ -253,28 +301,41 @@ pub(crate) fn import_dashboards_with_org_clients(args: &ImportArgs) -> Result<us
     scoped.common.verify_ssl = context.verify_ssl;
     let args = &scoped;
     if !args.use_export_org {
+        if let Some(id) = args.org_id {
+            verify_org(&client, id)?;
+        }
         return import_dashboards_with_request(
             |method, path, params, payload| client.request_json(method, path, params, payload),
             args,
         );
     }
     validate_import_common_args(args)?;
+    super::backup::check_destination(args)?;
+    if args.input_dir.is_file() {
+        return Err(crate::common::message(
+            "A single dashboard file cannot be used with --use-export-org.",
+        ));
+    }
     let resolved = super::auto::resolve_auto_import_with_request(
         &mut |method, path, params, payload| client.request_json(method, path, params, payload),
         args,
     )?;
-    if let Some(decision) = resolved.decision.as_ref() {
-        eprintln!("{}", decision.stderr_line());
-    }
+    eprintln!(
+        "{}",
+        super::auto::selection_stderr_line(&resolved, "import", false)
+    );
     let args = &resolved.args;
+    validate_import_args(args)?;
     super::routed::import_dashboards_by_export_org_with_request(
         |method, path, params, payload| client.request_json(method, path, params, payload),
         |target_org_id, scoped_args| {
             let scoped_client = build_http_client_for_org(&args.common, target_org_id)?;
+            verify_org(&scoped_client, target_org_id)?;
             import_dashboards_with_client(&scoped_client, scoped_args)
         },
         |target_org_id, scoped_args| {
             let scoped_client = build_http_client_for_org(&args.common, target_org_id)?;
+            verify_org(&scoped_client, target_org_id)?;
             collect_import_dry_run_report_with_request(
                 |method, path, params, payload| {
                     scoped_client.request_json(method, path, params, payload)

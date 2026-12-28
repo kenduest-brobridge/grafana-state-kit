@@ -183,6 +183,7 @@ pub(crate) struct InteractiveImportState {
     pub(crate) summary_scope: InteractiveImportSummaryScope,
     pub(crate) diff_depth: InteractiveImportDiffDepth,
     pub(crate) status: String,
+    pub(crate) require_selected_review: bool,
     review_on_focus: bool,
 }
 
@@ -223,6 +224,7 @@ impl InteractiveImportState {
             } else {
                 "Loaded local dashboards. Review follows focus; Enter imports the selected dashboards.".to_string()
             },
+            require_selected_review: false,
             review_on_focus: true,
         }
     }
@@ -581,6 +583,18 @@ impl InteractiveImportState {
                         item.uid
                     );
                     return InteractiveImportAction::Continue;
+                }
+                if self.require_selected_review {
+                    if let Some(item) = self.items.iter().find(|item| {
+                        matches!(item.review, InteractiveImportReviewState::Pending)
+                            && self.selected_paths.contains(&item.path)
+                    }) {
+                        self.status = format!(
+                            "Review uid={} before importing with --backup-dir.",
+                            item.uid
+                        );
+                        return InteractiveImportAction::Continue;
+                    }
                 }
                 let files = self.selected_files();
                 if files.is_empty() {

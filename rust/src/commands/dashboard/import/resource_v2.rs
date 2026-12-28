@@ -337,7 +337,7 @@ pub(crate) fn normalize_dashboard_v2_update_payload(
     Ok(payload)
 }
 
-fn comparable_resource(value: &Value) -> Result<Value> {
+pub(super) fn comparable_resource(value: &Value) -> Result<Value> {
     let mut normalized = normalize_dashboard_v2_create_payload(
         value,
         value
@@ -523,16 +523,6 @@ fn redact_resource_v2_apply_error(error: GrafanaCliError) -> GrafanaCliError {
     }
 }
 
-pub(crate) fn run_dashboard_v2_import_with_request<F>(
-    request: &mut F,
-    args: &crate::dashboard::ImportArgs,
-) -> Result<usize>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    run_dashboard_v2_import_with_request_preflight(request, args, false)
-}
-
 fn collect_v2_datasources(node: &Value, refs: &mut Vec<Value>) -> Result<()> {
     match node {
         Value::Object(object) if node["kind"] == "DataQuery" => {
@@ -664,12 +654,17 @@ pub(crate) fn run_dashboard_v2_import_with_request_preflight<F>(
     request: &mut F,
     args: &crate::dashboard::ImportArgs,
     preflight_complete: bool,
+    source: Option<&Path>,
+    original: &crate::dashboard::ImportArgs,
 ) -> Result<usize>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
     let mut resources = discover_dashboard_v2_resources(&args.input_dir)?;
     super::apply::datasource_mapping::map_v2(args, &mut resources)?;
+    if let (Some(path), [resource]) = (source, resources.as_mut_slice()) {
+        resource.path = path.to_path_buf();
+    }
     let namespace = args
         .resource_namespace
         .as_deref()
@@ -767,7 +762,7 @@ where
     for (resource, live, desired, action, _) in &planned {
         review.add(&(namespace, &resource.document, live, desired, action))?;
     }
-    review.finish(args)?;
+    let token = review.finish(args)?;
     let mut rows = planned
         .iter()
         .map(|(resource, live, desired, action, blocker)| {
@@ -865,6 +860,13 @@ where
                 println!("{text}");
             }
         }
+        if !planned.iter().any(|item| item.3 == "blocked")
+            && planned
+                .iter()
+                .any(|item| matches!(item.3, "create" | "update"))
+        {
+            super::replay::suggest(original, token);
+        }
         return Ok(planned.len());
     }
     if let Some((resource, _, _, _, blocker)) = planned
@@ -882,6 +884,7 @@ where
         planned
             .iter()
             .filter_map(|(_, live, _, _, _)| live.as_ref()),
+        None,
     )?;
     if args.interactive || args.if_match.is_some() || args.backup_dir.is_some() {
         for (resource, live, _, action, _) in &planned {

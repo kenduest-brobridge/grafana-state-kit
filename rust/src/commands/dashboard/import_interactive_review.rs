@@ -122,6 +122,11 @@ where
             uid,
             action,
         )?;
+    if args.backup_dir.is_some() {
+        lookup_cache
+            .reviewed_sources
+            .insert(dashboard_file.to_path_buf(), document);
+    }
     Ok(InteractiveImportReview {
         action: action.to_string(),
         destination: destination.to_string(),
@@ -241,6 +246,11 @@ pub(crate) fn build_interactive_import_review_with_client(
             uid,
             action,
         )?;
+    if args.backup_dir.is_some() {
+        lookup_cache
+            .reviewed_sources
+            .insert(dashboard_file.to_path_buf(), document);
+    }
     Ok(InteractiveImportReview {
         action: action.to_string(),
         destination: destination.to_string(),
@@ -788,7 +798,8 @@ mod tests {
             "expr",
             "rate(cpu[5m])",
         );
-        let args = make_import_args(raw_dir.clone());
+        let mut args = make_import_args(raw_dir.clone());
+        args.backup_dir = Some(temp.path().join("before"));
         let items = load_interactive_import_items(&args).unwrap();
         let mut state = InteractiveImportState::new(items, "create-only".to_string(), false);
         let mut cache = crate::dashboard::import_lookup::ImportLookupCache::default();
@@ -818,6 +829,10 @@ mod tests {
         );
 
         let item = state.selected_item().unwrap();
+        assert_eq!(
+            cache.reviewed_sources.get(&item.path),
+            Some(&super::super::load_json_file(&item.path).unwrap())
+        );
         match &item.review {
             InteractiveImportReviewState::Resolved(review) => {
                 assert_eq!(review.action, "would-fail-existing");

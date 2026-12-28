@@ -35,16 +35,24 @@ fn rejects_invalid_duplicate_or_unused_mappings_without_writes() {
             .to_string()
             .contains("Duplicate")
     );
-    for option in ["--interactive", "--use-export-org"] {
-        assert!(DashboardCliArgs::try_parse_from([
-            "grafana-util",
-            "import",
-            "--map-datasource",
-            "old=new",
-            option
-        ])
-        .is_err());
-    }
+    assert!(DashboardCliArgs::try_parse_from([
+        "grafana-util",
+        "import",
+        "--map-datasource",
+        "old=new",
+        "--use-export-org"
+    ])
+    .is_err());
+}
+
+#[test]
+fn interactive_mapping_is_rejected_with_preview_guidance_before_requests() {
+    let args = args(&["--interactive", "--map-datasource", "old=new"]);
+    let error = import_dashboards_with_request(|_, _, _, _| panic!("unexpected request"), &args)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Remove --interactive"), "{error}");
+    assert!(error.contains("--dry-run"), "{error}");
 }
 
 #[test]

@@ -23,21 +23,59 @@ pub(super) struct DashboardAutoRoutingDecision {
 }
 
 impl DashboardAutoRoutingDecision {
-    pub(super) fn stderr_line(&self) -> String {
+    fn stderr_line(&self, operation: &str) -> String {
         let namespace = self
             .namespace
             .as_deref()
             .map(|value| format!(" namespace={value}"))
             .unwrap_or_default();
         format!(
-            "Dashboard import routing: input=auto selected={}{} api={} fallback={} reason={}",
+            "Dashboard {operation} routing: input=auto selected={}{} api={} fallback={} reason={}",
             self.selected, namespace, self.api, self.fallback, self.reason
         )
     }
 }
 
+pub(super) fn selection_stderr_line(
+    resolved: &ResolvedAutoImport,
+    operation: &str,
+    default_directory_raw: bool,
+) -> String {
+    if let Some(decision) = &resolved.decision {
+        let mut line = decision.stderr_line(operation);
+        if resolved.mixed {
+            line.push_str(match (operation, resolved.args.input_format) {
+                ("import", DashboardImportInputFormat::Raw) => ". Mixed backup: compare with dashboard diff --input-format raw.",
+                ("import", DashboardImportInputFormat::ResourceV2) => ". Mixed backup: compare with dashboard diff --input-format auto on the same target and namespace.",
+                ("diff", DashboardImportInputFormat::Raw) => ". Mixed backup: use dashboard import --input-format raw to keep this selection.",
+                ("diff", DashboardImportInputFormat::ResourceV2) => ". Mixed backup: for import with --ensure-folders, use --input-format raw on both commands.",
+                _ => "",
+            });
+        }
+        return line;
+    }
+    let selected = match resolved.args.input_format {
+        DashboardImportInputFormat::Raw => "raw",
+        DashboardImportInputFormat::Provisioning => "provisioning",
+        DashboardImportInputFormat::ResourceV2 => "resource-v2",
+        DashboardImportInputFormat::Auto => unreachable!("auto input must be resolved"),
+    };
+    if default_directory_raw {
+        let root = &resolved.args.input_dir;
+        if root.join("resource-v2/objects").is_dir()
+            && (root.join("classic/raw").is_dir() || root.join("raw").is_dir())
+        {
+            return format!("Dashboard input format: selected={selected} (directory default). Mixed backup: use dashboard import --input-format raw to keep this selection or rerun diff with --input-format auto to check the import default.");
+        }
+        format!("Dashboard input format: selected={selected} (directory default; use --input-format auto to detect available formats)")
+    } else {
+        format!("Dashboard input format: selected={selected}")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct ResolvedAutoImport {
+    mixed: bool,
     pub(super) args: ImportArgs,
     pub(super) resource_v2_preflight_complete: bool,
     pub(super) decision: Option<DashboardAutoRoutingDecision>,
@@ -300,20 +338,38 @@ pub(super) fn resolve_indexed_path(
 ) -> Result<PathBuf> {
     let original = Path::new(value);
     let mut indexed_path = indexed_path(root, original)?;
+    let variant = match variant {
+        "resource_v1" => "resource-v1",
+        "resource_v2" => "resource-v2",
+        other => other,
+    };
     // A moved relative export can prove its old prefix via the variant index.
     if indexed_path == original
         && original.is_relative()
         && !original.components().any(|c| c == Component::ParentDir)
-        && matches!(variant, "raw" | "provisioning")
+        && matches!(
+            variant,
+            "raw" | "provisioning" | "resource-v1" | "resource-v2"
+        )
     {
         if let Some(recorded) = index["variants"][variant]
             .as_str()
             .map(Path::new)
             .filter(|p| p.ends_with(Path::new(variant).join("index.json")))
         {
-            if let Some(prefix) = recorded.parent().and_then(Path::parent) {
+            if let Some(mut prefix) = recorded.parent().and_then(Path::parent) {
+                let mut lane = PathBuf::from(variant);
+                if matches!(variant, "raw" | "provisioning")
+                    && prefix.ends_with("classic")
+                    && (index["variants"]["resource-v2"].is_string()
+                        || index["variants"]["resource-v1"].is_string()
+                        || root.join("classic").try_exists()?)
+                {
+                    prefix = prefix.parent().unwrap_or(prefix);
+                    lane = Path::new("classic").join(variant);
+                }
                 if let Ok(relative) = original.strip_prefix(prefix) {
-                    if relative != original && relative.starts_with(variant) {
+                    if relative != original && relative.starts_with(lane) {
                         reject_indexed_path_symlinks(root, original)?;
                         if root.join(original).try_exists()? {
                             return Err(message("Ambiguous dashboard index path. Select the intended export directory explicitly."));
@@ -861,10 +917,6 @@ fn first_classic_only_option(args: &ImportArgs) -> Option<&'static str> {
     .find_map(|(enabled, flag)| enabled.then_some(flag))
 }
 
-fn classic_only_options_requested(args: &ImportArgs) -> bool {
-    first_classic_only_option(args).is_some()
-}
-
 fn classic_decision(
     selected: DashboardImportInputFormat,
     fallback: &'static str,
@@ -900,6 +952,7 @@ fn resolved_classic(
         }
     }
     ResolvedAutoImport {
+        mixed: inventory.raw && inventory.resource_v2,
         args: resolved_args,
         resource_v2_preflight_complete: false,
         decision: Some(classic_decision(selected, fallback, reason)),
@@ -915,6 +968,7 @@ where
 {
     if args.input_format != DashboardImportInputFormat::Auto {
         return Ok(ResolvedAutoImport {
+            mixed: false,
             args: args.clone(),
             resource_v2_preflight_complete: false,
             decision: None,
@@ -922,13 +976,13 @@ where
     }
 
     let inventory = inventory_dashboard_import_source(&args.input_dir)?;
-    if inventory.raw && classic_only_options_requested(args) {
+    if let (true, Some(flag)) = (inventory.raw, first_classic_only_option(args)) {
         return Ok(resolved_classic(
             args,
             &inventory,
             DashboardImportInputFormat::Raw,
             "not-needed",
-            "classic-only options requested; using the independent classic raw artifact",
+            format!("{flag} requires Classic; using the independent classic raw artifact"),
         ));
     }
 
@@ -951,6 +1005,7 @@ where
                 }
                 resolved_args.resource_namespace = Some(namespace.clone());
                 return Ok(ResolvedAutoImport {
+                    mixed: inventory.raw,
                     args: resolved_args,
                     resource_v2_preflight_complete: true,
                     decision: Some(DashboardAutoRoutingDecision {
@@ -1214,7 +1269,7 @@ mod tests {
         );
         assert_eq!(
             super::super::resource_v2::run_dashboard_v2_import_with_request_preflight(
-                &mut probe, &args, false
+                &mut probe, &args, false, None, &args
             )
             .unwrap(),
             0
@@ -1320,6 +1375,31 @@ mod tests {
                 }]
             }),
         );
+    }
+
+    #[test]
+    fn moved_combined_export_keeps_classic_and_native_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("renamed");
+        write_combined_root(&root);
+        write_json(
+            &root.join("index.json"),
+            &json!({
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "variants": {"raw":"old/classic/raw/index.json","resource-v2":"old/resource-v2/index.json"},
+                "items":[{"raw_path":"old/classic/raw/cpu.json","resource_v2_path":"old/resource-v2/objects/cpu.json"}]
+            }),
+        );
+        let inventory = inventory_dashboard_import_source(&root).unwrap();
+        assert!(inventory.raw && inventory.resource_v2);
+        write_json(
+            &root.join("old/classic/raw/cpu.json"),
+            &classic_dashboard("cpu"),
+        );
+        assert!(inventory_dashboard_import_source(&root)
+            .unwrap_err()
+            .to_string()
+            .contains("Ambiguous"));
     }
 
     #[test]
@@ -1768,8 +1848,33 @@ mod tests {
         assert!(resolved
             .decision
             .unwrap()
-            .stderr_line()
+            .stderr_line("import")
             .contains("/api/dashboards/db"));
+    }
+
+    #[test]
+    fn mixed_backup_shows_how_to_compare_the_import_format() {
+        let temp = tempdir().unwrap();
+        write_combined_root(temp.path());
+        let mut args = import_args(temp.path());
+        args.input_format = DashboardImportInputFormat::Raw;
+        let raw =
+            resolve_auto_import_with_request(&mut |_, _, _, _| unreachable!(), &args).unwrap();
+        let default = selection_stderr_line(&raw, "diff", true);
+        assert!(
+            default.contains("selected=raw") && default.contains("import --input-format raw"),
+            "{default}"
+        );
+        assert!(!selection_stderr_line(&raw, "diff", false).contains("Mixed backup"));
+        args.input_format = DashboardImportInputFormat::Auto;
+        args.ensure_folders = true;
+        let classic =
+            resolve_auto_import_with_request(&mut |_, _, _, _| unreachable!(), &args).unwrap();
+        let line = selection_stderr_line(&classic, "import", false);
+        assert!(
+            line.contains("--ensure-folders") && line.contains("diff --input-format raw"),
+            "{line}"
+        );
     }
 
     #[test]
@@ -1802,6 +1907,11 @@ mod tests {
             Some("team-ops")
         );
         assert!(resolved.resource_v2_preflight_complete);
+        let line = selection_stderr_line(&resolved, "import", false);
+        assert!(
+            line.contains("diff --input-format auto") && line.contains("team-ops"),
+            "{line}"
+        );
         let (method, path, params) = captured.unwrap();
         assert_eq!(method, Method::GET);
         assert_eq!(
@@ -1834,7 +1944,8 @@ mod tests {
             crate::dashboard::DashboardImportInputFormat::Raw
         );
         assert!(!resolved.resource_v2_preflight_complete);
-        let line = resolved.decision.unwrap().stderr_line();
+        let line = selection_stderr_line(&resolved, "diff", false);
+        assert!(line.contains("import --input-format raw"), "{line}");
         assert!(line.contains("resource-v2 unavailable (404)"), "{line}");
         assert!(line.contains("classic raw"), "{line}");
     }
@@ -2087,6 +2198,23 @@ mod tests {
         );
         assert!(resolved.decision.is_none());
         assert!(!requested);
+        assert_eq!(
+            selection_stderr_line(&resolved, "import", false),
+            "Dashboard input format: selected=raw"
+        );
+        assert!(selection_stderr_line(&resolved, "diff", true).contains("--input-format auto"));
+        for (format, name) in [
+            (DashboardImportInputFormat::Provisioning, "provisioning"),
+            (DashboardImportInputFormat::ResourceV2, "resource-v2"),
+        ] {
+            args.input_format = format;
+            let resolved =
+                resolve_auto_import_with_request(&mut |_, _, _, _| unreachable!(), &args).unwrap();
+            assert_eq!(
+                selection_stderr_line(&resolved, "diff", false),
+                format!("Dashboard input format: selected={name}")
+            );
+        }
     }
 
     #[test]

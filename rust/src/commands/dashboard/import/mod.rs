@@ -13,6 +13,7 @@ mod dry_run;
 mod fingerprint;
 pub(crate) mod lookup;
 pub(crate) mod render;
+mod replay;
 mod resource_v2;
 mod resource_v2_apply;
 #[cfg(test)]
@@ -20,11 +21,40 @@ mod resource_v2_apply;
 mod resource_v2_apply_tests;
 mod resource_v2_render;
 pub(crate) mod routed;
+pub(super) mod single_file;
 pub(crate) mod target;
 pub(crate) mod validation;
 
 use crate::common::{message, Result};
 use std::path::{Path, PathBuf};
+
+fn load_required_folder_inventory(
+    input_dir: &Path,
+    metadata: Option<&super::ExportMetadata>,
+) -> Result<Vec<FolderInventoryItem>> {
+    let filename = metadata
+        .and_then(|item| item.folders_file.as_deref())
+        .unwrap_or(FOLDER_INVENTORY_FILENAME);
+    let path = input_dir.join(filename);
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(message(format!(
+                "Folder inventory file not found for --ensure-folders: {}. Re-export dashboards with raw folder inventory or omit --ensure-folders.",
+                path.display()
+            )));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let inventory: Vec<FolderInventoryItem> = serde_json::from_str(&raw)?;
+    if inventory.is_empty() {
+        return Err(message(format!(
+            "Folder inventory is empty for --ensure-folders: {}. Omit --ensure-folders to import dashboards into General.",
+            path.display()
+        )));
+    }
+    Ok(inventory)
+}
 
 #[cfg(feature = "tui")]
 use reqwest::Method;
@@ -41,6 +71,7 @@ use super::{
     FolderInventoryStatus, FolderInventoryStatusKind, ImportArgs, LoadedDashboardSource,
     DEFAULT_UNKNOWN_UID, FOLDER_INVENTORY_FILENAME, PROVISIONING_EXPORT_SUBDIR, RAW_EXPORT_SUBDIR,
 };
+pub(super) use apply::datasource_mapping::validate_options as validate_mapping_options;
 pub use apply::{diff_dashboards_with_client, import_dashboards_with_client};
 #[allow(unused_imports)]
 pub(crate) use apply::{import_dashboards_with_org_clients, import_dashboards_with_request};
@@ -108,13 +139,19 @@ pub(crate) fn resolve_import_source(args: &super::ImportArgs) -> Result<LoadedIm
 }
 
 pub(crate) fn resolve_diff_source(args: &super::DiffArgs) -> Result<LoadedImportSource> {
-    if args.input_format == super::DashboardImportInputFormat::ResourceV2 {
+    if args.input_format == Some(super::DashboardImportInputFormat::ResourceV2) {
         return Err(crate::common::message(
-            "Dashboard resource-v2 input is supported only by dashboard import.",
+            "Native dashboard diff uses the resource-v2 API directly.",
         ));
     }
     Ok(LoadedImportSource {
-        inner: super::load_dashboard_source(&args.input_dir, args.input_format, None, false)?,
+        inner: super::load_dashboard_source(
+            &args.input_dir,
+            args.input_format
+                .unwrap_or(super::DashboardImportInputFormat::Raw),
+            None,
+            false,
+        )?,
     })
 }
 

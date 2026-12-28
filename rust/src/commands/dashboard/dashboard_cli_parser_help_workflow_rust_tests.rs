@@ -109,6 +109,21 @@ fn plan_help_mentions_review_first_model() {
 }
 
 #[test]
+fn import_help_shows_guarded_preview_and_recovery() {
+    let help = render_dashboard_subcommand_help("import");
+    assert_contains_all(
+        &help,
+        &[
+            "--backup-dir ./before --dry-run",
+            "--if-match \"$FINGERPRINT\"",
+            "--update-existing-only --dry-run",
+            "Recovery does not delete newly created dashboards",
+        ],
+    );
+    assert!(!help.contains("--basic-password admin"));
+}
+
+#[test]
 fn parse_cli_supports_export_progress_and_verbose_flags() {
     let args = parse_cli_from(["grafana-util", "export", "--progress", "--verbose"]);
 
@@ -209,7 +224,7 @@ fn import_help_mentions_interactive_review_picker() {
             "create/update/skip action",
             "With --dry-run",
             "--input-format",
-            "Classic raw, Grafana file-provisioning, or resource-v2 artifacts",
+            "single-org backup root or select raw/, provisioning/ or resource-v2/",
         ],
     );
 }
@@ -229,7 +244,7 @@ fn parse_cli_supports_provisioning_diff_input_format() {
         DashboardCommand::Diff(diff_args) => {
             assert_eq!(
                 diff_args.input_format,
-                DashboardImportInputFormat::Provisioning
+                Some(DashboardImportInputFormat::Provisioning)
             );
             assert_eq!(
                 diff_args.input_dir,
@@ -492,8 +507,8 @@ fn publish_help_mentions_dry_run_preview() {
             "--dry-run",
             "--watch",
             "--table",
-            "Publish one draft file to the current Grafana org",
-            "Preview the same publish without writing to Grafana",
+            "Publish the reviewed draft to the current Grafana org",
+            "Preview a draft without writing to Grafana",
             "Publish one generated dashboard from standard input",
             "Watch one local draft file and rerun dry-run after each save",
         ],

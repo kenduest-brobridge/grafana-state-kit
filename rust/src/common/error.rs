@@ -3,6 +3,8 @@ use thiserror::Error;
 /// Canonical error type shared by all Rust CLI domains.
 #[derive(Debug, Error)]
 pub enum GrafanaCliError {
+    #[error("Dashboard diff found {0} differing item(s).")]
+    DashboardDifferences(usize),
     #[error("{0}")]
     Message(String),
     #[error("{0}")]
@@ -199,6 +201,7 @@ impl GrafanaCliError {
     /// Return a stable category label for shared error handling/reporting.
     pub fn kind(&self) -> &'static str {
         match self {
+            GrafanaCliError::DashboardDifferences(_) => "dashboard-differences",
             GrafanaCliError::Message(_) => "message",
             GrafanaCliError::Validation(_) => "validation",
             GrafanaCliError::Tui(_) => "tui",

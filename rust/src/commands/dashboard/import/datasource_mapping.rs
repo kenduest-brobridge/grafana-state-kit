@@ -10,11 +10,16 @@ use crate::dashboard::{
     ImportArgs, DATASOURCE_INVENTORY_FILENAME,
 };
 
-pub(super) fn validate_options(args: &ImportArgs) -> Result<()> {
+pub(in crate::dashboard) fn validate_options(args: &ImportArgs) -> Result<()> {
     if args.map_datasource.is_empty() {
         return Ok(());
     }
-    if args.interactive || args.use_export_org {
+    if args.interactive {
+        return Err(validation(
+            "--map-datasource cannot be combined with --interactive. Remove --interactive and use --dry-run to preview the mapped import.",
+        ));
+    }
+    if args.use_export_org {
         return Err(validation(
             "--map-datasource requires a non-interactive single-organization import.",
         ));
