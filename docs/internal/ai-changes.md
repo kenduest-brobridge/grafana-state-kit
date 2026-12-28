@@ -6,6 +6,19 @@ Current AI change log only.
 - Older entries moved to [ai-changes-archive-2026-10-11.md](archive/ai-changes-archive-2026-10-11.md).
 - Older entries moved to [ai-changes-archive-2026-12-26.md](archive/ai-changes-archive-2026-12-26.md).
 
+## Dashboard backup integrity
+
+- Preserved empty organizations in aggregate exports and checked counts before routed imports. Empty native lanes require matching indexes and metadata. Stable v1 remains archive-only.
+
+- Added guarded pre-write snapshots for dashboard imports. Checked empty Classic manifests and protected per-file export replacement against partial writes and final flush failures.
+
+- Bound optional dashboard overwrite checks to the previewed inputs and live revisions. Classic pins the source documents during guarded apply. History restore rejects stale current revisions, invalid live identities and contradictory history responses.
+
+- Removed silent v2 path deduplication and partial replay of incomplete combined indexes. Kept standalone directory discovery and older entries without UIDs.
+
+- Protected inventory filenames and revision files during export. Added regressions for conflicting paths, incorrect response UIDs and failed history replacement.
+- Validated Classic folder metadata and index entries, live restore folder identity and native v2 metadata before use. Reused dashboard discovery for older exports with reserved filenames.
+
 ## Dashboard comparison, live status and rate limits
 
 - Corrected fixed `DS_` datasource checks, preserved scoped user read errors, and distinguished missing alert APIs from empty results.

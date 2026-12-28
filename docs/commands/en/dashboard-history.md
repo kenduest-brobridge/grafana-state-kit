@@ -8,6 +8,8 @@ Use this when you need to inspect earlier dashboard versions, recover a known-go
 
 Restore creates a new latest revision instead of overwriting the historical version you picked. The old version stays in history.
 
+After an interrupted import, read back the acknowledged and failed dashboards. Restore only confirmed changes. For example, preview `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json`. If `currentVersion` is 20 and you have checked that revision, run `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes`. A mismatch stops the restore. Inspect any intervening edits before previewing again. Use the same server, organization and UID throughout. Revision numbers alone cannot identify a deleted and recreated dashboard.
+
 ## History list sources
 
 `dashboard history list` can read history from live Grafana or from local artifacts:

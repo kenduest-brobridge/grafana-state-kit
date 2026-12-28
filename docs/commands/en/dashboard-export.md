@@ -3,6 +3,12 @@
 ## Purpose
 Export dashboards to Git-friendly `raw/`, `prompt/`, and `provisioning/` files, with optional per-version `history/` artifacts.
 
+An empty export records zero dashboards in the indexes and metadata. With `--all-orgs`, the summary includes empty organizations alongside populated ones. For Classic diff, select the organization's `raw/` directory (`classic/raw/` with `--native`). Use a fresh output directory if earlier dashboards or old organization directories remain.
+
+Native collections served with zero items have an empty `objects/` directory and index. A resource-only export fails if none of the requested stable APIs are available. Keep the metadata and indexes with the backup.
+
+Dashboard export writes each file to temporary storage in the same directory and syncs it before replacement. Overwrite refuses symbolic links, read-only files and Unix hard links. A failed export can still leave a mix of old and new files. Keep the previous backup and retry in a new directory.
+
 ## When to use
 Use this when you need a local export tree for later import, review, diff, Git review, or file-provisioning workflows. Add `--include-history` when you also need dashboard revision-history artifacts under each exported org scope. The `prompt/` lane is for Grafana UI import, not dashboard API import; use `dashboard convert raw-to-prompt` when you need to convert ordinary or raw dashboard JSON into prompt JSON.
 
@@ -48,6 +54,9 @@ These examples write `out/share/cpu.classic.json` and `out/share/cpu.v2.external
 - `--dry-run`: preview what would be written.
 
 ## Notes
+- Use a fresh directory for a complete backup. With `--include-history --overwrite`, each revision file is replaced individually. Old revisions are removed only after all new revisions for that dashboard have been written. An interrupted export can leave files from different runs.
+- A dashboard with UID `index` is saved as `dashboard~index.json` to keep `index.json` available for the inventory. The UID inside the file stays unchanged.
+- If two UIDs produce the same export path, export those dashboards separately into different directories. `--overwrite` cannot resolve this conflict.
 - Writes `raw/`, `prompt/`, and `provisioning/` by default.
 - Resource-enabled exports use a family layout: classic lanes move under `classic/`, while native envelopes are written under `resource-v1/objects/` and/or `resource-v2/objects/`. Native envelopes are archived unchanged by default.
 - `--portable-v2` preserves the entire v2 `spec`, resource name, source namespace, folder annotation, custom labels/annotations, and ownership metadata. It removes only `status`, known server ObjectMeta fields (`uid`, `resourceVersion`, `generation`, `creationTimestamp`, `deletionTimestamp`, `deletionGracePeriodSeconds`, `managedFields`, `selfLink`), the `grafana.app/deprecatedInternalID` label, and the three server annotations `grafana.app/createdBy`, `grafana.app/updatedBy`, and `grafana.app/updatedTimestamp`. Unknown metadata remains intact.

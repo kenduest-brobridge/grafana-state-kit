@@ -1,5 +1,11 @@
 # dashboard import
 
+For multi-organization backups, preview with `grafana-util dashboard import ./backup --use-export-org --dry-run`. Empty organizations are skipped, even with `--create-missing-orgs`. Existing dashboards remain in place. To replay an empty native v2 backup, keep the root or the complete `resource-v2/` directory and use a target serving v2. Native v1 is for archival use. A bare empty directory is insufficient.
+
+When importing a combined backup, auto detection checks that each indexed format covers every dashboard once. Explicit `--input-format resource-v2` checks only the v2 entries. If a file is missing, repeated, or belongs to another UID, restore the original files and retry. To import a subset, put just the intended dashboard files in a separate directory and preview it first.
+
+Older backups can contain a dashboard named `index.json` under a folder such as `raw/history/`. Import recognizes the dashboard by its contents. If Classic reports an invalid `meta.folderUid` or duplicate UID in the folder index, check the original export before retrying. Native v2 labels and annotations must be objects when non-null.
+
 Classic preview and import check panel types against the target plugin list, including panels inside collapsed rows. A row itself needs no plugin. For native v2 creates and updates, a missing visualization plugin with an ID ending in `-panel` or an unreadable plugin list produces a warning on stderr. The warning does not stop the import. Verify other custom plugin IDs separately.
 
 Classic preview groups independent dependency failures across dashboards. Permission, connection and unexpected response errors stop the check. Fix the reported problems and preview again.
@@ -8,9 +14,15 @@ Preview requires read access. Grafana checks write permission when you import. C
 
 Classic create-only imports omit the backup's dashboard version from the write request so a matching revision cannot update an existing UID. Use `--replace-existing` only when you intend to update existing dashboards.
 
-Interactive import rechecks reviewed targets before writing. If a target changed, inspect it and rerun the import. A separate `--dry-run` does not lock the target or save its version for a later command.
+Interactive import rechecks reviewed targets before writing. For a separate Classic or native v2 preview, run `grafana-util dashboard import ./backup --replace-existing --dry-run`. Copy the **Preview fingerprint** from stderr. Repeat the command with `--if-match <fingerprint>` in place of `--dry-run`. This also works with `--update-existing-only`. Use one organization without interactive selection. Classic reads `/api/org` when the destination org is implicit.
 
-If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.
+If the input, selected format, destination or dashboard revision changed, the guarded import stops before the first write. Preview again and inspect the changes. Omitting `--if-match` uses the current target at import time. Neither mode locks the batch.
+
+For a local recovery copy, add `--backup-dir ./before` to a single-organization, non-interactive Classic or native v2 import with `--replace-existing` or `--update-existing-only`. Choose a new directory outside the input with an existing parent. Preview checks the path without writing. Apply saves all matching existing dashboards, including unchanged ones, before the first write. Backup failure stops the import. If no targets exist, no directory is created. Protect these files like the original dashboard data.
+
+To review recovery, run `grafana-util dashboard import ./before --update-existing-only --dry-run` against the same destination. Check for later edits and select only the files you need before repeating the preview and using its fingerprint. Classic keeps the current folder unless you specify `--import-folder-uid`. Recovery does not delete newly created dashboards, restore permissions or recreate folders.
+
+If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. A lost response can mean Grafana saved the current item even though the CLI received no confirmation. Read it back before retrying or restoring.
 For Classic dashboards, preview a single revision with `dashboard history restore` and `--dry-run` before restoring it.
 
 Classic and native v2 imports check referenced library panels before writing. Restore missing panels on the target first. A permission error means the CLI could not verify the panel. Importing a dashboard does not create library panels or alert rules.

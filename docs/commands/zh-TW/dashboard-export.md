@@ -3,6 +3,12 @@
 ## 用途
 將儀表板匯出成適合 Git 管理的 `raw/`、`prompt/` 與 `provisioning/` 檔案，必要時也可附帶逐版本 `history/` 成品。
 
+沒有面板時，匯出索引和中繼資料會記錄零筆。`--all-orgs` 的摘要也會列出空組織。用 Classic 比對時，請選該組織的 `raw/` 目錄，加了 `--native` 則選 `classic/raw/`。若有舊面板或舊組織目錄殘留，請改用新目錄。
+
+原生 API 回傳零筆時會產生空的 `objects/` 目錄和索引。若只匯出原生格式，而 Grafana 未提供任何指定的穩定版 API，匯出會失敗。請連同索引和中繼資料一起保存。
+
+面板匯出會先在同一目錄寫入暫存檔，同步成功後再逐檔替換。覆寫會拒絕符號連結、唯讀檔及 Unix 硬連結。整批中斷時仍可能混有新舊檔案，請保留先前的備份，另開新目錄重試。
+
 ## 何時使用
 當您需要一個本地匯出樹，供後續匯入、檢視、比對、Git review 或檔案 provisioning 工作流程使用時，使用這個指令。若您也需要每個匯出 org 範圍各自的版本歷史成品，請加上 `--include-history`。`prompt/` 路徑是給 Grafana UI 匯入用，不是給 dashboard API 匯入用；如果您只有一般或 raw 的 dashboard JSON，需要先轉成 prompt JSON，請使用 `dashboard convert raw-to-prompt`。
 
@@ -48,6 +54,9 @@ grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --sha
 - `--dry-run`：預覽會寫出哪些內容。
 
 ## 說明
+- 完整備份建議使用新目錄。`--include-history --overwrite` 會逐檔替換歷史版本，等該面板的新版本檔全部寫入成功才清理過期版本。整批匯出中斷時，目錄可能混有不同批次的檔案。
+- UID 為 `index` 的面板會存成 `dashboard~index.json`，保留 `index.json` 給清單使用。檔案內的 UID 不變。
+- 若兩個 UID 產生相同路徑，請將這兩張面板分別匯出到不同目錄。`--overwrite` 無法解決這類衝突。
 - 預設會寫出 `raw/`、`prompt/`、`provisioning/`。
 - 啟用 resource lane 時會使用 family layout：classic lanes 放到 `classic/`，原生 envelope 寫到 `resource-v1/objects/` 與／或 `resource-v2/objects/`。預設會原樣封存原生 envelope。
 - `--portable-v2` 完整保留 v2 `spec`、resource name、來源 namespace、folder annotation、自訂 labels／annotations 與 ownership metadata。只移除 `status`、已知 server ObjectMeta 欄位（`uid`、`resourceVersion`、`generation`、`creationTimestamp`、`deletionTimestamp`、`deletionGracePeriodSeconds`、`managedFields`、`selfLink`）、`grafana.app/deprecatedInternalID` label，以及三個 server annotations：`grafana.app/createdBy`、`grafana.app/updatedBy`、`grafana.app/updatedTimestamp`。未知 metadata 仍會保留。

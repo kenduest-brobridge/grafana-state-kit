@@ -6,6 +6,17 @@ Current AI-maintained status only.
 - Older entries moved to [ai-status-archive-2026-10-11.md](archive/ai-status-archive-2026-10-11.md).
 - Older entries moved to [ai-status-archive-2026-12-26.md](archive/ai-status-archive-2026-12-26.md).
 
+## Dashboard backup integrity
+
+- Classic and native v2 support indexed zero-dashboard replay. Routed imports skip empty organizations, including missing targets. Dashboard export replaces individual files after sync. Single-org non-interactive Classic and v2 imports can save existing targets with `--backup-dir` before writes. Recovery is manual.
+
+- Non-interactive single-org Classic and v2 overwrites can use the stderr preview fingerprint with `--if-match`. Classic resolves an implicit org via GET /api/org. History restore accepts `--if-current-version`. Neither guard provides batch rollback.
+
+- Combined import checks indexed paths and declared UIDs before replay. Auto checks all indexed dashboard lanes. Explicit v2 checks only its own lane.
+
+- Classic checks export paths before writing dashboards. Resource lanes check each destination as resources are decoded. History replacement is atomic per file. Use a fresh directory for a complete snapshot.
+- Classic, automatic and v2 import share file discovery. The top-level history archive remains separate from Grafana folders named `history` inside dashboard lanes.
+
 ## Dashboard comparison, live status and rate limits
 
 - The shared HTTP client retries bodyless GET requests on 429 up to three attempts total. Single-attempt clients and mutations bypass this rate-limit policy.

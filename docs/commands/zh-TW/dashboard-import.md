@@ -1,5 +1,11 @@
 # dashboard import
 
+多組織備份可用 `grafana-util dashboard import ./backup --use-export-org --dry-run` 預覽。空組織會跳過，保留目標既有面板，即使指定 `--create-missing-orgs` 也不會為零筆資料建立組織。原生 v2 空備份請保留根目錄或完整的 `resource-v2/`，並選擇提供 v2 的目標。原生 v1 僅供封存。單獨的空目錄無法作為備份。
+
+匯入合併備份時，自動偵測會檢查索引中每種面板格式是否完整，每張面板各有一份檔案。明確指定 `--input-format resource-v2` 時只檢查 v2。若有缺檔、路徑重複或 UID 不符，請先補回原始檔案。若只想還原部分面板，可將所需的面板檔案放到獨立目錄，先預覽再匯入。
+
+舊備份若有 `raw/history/index.json` 這類檔案，匯入會依內容辨識面板。若 Classic 回報 `meta.folderUid` 格式錯誤或資料夾索引中的面板 UID 重複，請核對原始備份再重試。原生 v2 的 labels 和 annotations 若有值，必須是 JSON 物件。
+
 Classic 預覽與匯入會比對目標外掛清單，包含折疊列裡的面板。列本身不需要外掛。原生 v2 新增或更新時，若缺少 ID 結尾為 `-panel` 的視覺化外掛，或無法讀取外掛清單，會在標準錯誤輸出警示，仍可繼續匯入。其他自訂外掛請另外確認。
 
 Classic 預覽會彙整多張 Dashboard 可獨立檢查的相依問題。遇到權限、連線或回應格式錯誤時會停止。請修正後重新預覽。
@@ -8,9 +14,15 @@ Classic 預覽會彙整多張 Dashboard 可獨立檢查的相依問題。遇到�
 
 Classic 預設只新增。寫入時會移除備份中的面板版本號，避免版本相同時誤更新既有 UID。確定要更新既有面板才加 `--replace-existing`。
 
-互動匯入會在寫入前重新檢查已檢視的目標。如果目標變動，請先核對再重新匯入。單獨執行 `--dry-run` 不會鎖定目標，也不會把版本傳給下一次命令。
+互動匯入會在寫入前重新檢查目標。Classic 或原生 v2 若要分兩次執行，先用 `grafana-util dashboard import ./backup --replace-existing --dry-run` 預覽。複製標準錯誤輸出的 **Preview fingerprint**，將原命令的 `--dry-run` 換成 `--if-match <fingerprint>`。也可搭配 `--update-existing-only`。僅適用於單一組織、非互動匯入。Classic 未指定目標組織時會讀取 `/api/org`。
 
-批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。
+加上指紋後，若輸入、選用格式、目的地或面板版本改變，匯入會在第一筆寫入前停止。請重新預覽並核對差異。省略 `--if-match` 時沿用匯入當下的目標狀態。兩種方式都不會鎖住整批面板。
+
+若要保留覆寫前的內容，單組織、非互動的 Classic 或原生 v2 匯入可在 `--replace-existing` 或 `--update-existing-only` 加上 `--backup-dir ./before`。請在輸入目錄外指定新目錄，父目錄須已存在。預覽只檢查路徑。正式匯入會先保存整批對應的既有面板，包含內容相同的面板。備份失敗即停止，沒有既有面板就不建立目錄。請妥善保護備份中的面板資料。
+
+在相同目的端執行 `grafana-util dashboard import ./before --update-existing-only --dry-run` 預覽還原。先核對是否有後續編輯，再取出需要還原的檔案重新預覽，使用該次指紋還原。Classic 預設保留目前的資料夾，若要移回原處可指定 `--import-folder-uid`。還原不會刪除新建的面板、還原權限或重建資料夾。
+
+批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。若連線中斷，Grafana 可能已寫入，但 CLI 沒收到成功回應。先讀回停止的那筆，再決定是否重試或還原。
 Classic 可用 `dashboard history restore` 還原單張面板。先確認版本並加上 `--dry-run` 預覽。
 
 Classic 和原生 v2 匯入會先檢查引用的 Library Panel。缺少時請先在目標還原，權限不足則表示無法查證。匯入面板不會建立 Library Panel 或 Alert 規則。

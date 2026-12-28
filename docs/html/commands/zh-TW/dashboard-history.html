@@ -941,7 +941,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">什麼時候看這頁</p>
-  <ul class="command-intro-list"><li>當您需要檢查較早的 dashboard 版本、找回一個已知可用的版本，或把 dashboard 歷史匯出成可重用的成品給審查或 CI 時，使用這個指令。您也可以直接從單一匯出成品或包含 history 的 export tree 讀回同一份歷史。</li><li>還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。</li></ul>
+  <ul class="command-intro-list"><li>當您需要檢查較早的 dashboard 版本、找回一個已知可用的版本，或把 dashboard 歷史匯出成可重用的成品給審查或 CI 時，使用這個指令。您也可以直接從單一匯出成品或包含 history 的 export tree 讀回同一份歷史。</li><li>還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。</li><li>批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json 預覽。若 currentVersion 是 20，核對內容後執行 grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。</li></ul>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">適合誰</p>
@@ -954,6 +954,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="何時使用">何時使用</h2>
 <p>當您需要檢查較早的 dashboard 版本、找回一個已知可用的版本，或把 dashboard 歷史匯出成可重用的成品給審查或 CI 時，使用這個指令。您也可以直接從單一匯出成品或包含 history 的 export tree 讀回同一份歷史。</p>
 <p>還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。</p>
+<p>批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 <code>grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json</code> 預覽。若 <code>currentVersion</code> 是 20，核對內容後執行 <code>grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes</code>。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。</p>
 <h2 id="history-list-的來源">history list 的來源</h2>
 <p><code>dashboard history list</code> 可以直接讀 live Grafana，也可以讀本機成品：</p>
 <ul><li>live：使用 <code>--url</code> 和 <code>--dashboard-uid</code></li><li>單一 local 成品：使用 <code>dashboard history export</code> 產生的 <code>--input &lt;history.json&gt;</code></li><li>export tree：使用 <code>dashboard export --include-history</code> 產生的 <code>--input-dir &lt;export-root&gt;</code></li><li>App Platform resource history：加上 <code>--history-source v1</code> 或 <code>v2</code>，需要時再指定 <code>--resource-namespace &lt;namespace&gt;</code>；預設仍是 <code>classic</code>。</li></ul>

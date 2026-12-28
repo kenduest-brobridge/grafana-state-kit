@@ -8,6 +8,8 @@
 
 還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。
 
+批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json` 預覽。若 `currentVersion` 是 20，核對內容後執行 `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes`。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。
+
 ## history list 的來源
 
 `dashboard history list` 可以直接讀 live Grafana，也可以讀本機成品：

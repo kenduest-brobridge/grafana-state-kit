@@ -949,12 +949,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>多組織備份可用 <code>grafana-util dashboard import ./backup --use-export-org --dry-run</code> 預覽。空組織會跳過，保留目標既有面板，即使指定 <code>--create-missing-orgs</code> 也不會為零筆資料建立組織。原生 v2 空備份請保留根目錄或完整的 <code>resource-v2/</code>，並選擇提供 v2 的目標。原生 v1 僅供封存。單獨的空目錄無法作為備份。</p>
+<p>匯入合併備份時，自動偵測會檢查索引中每種面板格式是否完整，每張面板各有一份檔案。明確指定 <code>--input-format resource-v2</code> 時只檢查 v2。若有缺檔、路徑重複或 UID 不符，請先補回原始檔案。若只想還原部分面板，可將所需的面板檔案放到獨立目錄，先預覽再匯入。</p>
+<p>舊備份若有 <code>raw/history/index.json</code> 這類檔案，匯入會依內容辨識面板。若 Classic 回報 <code>meta.folderUid</code> 格式錯誤或資料夾索引中的面板 UID 重複，請核對原始備份再重試。原生 v2 的 labels 和 annotations 若有值，必須是 JSON 物件。</p>
 <p>Classic 預覽與匯入會比對目標外掛清單，包含折疊列裡的面板。列本身不需要外掛。原生 v2 新增或更新時，若缺少 ID 結尾為 <code>-panel</code> 的視覺化外掛，或無法讀取外掛清單，會在標準錯誤輸出警示，仍可繼續匯入。其他自訂外掛請另外確認。</p>
 <p>Classic 預覽會彙整多張 Dashboard 可獨立檢查的相依問題。遇到權限、連線或回應格式錯誤時會停止。請修正後重新預覽。</p>
 <p>預覽需要讀取權限。實際寫入時 Grafana 才會檢查寫入權限。Classic 更新使用本次命令讀到的目標版本。遇到衝突時，請先核對最新內容再重試。</p>
 <p>Classic 預設只新增。寫入時會移除備份中的面板版本號，避免版本相同時誤更新既有 UID。確定要更新既有面板才加 <code>--replace-existing</code>。</p>
-<p>互動匯入會在寫入前重新檢查已檢視的目標。如果目標變動，請先核對再重新匯入。單獨執行 <code>--dry-run</code> 不會鎖定目標，也不會把版本傳給下一次命令。</p>
-<p>批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。 Classic 可用 <code>dashboard history restore</code> 還原單張面板。先確認版本並加上 <code>--dry-run</code> 預覽。</p>
+<p>互動匯入會在寫入前重新檢查目標。Classic 或原生 v2 若要分兩次執行，先用 <code>grafana-util dashboard import ./backup --replace-existing --dry-run</code> 預覽。複製標準錯誤輸出的 <strong>Preview fingerprint</strong>，將原命令的 <code>--dry-run</code> 換成 <code>--if-match &lt;fingerprint&gt;</code>。也可搭配 <code>--update-existing-only</code>。僅適用於單一組織、非互動匯入。Classic 未指定目標組織時會讀取 <code>/api/org</code>。</p>
+<p>加上指紋後，若輸入、選用格式、目的地或面板版本改變，匯入會在第一筆寫入前停止。請重新預覽並核對差異。省略 <code>--if-match</code> 時沿用匯入當下的目標狀態。兩種方式都不會鎖住整批面板。</p>
+<p>若要保留覆寫前的內容，單組織、非互動的 Classic 或原生 v2 匯入可在 <code>--replace-existing</code> 或 <code>--update-existing-only</code> 加上 <code>--backup-dir ./before</code>。請在輸入目錄外指定新目錄，父目錄須已存在。預覽只檢查路徑。正式匯入會先保存整批對應的既有面板，包含內容相同的面板。備份失敗即停止，沒有既有面板就不建立目錄。請妥善保護備份中的面板資料。</p>
+<p>在相同目的端執行 <code>grafana-util dashboard import ./before --update-existing-only --dry-run</code> 預覽還原。先核對是否有後續編輯，再取出需要還原的檔案重新預覽，使用該次指紋還原。Classic 預設保留目前的資料夾，若要移回原處可指定 <code>--import-folder-uid</code>。還原不會刪除新建的面板、還原權限或重建資料夾。</p>
+<p>批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。若連線中斷，Grafana 可能已寫入，但 CLI 沒收到成功回應。先讀回停止的那筆，再決定是否重試或還原。 Classic 可用 <code>dashboard history restore</code> 還原單張面板。先確認版本並加上 <code>--dry-run</code> 預覽。</p>
 <p>Classic 和原生 v2 匯入會先檢查引用的 Library Panel。缺少時請先在目標還原，權限不足則表示無法查證。匯入面板不會建立 Library Panel 或 Alert 規則。</p>
 <p>原生 v2 新增及更新時，預覽與匯入都會核對 DataQuery 的固定資料來源 UID 和類型。請使用目前組織與目標 namespace 相符的 profile。<code>${source}</code> 等變數引用會保留，搬移後請確認目標環境的變數選項。</p>
 <p>目錄可直接指定，也可沿用 <code>--input-dir</code>。兩種寫法只能選一種。以下只做預覽，移除 <code>--dry-run</code> 會嘗試寫入。</p>
