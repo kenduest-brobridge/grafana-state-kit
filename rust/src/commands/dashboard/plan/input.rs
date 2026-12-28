@@ -354,6 +354,8 @@ fn build_export_routing_import_args(args: &super::super::PlanArgs) -> super::sup
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: String::new(),
         map_datasource: Vec::new(),
         interactive: false,

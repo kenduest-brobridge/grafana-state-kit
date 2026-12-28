@@ -23,6 +23,17 @@ pub(super) fn validate_import_args(args: &ImportArgs) -> Result<()> {
 }
 
 pub(super) fn validate_import_common_args(args: &ImportArgs) -> Result<()> {
+    if args.backup_dir.is_some() && !super::super::fingerprint::supported(args) {
+        return Err(message("--backup-dir requires a single-org, non-interactive --replace-existing or --update-existing-only import."));
+    }
+    if let Some(token) = &args.if_match {
+        if !super::super::fingerprint::supported(args)
+            || token.len() != 64
+            || !token.bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err(message("--if-match requires a single-org, non-interactive --replace-existing or --update-existing-only import and a SHA-256 preview fingerprint."));
+        }
+    }
     super::datasource_mapping::validate_options(args)?;
     if args.table && !args.dry_run {
         return Err(message(
@@ -182,8 +193,7 @@ where
         .into_iter()
         .map(|item| (item.uid.clone(), item))
         .collect::<BTreeMap<String, FolderInventoryItem>>();
-    let discovered_dashboard_files =
-        super::super::dashboard_files_for_import(resolved_import.dashboard_dir())?;
+    let discovered_dashboard_files = resolved_import.dashboard_files(metadata.as_ref())?;
     let dashboard_files =
         match select_dashboard_files(&resolved_import, discovered_dashboard_files.clone())? {
             Some(selected) => selected,
@@ -218,4 +228,34 @@ where
         folders_by_uid,
         dashboard_files,
     })
+}
+
+#[cfg(test)]
+mod backup_args_tests {
+    use super::validate_import_common_args;
+    use crate::dashboard::dashboard_rust_tests::make_import_args;
+
+    #[test]
+    fn backup_requires_single_org_non_interactive_update_mode() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut args = make_import_args(temp.path().into());
+        args.backup_dir = Some(temp.path().join("backup"));
+        for dry_run in [false, true] {
+            args.dry_run = dry_run;
+            assert!(validate_import_common_args(&args).is_err());
+            args.replace_existing = true;
+            assert!(validate_import_common_args(&args).is_ok());
+            args.interactive = true;
+            assert!(validate_import_common_args(&args).is_err());
+            args.interactive = false;
+            args.use_export_org = true;
+            assert!(validate_import_common_args(&args).is_err());
+            args.use_export_org = false;
+            args.replace_existing = false;
+            args.update_existing_only = true;
+            assert!(validate_import_common_args(&args).is_ok());
+            args.update_existing_only = false;
+        }
+        assert!(!temp.path().join("backup").exists());
+    }
 }

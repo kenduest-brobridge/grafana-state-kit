@@ -6,9 +6,11 @@ mod apply;
 #[cfg(test)]
 mod apply_guard_tests;
 mod auto;
+mod backup;
 pub(super) use auto::verify_export_variant;
 pub(crate) mod compare;
 mod dry_run;
+mod fingerprint;
 pub(crate) mod lookup;
 pub(crate) mod render;
 mod resource_v2;
@@ -21,9 +23,7 @@ pub(crate) mod routed;
 pub(crate) mod target;
 pub(crate) mod validation;
 
-#[cfg(feature = "tui")]
-use crate::common::message;
-use crate::common::Result;
+use crate::common::{message, Result};
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "tui")]
@@ -81,6 +81,17 @@ pub(crate) struct LoadedImportSource {
 }
 
 impl LoadedImportSource {
+    fn dashboard_files(&self, metadata: Option<&super::ExportMetadata>) -> Result<Vec<PathBuf>> {
+        let files = dashboard_files_for_import(self.dashboard_dir())?;
+        if !files.is_empty() && metadata.is_some_and(|m| m.dashboard_count == 0) {
+            return Err(message(format!(
+                "Dashboard export metadata reports zero dashboards but {} still contains files.",
+                self.dashboard_dir().display()
+            )));
+        }
+        Ok(files)
+    }
+
     pub(crate) fn dashboard_dir(&self) -> &Path {
         &self.inner.resolved.dashboard_dir
     }
@@ -114,11 +125,7 @@ pub(crate) fn import_metadata_variant(args: &super::ImportArgs) -> &'static str 
 }
 
 pub(crate) fn dashboard_files_for_import(input_dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut dashboard_files = super::discover_dashboard_files(input_dir)?;
-    dashboard_files.retain(|path| {
-        path.file_name().and_then(|name| name.to_str()) != Some(super::FOLDER_INVENTORY_FILENAME)
-    });
-    Ok(dashboard_files)
+    super::discover_dashboard_files(input_dir)
 }
 
 #[cfg(test)]

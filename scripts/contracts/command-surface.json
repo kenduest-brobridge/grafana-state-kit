@@ -45,6 +45,8 @@
       "--ignore-version": ["top-level version"]
     },
     "dashboard import": {
+      "--if-match": ["fingerprint"],
+      "--backup-dir": ["<dir>"],
       "--map-datasource": ["<old=new>"],
       "--input-format": [
         "auto",
@@ -75,6 +77,9 @@
         "v2",
         "all"
       ]
+    },
+    "dashboard history restore": {
+      "--if-current-version": ["revision"]
     },
     "dashboard history list": {
       "--history-source": [

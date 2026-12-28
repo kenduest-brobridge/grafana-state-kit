@@ -75,6 +75,8 @@ fn artifact_test_import_args() -> crate::dashboard::ImportArgs {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,

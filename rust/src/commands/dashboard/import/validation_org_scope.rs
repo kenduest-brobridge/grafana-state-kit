@@ -23,6 +23,12 @@ fn load_export_org_ids(
     metadata: Option<&ExportMetadata>,
 ) -> Result<BTreeSet<String>> {
     let mut org_ids = BTreeSet::new();
+    if let Some(id) = metadata
+        .filter(|m| m.dashboard_count == 0)
+        .and_then(|m| m.org_id.as_deref())
+    {
+        org_ids.insert(id.trim().to_owned());
+    }
     let index_file = metadata
         .map(|item| item.index_file.clone())
         .unwrap_or_else(|| "index.json".to_string());
@@ -58,6 +64,12 @@ fn load_export_org_names(
     metadata: Option<&ExportMetadata>,
 ) -> Result<BTreeSet<String>> {
     let mut org_names = BTreeSet::new();
+    if let Some(name) = metadata
+        .filter(|m| m.dashboard_count == 0)
+        .and_then(|m| m.org.as_deref())
+    {
+        org_names.insert(name.trim().to_owned());
+    }
     let index_file = metadata
         .map(|item| item.index_file.clone())
         .unwrap_or_else(|| "index.json".to_string());
@@ -228,9 +240,20 @@ pub(crate) fn discover_export_org_import_scopes(
         if !name.starts_with("org_") {
             continue;
         }
-        let variant_dir = path.join(variant_dir_name);
-        if !variant_dir.is_dir() {
+        let direct = path.join(variant_dir_name);
+        let classic = path.join("classic").join(variant_dir_name);
+        let mut candidates = [direct, classic].into_iter().filter(|p| p.is_dir());
+        let Some(variant_dir) = candidates.next() else {
             continue;
+        };
+        if candidates.next().is_some()
+            || path.is_symlink()
+            || variant_dir.is_symlink()
+            || variant_dir.parent().is_some_and(Path::is_symlink)
+        {
+            return Err(message(
+                "Ambiguous or linked dashboard directory in export org scope.",
+            ));
         }
         let scope = if variant_dir_name == RAW_EXPORT_SUBDIR {
             parse_export_org_scope(&path, &variant_dir)?
@@ -245,6 +268,22 @@ pub(crate) fn discover_export_org_import_scopes(
     scopes.sort_by_key(|scope| scope.source_org_id);
     if scopes.is_empty() {
         if let Some(metadata) = load_export_metadata(&scan_root, None)? {
+            if selected_org_ids.is_empty()
+                && metadata.variant == "root"
+                && metadata.scope_kind.as_deref() == Some("all-orgs-root")
+                && metadata.org_count == Some(0)
+                && metadata.orgs.as_ref().is_some_and(Vec::is_empty)
+                && metadata.dashboard_count == 0
+                && metadata.index_file == "index.json"
+            {
+                let index = crate::dashboard::files::load_json_file(&scan_root.join("index.json"))?;
+                if index["kind"] == crate::dashboard::ROOT_INDEX_KIND
+                    && index["schemaVersion"] == crate::dashboard::TOOL_SCHEMA_VERSION
+                    && index["items"].as_array().is_some_and(Vec::is_empty)
+                {
+                    return Ok(scopes);
+                }
+            }
             if metadata.variant != "root" {
                 return Err(message(format!(
                     "Dashboard import with --use-export-org expects the combined export root, not one {variant_dir_name}/ export directory."
@@ -267,7 +306,87 @@ pub(crate) fn discover_export_org_import_scopes(
             scan_root.display()
         )));
     }
+    validate_scope_counts(&scan_root, variant_dir_name, &scopes, &selected_org_ids)?;
+    Ok(scopes)
+}
+
+fn validate_scope_counts(
+    scan_root: &Path,
+    variant_dir_name: &'static str,
+    scopes: &[ExportOrgImportScope],
+    selected_org_ids: &BTreeSet<i64>,
+) -> Result<()> {
     let found_org_ids: BTreeSet<i64> = scopes.iter().map(|scope| scope.source_org_id).collect();
+    if found_org_ids.len() != scopes.len() {
+        return Err(message(
+            "Duplicate dashboard export orgId in selected directories.",
+        ));
+    }
+    let metadata_path = scan_root.join(crate::dashboard::EXPORT_METADATA_FILENAME);
+    // Older root markers contain only kind, schemaVersion and orgCount.
+    let root = if metadata_path.is_file()
+        && crate::dashboard::files::load_json_file(&metadata_path)?["kind"]
+            == "grafana-utils-dashboard-export-root"
+    {
+        None
+    } else {
+        load_export_metadata(scan_root, None)?
+    };
+    let summaries = root.as_ref().and_then(|m| m.orgs.as_ref());
+    if let Some(metadata) = &root {
+        if metadata.scope_kind.as_deref() == Some("all-orgs-root") && summaries.is_none() {
+            return Err(message(
+                "Missing organization list in dashboard export root.",
+            ));
+        }
+        if let Some(orgs) = summaries {
+            if metadata.org_count.is_some_and(|n| n != orgs.len() as u64)
+                || orgs
+                    .iter()
+                    .try_fold(0u64, |n, org| n.checked_add(org.dashboard_count))
+                    != Some(metadata.dashboard_count)
+            {
+                return Err(message(
+                    "Inconsistent organization counts in dashboard export root.",
+                ));
+            }
+        }
+    }
+    if let Some(orgs) = summaries {
+        let expected = orgs
+            .iter()
+            .map(|org| org.org_id.parse::<i64>())
+            .collect::<std::result::Result<BTreeSet<_>, _>>()
+            .map_err(|_| message("Invalid orgId in dashboard export root."))?;
+        if expected.len() != orgs.len()
+            || (selected_org_ids.is_empty() && expected != found_org_ids)
+        {
+            return Err(message(
+                "Dashboard export org directories do not match root metadata.",
+            ));
+        }
+    }
+    for scope in scopes {
+        let count = super::super::dashboard_files_for_import(&scope.input_dir)?.len() as u64;
+        if let Some(orgs) = summaries {
+            if !orgs.iter().any(|org| {
+                org.org_id == scope.source_org_id.to_string() && org.dashboard_count == count
+            }) {
+                return Err(message(format!(
+                    "Dashboard count or orgId differs from root metadata for org {}.",
+                    scope.source_org_id
+                )));
+            }
+        }
+        if load_export_metadata(&scope.input_dir, Some(variant_dir_name))?
+            .is_some_and(|m| m.dashboard_count != count)
+        {
+            return Err(message(format!(
+                "Dashboard files do not match export metadata in {}.",
+                scope.input_dir.display()
+            )));
+        }
+    }
     let missing_org_ids: Vec<String> = selected_org_ids
         .difference(&found_org_ids)
         .map(|id| id.to_string())
@@ -278,7 +397,7 @@ pub(crate) fn discover_export_org_import_scopes(
             missing_org_ids.join(", ")
         )));
     }
-    Ok(scopes)
+    Ok(())
 }
 
 pub(crate) fn validate_matching_export_org_with_request<F>(

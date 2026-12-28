@@ -38,10 +38,24 @@ pub(super) fn read_indexed_folders(
     let rows = index
         .as_array()
         .ok_or_else(|| message("Expected a dashboard array in index.json."))?;
+    let mut seen_uids = BTreeSet::new();
     for row in rows {
         let Some(uid) = row["uid"].as_str().filter(|s| !s.is_empty()) else {
             continue;
         };
+        if !seen_uids.insert(uid) {
+            return Err(message(format!(
+                "Duplicate dashboard UID {uid:?} in index.json."
+            )));
+        }
+        if row
+            .get("folderUid")
+            .is_some_and(|v| !v.is_null() && !v.is_string())
+        {
+            return Err(message(format!(
+                "Invalid folderUid for dashboard {uid:?} in index.json."
+            )));
+        }
         let Some(folder_uid) = row["folderUid"]
             .as_str()
             .filter(|s| !s.is_empty() && *s != DEFAULT_FOLDER_UID)
@@ -57,14 +71,12 @@ pub(super) fn read_indexed_folders(
             .as_str()
             .is_some_and(|org| org != folder.org_id)
             || row["folderPath"].as_str().is_some_and(|p| p != folder.path)
-            || result
-                .insert(uid.to_owned(), folder_uid.to_owned())
-                .is_some()
         {
             return Err(message(format!(
                 "Conflicting folder metadata for dashboard {uid:?} in index.json."
             )));
         }
+        result.insert(uid.to_owned(), folder_uid.to_owned());
         let mut seen = BTreeSet::new();
         let mut current = folder;
         while let Some(parent) = current.parent_uid.as_deref().filter(|p| !p.is_empty()) {

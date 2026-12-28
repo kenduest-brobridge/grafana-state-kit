@@ -167,12 +167,18 @@ fn import_dashboards_with_dry_run_replace_existing_fetches_each_target_once() {
     .unwrap();
     fs::write(
         raw_dir.join("dash-a.json"),
-        serde_json::to_string_pretty(&json!({"dashboard":{"uid":"abc","title":"CPU"}})).unwrap(),
+        serde_json::to_string_pretty(
+            &json!({"dashboard":{"uid":"abc","title":"CPU","schemaVersion":39}}),
+        )
+        .unwrap(),
     )
     .unwrap();
     fs::write(
         raw_dir.join("dash-b.json"),
-        serde_json::to_string_pretty(&json!({"dashboard":{"uid":"def","title":"Mem"}})).unwrap(),
+        serde_json::to_string_pretty(
+            &json!({"dashboard":{"uid":"def","title":"Mem","schemaVersion":39}}),
+        )
+        .unwrap(),
     )
     .unwrap();
 
@@ -185,6 +191,7 @@ fn import_dashboards_with_dry_run_replace_existing_fetches_each_target_once() {
         move |_method, path, _params, _payload| {
             calls_for_request.borrow_mut().push(format!("GET {path}"));
             match path {
+                "/api/org" => Ok(Some(json!({"id":1}))),
                 "/api/search" => Ok(Some(json!([
                     {"uid":"abc","folderUid":"folder-a"},
                     {"uid":"def","folderUid":"folder-b"}
@@ -283,6 +290,8 @@ fn import_dashboards_with_matching_dependencies_posts_after_preflight() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -370,6 +379,8 @@ fn import_dashboards_rejects_unsupported_export_schema_version() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -446,6 +457,8 @@ fn import_dashboards_with_update_existing_only_skips_missing_dashboards() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -522,7 +535,7 @@ fn import_dashboards_with_update_existing_only_table_marks_missing_dashboards_as
     fs::write(
         raw_dir.join("missing.json"),
         serde_json::to_string_pretty(&json!({
-            "dashboard": {"id": 8, "uid": "xyz", "title": "Memory"}
+            "dashboard": {"id": 8, "uid": "xyz", "title": "Memory", "schemaVersion": 39}
         }))
         .unwrap(),
     )
@@ -547,6 +560,8 @@ fn import_dashboards_with_update_existing_only_table_marks_missing_dashboards_as
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -563,6 +578,7 @@ fn import_dashboards_with_update_existing_only_table_marks_missing_dashboards_as
 
     let count = import_dashboards_with_request(
         |method, path, _params, _payload| match (method, path) {
+            (reqwest::Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
             (reqwest::Method::GET, "/api/search") => Ok(Some(json!([]))),
             (reqwest::Method::GET, "/api/dashboards/uid/xyz") => Err(api_response(
                 404,

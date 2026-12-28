@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -6,6 +6,7 @@ use reqwest::Method;
 use serde_json::Value;
 
 use crate::common::{message, Result};
+use crate::dashboard::files::collect_dashboard_json_files as collect_json_files;
 use crate::dashboard::{DashboardImportInputFormat, ImportArgs};
 use crate::grafana_api::{
     dashboard_resource_path, validate_dashboard_resource_v2_list_response,
@@ -130,6 +131,7 @@ fn classify_document(
     inventory: &mut DashboardImportInventory,
     path: &Path,
     expected_lane: Option<IndexedLane>,
+    expected_uid: Option<&str>,
 ) -> Result<()> {
     let document = read_json(path)?;
     crate::dashboard::files::check_restore_input(&document)?;
@@ -143,6 +145,34 @@ fn classify_document(
         )));
     }
     let version = resource_api_version(&document);
+    if let Some(uid) = expected_uid {
+        let actual = if version.is_some() {
+            document.pointer("/metadata/name")
+        } else {
+            document.get("dashboard").unwrap_or(&document).get("uid")
+        };
+        if actual.and_then(Value::as_str) != Some(uid) {
+            return Err(message(format!(
+                "Dashboard export index UID does not match {}.",
+                path.display()
+            )));
+        }
+    }
+    if matches!(
+        (expected_lane, version),
+        (
+            Some(IndexedLane::ResourceV1),
+            Some("dashboard.grafana.app/v2")
+        ) | (
+            Some(IndexedLane::ResourceV2),
+            Some("dashboard.grafana.app/v1")
+        )
+    ) {
+        return Err(message(format!(
+            "Dashboard resource version does not match the indexed format: {}",
+            path.display()
+        )));
+    }
     match version {
         Some("dashboard.grafana.app/v1") => {
             if matches!(
@@ -229,6 +259,13 @@ pub(super) fn indexed_path<'a>(root: &Path, path: &'a Path) -> Result<&'a Path> 
         let Ok(relative) = path.strip_prefix(prefix) else {
             continue;
         };
+        let mut components = relative.components();
+        let lane_path = if matches!(components.next(), Some(Component::Normal(name)) if name.to_string_lossy().starts_with("org_"))
+        {
+            components.as_path()
+        } else {
+            relative
+        };
         if ![
             "raw",
             "provisioning",
@@ -237,7 +274,7 @@ pub(super) fn indexed_path<'a>(root: &Path, path: &'a Path) -> Result<&'a Path> 
             "resource-v2",
         ]
         .iter()
-        .any(|lane| relative.starts_with(lane))
+        .any(|lane| lane_path.starts_with(lane))
         {
             continue;
         }
@@ -401,6 +438,107 @@ pub(in crate::dashboard) fn verify_export_variant(
     Ok(())
 }
 
+pub(super) fn indexed_lane_paths(
+    root: &Path,
+    index: &Value,
+    field: &str,
+) -> Result<BTreeMap<PathBuf, Option<String>>> {
+    let items = index["items"]
+        .as_array()
+        .ok_or_else(|| message("Dashboard export index must contain an items array."))?;
+    let mut paths = BTreeMap::new();
+    if items.iter().all(|item| item[field].is_null()) {
+        return Ok(paths);
+    }
+    let canonical_root = fs::canonicalize(root)?;
+    for item in items {
+        let path = item[field]
+            .as_str()
+            .filter(|p| !p.trim().is_empty())
+            .ok_or_else(|| {
+                message(format!(
+                    "Incomplete dashboard export index: missing or invalid {field}."
+                ))
+            })?;
+        let resolved = resolve_indexed_path(
+            root,
+            &canonical_root,
+            path,
+            index,
+            field.trim_end_matches("_path"),
+        )?;
+        // Older indexes may omit the UID.
+        let uid = item
+            .get("uid")
+            .map(|value| {
+                value
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(str::to_owned)
+                    .ok_or_else(|| message("Invalid dashboard UID in export index."))
+            })
+            .transpose()?;
+        if paths.insert(resolved, uid).is_some() {
+            return Err(message(format!(
+                "Duplicate {field} in dashboard export index."
+            )));
+        }
+    }
+    Ok(paths)
+}
+
+pub(super) fn validate_empty_native_lane(directory: &Path, variant: &str) -> Result<()> {
+    let fail = || {
+        message(format!(
+            "Invalid empty dashboard {variant} export: {}",
+            directory.display()
+        ))
+    };
+    if directory.is_symlink() || !directory.is_dir() {
+        return Err(fail());
+    }
+    let index = directory.join("index.json");
+    let metadata_path = directory.join("export-metadata.json");
+    let objects = directory.join("objects");
+    if index.is_symlink() || metadata_path.is_symlink() || objects.is_symlink() || !objects.is_dir()
+    {
+        return Err(fail());
+    }
+    let metadata = crate::dashboard::files::load_export_metadata(directory, Some(variant))?
+        .ok_or_else(fail)?;
+    if metadata.dashboard_count != 0
+        || metadata.index_file != "index.json"
+        || !read_json(&index)?.as_array().is_some_and(Vec::is_empty)
+    {
+        return Err(fail());
+    }
+    let mut files = Vec::new();
+    // Direct imports scan the complete lane, including files beside objects/.
+    collect_json_files(directory, &mut files)?;
+    if !files.is_empty() {
+        return Err(fail());
+    }
+    Ok(())
+}
+
+pub(super) fn validate_native_empty_marker(directory: &Path, variant: &str) -> Result<bool> {
+    let metadata_path = directory.join("export-metadata.json");
+    if metadata_path.is_symlink() {
+        return Err(message(
+            "Dashboard export metadata must not be a symbolic link.",
+        ));
+    }
+    let Some(metadata) = crate::dashboard::files::load_export_metadata(directory, Some(variant))?
+    else {
+        return Ok(false);
+    };
+    if metadata.dashboard_count == 0 {
+        validate_empty_native_lane(directory, variant)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 fn inventory_from_export_index(root: &Path) -> Result<Option<DashboardImportInventory>> {
     let index_path = root.join("index.json");
     match fs::symlink_metadata(&index_path) {
@@ -419,16 +557,6 @@ fn inventory_from_export_index(root: &Path) -> Result<Option<DashboardImportInve
     if index.get("kind").and_then(Value::as_str) != Some(crate::dashboard::ROOT_INDEX_KIND) {
         return Ok(None);
     }
-    let items = index
-        .get("items")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            message(format!(
-                "Dashboard export index must contain an items array: {}",
-                index_path.display()
-            ))
-        })?;
-    let canonical_root = fs::canonicalize(root)?;
     let lanes = [
         IndexedLane::Raw,
         IndexedLane::Provisioning,
@@ -436,14 +564,106 @@ fn inventory_from_export_index(root: &Path) -> Result<Option<DashboardImportInve
         IndexedLane::ResourceV2,
     ];
     let mut inventory = DashboardImportInventory::default();
-    for item in items {
-        for lane in lanes {
-            let Some(path) = item.get(lane.field_name()).and_then(Value::as_str) else {
-                continue;
-            };
-            let variant = lane.field_name().trim_end_matches("_path");
-            let resolved = resolve_indexed_path(root, &canonical_root, path, &index, variant)?;
-            classify_document(&mut inventory, &resolved, Some(lane))?;
+    if index["items"].as_array().is_some_and(Vec::is_empty) {
+        if index["schemaVersion"] != crate::dashboard::TOOL_SCHEMA_VERSION {
+            return Err(message("Unsupported dashboard export index schemaVersion."));
+        }
+        if root.join("export-metadata.json").is_symlink() {
+            return Err(message(
+                "Dashboard export metadata must not be a symbolic link.",
+            ));
+        }
+        let root_manifest = crate::dashboard::files::resolve_dashboard_export_root(root)?
+            .ok_or_else(|| message("Empty dashboard export requires root metadata."))?;
+        if !root_manifest.manifest.scope_kind.is_root()
+            || root_manifest.manifest.metadata.dashboard_count != 0
+            || root_manifest.manifest.metadata.index_file != "index.json"
+        {
+            return Err(message(
+                "Empty dashboard export requires consistent root metadata.",
+            ));
+        }
+        if root_manifest.manifest.scope_kind.is_aggregate() {
+            inventory.raw = true;
+            return Ok(Some(inventory));
+        }
+        let variants = index["variants"]
+            .as_object()
+            .ok_or_else(|| message("Empty dashboard export requires a variants object."))?;
+        for variant in ["raw", "resource-v1", "resource-v2"] {
+            if variants
+                .get(variant)
+                .is_some_and(|value| !value.is_null() && !value.is_string())
+            {
+                return Err(message(format!(
+                    "Invalid {variant} variant path in empty dashboard export."
+                )));
+            }
+        }
+        if let Some(path) = index["variants"]["raw"].as_str() {
+            // This path names the index itself, not a dashboard item with an old output prefix.
+            let resolved =
+                resolve_indexed_path(root, &fs::canonicalize(root)?, path, &index, "raw-index")?;
+            let raw = resolved
+                .parent()
+                .ok_or_else(|| message("Invalid empty raw index path."))?
+                .to_path_buf();
+            if raw != fs::canonicalize(root.join("raw")).unwrap_or_default()
+                && raw != fs::canonicalize(root.join("classic/raw")).unwrap_or_default()
+            {
+                return Err(message(
+                    "Empty dashboard export has an invalid raw index path.",
+                ));
+            }
+            if !raw.is_dir() || raw.is_symlink() {
+                return Err(message(
+                    "Empty dashboard export has an invalid raw directory.",
+                ));
+            }
+            if resolved != fs::canonicalize(raw.join("index.json"))? {
+                return Err(message(
+                    "Empty dashboard export has an invalid raw index path.",
+                ));
+            }
+            verify_export_variant(root, &raw, "raw")?;
+            if !crate::dashboard::discover_dashboard_files(&raw)?.is_empty() {
+                return Err(message(
+                    "Empty dashboard export contains stale raw dashboard files.",
+                ));
+            }
+            inventory.raw = true;
+        }
+        for (variant, lane) in [
+            ("resource-v1", IndexedLane::ResourceV1),
+            ("resource-v2", IndexedLane::ResourceV2),
+        ] {
+            if let Some(path) = index["variants"][variant].as_str() {
+                let directory = root.join(variant);
+                let resolved =
+                    resolve_indexed_path(root, &fs::canonicalize(root)?, path, &index, variant)?;
+                if resolved != fs::canonicalize(directory.join("index.json"))? {
+                    return Err(message(
+                        "Empty dashboard export has an invalid native index path.",
+                    ));
+                }
+                validate_empty_native_lane(&directory, variant)?;
+                match lane {
+                    IndexedLane::ResourceV1 => inventory.resource_v1 = true,
+                    IndexedLane::ResourceV2 => inventory.resource_v2 = true,
+                    _ => unreachable!(),
+                }
+            }
+        }
+        if !inventory.has_any_lane() {
+            return Err(message(
+                "Empty dashboard export requires an importable lane.",
+            ));
+        }
+        return Ok(Some(inventory));
+    }
+    for lane in lanes {
+        for (resolved, uid) in indexed_lane_paths(root, &index, lane.field_name())? {
+            classify_document(&mut inventory, &resolved, Some(lane), uid.as_deref())?;
         }
     }
     if !inventory.has_any_lane() {
@@ -453,41 +673,6 @@ fn inventory_from_export_index(root: &Path) -> Result<Option<DashboardImportInve
         )));
     }
     Ok(Some(inventory))
-}
-
-fn collect_json_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        let file_type = entry.file_type()?;
-        let path = entry.path();
-        if file_type.is_symlink() {
-            return Err(message(format!(
-                "Dashboard auto-detection does not follow symbolic links: {}",
-                path.display()
-            )));
-        }
-        if file_type.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) != Some("history") {
-                collect_json_files(&path, files)?;
-            }
-        } else if path.extension().and_then(|value| value.to_str()) == Some("json") {
-            let name = path.file_name().and_then(|value| value.to_str());
-            if !matches!(
-                name,
-                Some(
-                    "index.json"
-                        | "export-metadata.json"
-                        | "folders.json"
-                        | "datasources.json"
-                        | "permissions.json"
-                        | "_folder.json"
-                )
-            ) {
-                files.push(path);
-            }
-        }
-    }
-    Ok(())
 }
 
 fn inventory_known_lane_directories(root: &Path) -> Result<Option<DashboardImportInventory>> {
@@ -538,7 +723,7 @@ fn inventory_known_lane_directories(root: &Path) -> Result<Option<DashboardImpor
         }
         found = true;
         for path in files {
-            classify_document(&mut inventory, &path, Some(lane))?;
+            classify_document(&mut inventory, &path, Some(lane), None)?;
         }
     }
     // Keep manifest validation and aggregate handling in the export root loader.
@@ -579,6 +764,19 @@ pub(super) fn inventory_dashboard_import_source(
         }
         Err(error) => return Err(error.into()),
     }
+    let native_lane = if input_dir.file_name().and_then(|name| name.to_str()) == Some("objects") {
+        input_dir.parent().unwrap_or(input_dir)
+    } else {
+        input_dir
+    };
+    if native_lane.file_name().and_then(|name| name.to_str()) == Some("resource-v2")
+        && validate_native_empty_marker(native_lane, "resource-v2")?
+    {
+        return Ok(DashboardImportInventory {
+            resource_v2: true,
+            ..DashboardImportInventory::default()
+        });
+    }
     if let Some(inventory) = inventory_from_export_index(input_dir)? {
         return Ok(inventory);
     }
@@ -596,7 +794,7 @@ pub(super) fn inventory_dashboard_import_source(
         }
         let mut inventory = DashboardImportInventory::default();
         for path in files {
-            classify_document(&mut inventory, &path, Some(IndexedLane::Provisioning))?;
+            classify_document(&mut inventory, &path, Some(IndexedLane::Provisioning), None)?;
         }
         return Ok(inventory);
     }
@@ -604,6 +802,21 @@ pub(super) fn inventory_dashboard_import_source(
     let mut files = Vec::new();
     collect_json_files(input_dir, &mut files)?;
     if files.is_empty() {
+        if input_dir.file_name().and_then(|name| name.to_str()) == Some("resource-v2") {
+            validate_empty_native_lane(input_dir, "resource-v2")?;
+            return Ok(DashboardImportInventory {
+                resource_v2: true,
+                ..DashboardImportInventory::default()
+            });
+        }
+        if input_dir.file_name().and_then(|name| name.to_str()) == Some("raw")
+            && crate::dashboard::discover_dashboard_files(input_dir).is_ok()
+        {
+            return Ok(DashboardImportInventory {
+                raw: true,
+                ..DashboardImportInventory::default()
+            });
+        }
         return Err(message(format!(
             "No dashboard JSON files found in {}",
             input_dir.display()
@@ -611,7 +824,7 @@ pub(super) fn inventory_dashboard_import_source(
     }
     let mut inventory = DashboardImportInventory::default();
     for path in files {
-        classify_document(&mut inventory, &path, None)?;
+        classify_document(&mut inventory, &path, None, None)?;
     }
     let resource_lanes = usize::from(inventory.resource_v1) + usize::from(inventory.resource_v2);
     if (inventory.raw && resource_lanes > 0) || resource_lanes > 1 {
@@ -858,6 +1071,236 @@ mod tests {
         }
     }
 
+    #[test]
+    fn empty_classic_export_is_indexed_and_rejects_stale_files() {
+        let temp = tempdir().unwrap();
+        let mut args = match crate::dashboard::DashboardCliArgs::try_parse_from([
+            "grafana-util",
+            "export",
+            "--output-dir",
+            temp.path().to_str().unwrap(),
+            "--without-prompt",
+            "--without-provisioning",
+        ])
+        .unwrap()
+        .command
+        {
+            crate::dashboard::DashboardCommand::Export(args) => args,
+            _ => panic!("expected export"),
+        };
+        args.overwrite = true;
+        let export = || {
+            crate::dashboard::export::export_dashboards_with_request(
+                |_, path, _, _| match path {
+                    "/api/org" => Ok(Some(json!({"id": 1, "name": "Main"}))),
+                    "/api/datasources" | "/api/search" => Ok(Some(json!([]))),
+                    _ => panic!("unexpected request {path}"),
+                },
+                &args,
+            )
+        };
+        assert_eq!(export().unwrap(), 0);
+        let inventory = inventory_dashboard_import_source(temp.path()).unwrap();
+        assert!(inventory.raw);
+        assert!(
+            inventory_dashboard_import_source(&temp.path().join("raw"))
+                .unwrap()
+                .raw
+        );
+        assert!(
+            crate::dashboard::discover_dashboard_files(&temp.path().join("raw"))
+                .unwrap()
+                .is_empty()
+        );
+        fs::write(
+            temp.path().join("raw/stale.json"),
+            r#"{"uid":"stale","title":"old"}"#,
+        )
+        .unwrap();
+        assert!(inventory_dashboard_import_source(temp.path()).is_err());
+        assert!(export()
+            .unwrap_err()
+            .to_string()
+            .contains("existing dashboard files"));
+    }
+
+    #[test]
+    fn empty_import_requires_a_valid_index_and_metadata() {
+        let temp = tempdir().unwrap();
+        fs::create_dir(temp.path().join("raw")).unwrap();
+        write_json(
+            &temp.path().join("index.json"),
+            &json!({
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+                "items": [], "variants": {"raw": "raw/index.json"}
+            }),
+        );
+        assert!(inventory_dashboard_import_source(temp.path()).is_err());
+        assert!(crate::dashboard::discover_dashboard_files(&temp.path().join("raw")).is_err());
+        let raw = temp.path().join("raw");
+        let mut metadata = json!({
+            "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+            "kind": crate::dashboard::ROOT_INDEX_KIND,
+            "variant": "raw", "dashboardCount": 0, "indexFile": "index.json"
+        });
+        write_json(&raw.join("export-metadata.json"), &metadata);
+        write_json(&raw.join("index.json"), &json!([]));
+        assert!(crate::dashboard::discover_dashboard_files(&raw)
+            .unwrap()
+            .is_empty());
+        write_json(&raw.join("index.json"), &json!({}));
+        assert!(crate::dashboard::discover_dashboard_files(&raw).is_err());
+        write_json(&raw.join("index.json"), &json!([]));
+        metadata["dashboardCount"] = json!(1);
+        write_json(&raw.join("export-metadata.json"), &metadata);
+        assert!(crate::dashboard::discover_dashboard_files(&raw).is_err());
+    }
+
+    #[test]
+    fn empty_native_export_routes_and_rejects_inconsistent_inputs() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let lane = root.join("resource-v2");
+        fs::create_dir_all(lane.join("objects")).unwrap();
+        let metadata = |variant| {
+            json!({
+                "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "variant": variant, "dashboardCount": 0, "indexFile": "index.json"
+            })
+        };
+        write_json(&root.join("export-metadata.json"), &metadata("root"));
+        write_json(
+            &root.join("index.json"),
+            &json!({
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+                "items": [], "variants": {"resource-v2": "resource-v2/index.json"}
+            }),
+        );
+        write_json(&lane.join("export-metadata.json"), &metadata("resource-v2"));
+        write_json(&lane.join("index.json"), &json!([]));
+
+        assert!(inventory_dashboard_import_source(root).unwrap().resource_v2);
+        assert!(
+            inventory_dashboard_import_source(&lane)
+                .unwrap()
+                .resource_v2
+        );
+        assert!(
+            super::super::resource_v2::discover_dashboard_v2_resources(root)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            super::super::resource_v2::discover_dashboard_v2_resources(&lane)
+                .unwrap()
+                .is_empty()
+        );
+        let args = import_args(root);
+        let mut probe = |_: Method, _: &str, _: &[(String, String)], _: Option<&Value>| {
+            Ok(Some(json!({
+                "apiVersion": "dashboard.grafana.app/v2", "kind": "DashboardList",
+                "metadata": {}, "items": []
+            })))
+        };
+        assert_eq!(
+            resolve_auto_import_with_request(&mut probe, &args)
+                .unwrap()
+                .args
+                .input_format,
+            DashboardImportInputFormat::ResourceV2
+        );
+        assert_eq!(
+            super::super::resource_v2::run_dashboard_v2_import_with_request_preflight(
+                &mut probe, &args, false
+            )
+            .unwrap(),
+            0
+        );
+        let mut denied = |_: Method, _: &str, _: &[(String, String)], _: Option<&Value>| {
+            Err(crate::common::api_response(403, "probe", "denied"))
+        };
+        assert_eq!(
+            resolve_auto_import_with_request(&mut denied, &args)
+                .unwrap_err()
+                .status_code(),
+            Some(403)
+        );
+        let mut missing = |_: Method, _: &str, _: &[(String, String)], _: Option<&Value>| {
+            Err(crate::common::api_response(404, "probe", "missing"))
+        };
+        assert!(resolve_auto_import_with_request(&mut missing, &args)
+            .unwrap_err()
+            .to_string()
+            .contains("no Classic raw artifact"));
+
+        let raw = root.join("classic/raw");
+        fs::create_dir_all(&raw).unwrap();
+        write_json(&raw.join("export-metadata.json"), &metadata("raw"));
+        write_json(&raw.join("index.json"), &json!([]));
+        write_json(
+            &root.join("index.json"),
+            &json!({
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+                "items": [], "variants": {"raw": "classic/raw/index.json", "resource-v2": "resource-v2/index.json"}
+            }),
+        );
+        let inventory = inventory_dashboard_import_source(root).unwrap();
+        assert!(inventory.raw && inventory.resource_v2);
+        assert_eq!(
+            resolve_auto_import_with_request(&mut missing, &args)
+                .unwrap()
+                .args
+                .input_format,
+            DashboardImportInputFormat::Raw
+        );
+        write_json(&raw.join("stale.json"), &classic_dashboard("stale"));
+        assert!(inventory_dashboard_import_source(root).is_err());
+        fs::remove_file(raw.join("stale.json")).unwrap();
+
+        write_json(&lane.join("index.json"), &json!({}));
+        assert!(inventory_dashboard_import_source(root).is_err());
+        assert!(super::super::resource_v2::discover_dashboard_v2_resources(root).is_err());
+        write_json(&lane.join("index.json"), &json!([]));
+        write_json(&lane.join("stale.json"), &resource_v2("stale", None));
+        assert!(super::super::resource_v2::discover_dashboard_v2_resources(&lane).is_err());
+        assert!(inventory_dashboard_import_source(&lane).is_err());
+        fs::remove_file(lane.join("stale.json")).unwrap();
+        write_json(
+            &lane.join("objects/stale.json"),
+            &resource_v2("stale", None),
+        );
+        assert!(inventory_dashboard_import_source(root).is_err());
+        assert!(inventory_dashboard_import_source(&lane).is_err());
+        assert!(inventory_dashboard_import_source(&lane.join("objects")).is_err());
+        assert!(super::super::resource_v2::discover_dashboard_v2_resources(&lane).is_err());
+        assert!(
+            super::super::resource_v2::discover_dashboard_v2_resources(&lane.join("objects"))
+                .is_err()
+        );
+
+        let v1 = root.join("resource-v1");
+        fs::create_dir_all(v1.join("objects")).unwrap();
+        write_json(&v1.join("export-metadata.json"), &metadata("resource-v1"));
+        write_json(&v1.join("index.json"), &json!([]));
+        write_json(
+            &root.join("index.json"),
+            &json!({
+                "kind": crate::dashboard::ROOT_INDEX_KIND,
+                "schemaVersion": crate::dashboard::TOOL_SCHEMA_VERSION,
+                "items": [], "variants": {"resource-v1": "resource-v1/index.json"}
+            }),
+        );
+        assert!(inventory_dashboard_import_source(root).unwrap().resource_v1);
+        assert!(resolve_auto_import_with_request(&mut probe, &args)
+            .unwrap_err()
+            .to_string()
+            .contains("resource-v1 import is not supported"));
+    }
+
     fn write_combined_root(root: &std::path::Path) {
         write_json(
             &root.join("classic/raw/cpu.json"),
@@ -877,6 +1320,49 @@ mod tests {
                 }]
             }),
         );
+    }
+
+    #[test]
+    fn aggregate_index_resolves_relative_output_prefix_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("backup");
+        for lane in ["raw", "classic/raw", "resource-v2/objects"] {
+            let relative = std::path::PathBuf::from("org_1_Main")
+                .join(lane)
+                .join("cpu.json");
+            let recorded = std::path::Path::new("backup").join(&relative);
+            assert_eq!(super::indexed_path(&root, &recorded).unwrap(), relative);
+            let duplicate = root.join(&recorded);
+            std::fs::create_dir_all(duplicate.parent().unwrap()).unwrap();
+            std::fs::write(duplicate, "{}").unwrap();
+            assert!(super::indexed_path(&root, &recorded).is_err());
+        }
+    }
+
+    #[test]
+    fn indexed_auto_rejects_partial_or_misdirected_restores() {
+        let temp = tempdir().unwrap();
+        write_combined_root(temp.path());
+        write_json(
+            &temp.path().join("classic/raw/memory.json"),
+            &classic_dashboard("memory"),
+        );
+        for item in [
+            json!({"uid":"memory","raw_path":"classic/raw/memory.json"}),
+            json!({"uid":"memory","raw_path":"classic/raw/cpu.json","resource_v2_path":"resource-v2/objects/cpu.json"}),
+        ] {
+            write_json(
+                &temp.path().join("index.json"),
+                &json!({
+                    "kind": crate::dashboard::ROOT_INDEX_KIND,
+                    "items":[{"uid":"cpu","raw_path":"classic/raw/cpu.json","resource_v2_path":"resource-v2/objects/cpu.json"},item]
+                }),
+            );
+            assert!(
+                inventory_dashboard_import_source(temp.path()).is_err(),
+                "{item}"
+            );
+        }
     }
 
     #[test]

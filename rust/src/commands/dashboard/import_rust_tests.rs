@@ -30,6 +30,77 @@ mod import_routed_scope_rust_tests;
 mod import_routed_reporting_rust_tests;
 
 #[test]
+fn empty_export_org_uses_metadata_without_creating_a_missing_target() {
+    let temp = tempdir().unwrap();
+    let raw = temp.path().join("org_2_Ops/raw");
+    fs::create_dir_all(&raw).unwrap();
+    fs::write(raw.join("index.json"), "[]").unwrap();
+    fs::write(
+        raw.join(EXPORT_METADATA_FILENAME),
+        json!({
+            "kind": "grafana-utils-dashboard-export-index",
+            "schemaVersion": TOOL_SCHEMA_VERSION, "variant": "raw",
+            "dashboardCount": 0, "indexFile": "index.json", "orgId": "2", "org": "Ops"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut args = make_import_args(temp.path().to_path_buf());
+    args.use_export_org = true;
+    args.create_missing_orgs = true;
+    args.dry_run = false;
+    let scopes = discover_export_org_import_scopes(&args).unwrap();
+    assert_eq!(scopes[0].source_org_id, 2);
+    assert_eq!(scopes[0].source_org_name, "Ops");
+    let count = test_support::import::import_dashboards_by_export_org_with_request(
+        |method, _, _, _| {
+            assert_eq!(method, reqwest::Method::GET);
+            Ok(Some(json!([])))
+        },
+        |_, _| panic!("empty scope dispatched"),
+        |_, _| unreachable!(),
+        &args,
+    )
+    .unwrap();
+    assert_eq!(count, 0);
+    fs::write(raw.join("old.json"), r#"{"dashboard":{"uid":"old"}}"#).unwrap();
+    assert!(discover_export_org_import_scopes(&args).is_err());
+    let direct = make_import_args(raw.clone());
+    let error = import_dashboards_with_request(
+        |_, _, _, _| panic!("stale dashboard must be rejected locally"),
+        &direct,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("zero dashboards"));
+    fs::remove_file(raw.join("old.json")).unwrap();
+    write_combined_export_root_metadata(temp.path(), &[("2", "Ops", "org_2_Ops")]);
+    assert!(discover_export_org_import_scopes(&args).is_err());
+}
+
+#[test]
+fn empty_export_org_list_needs_matching_root_index() {
+    let temp = tempdir().unwrap();
+    let mut args = make_import_args(temp.path().to_path_buf());
+    args.use_export_org = true;
+    let mut metadata = json!({
+        "kind": crate::dashboard::ROOT_INDEX_KIND, "schemaVersion": TOOL_SCHEMA_VERSION,
+        "variant": "root", "scopeKind": "all-orgs-root", "dashboardCount": 0,
+        "orgCount": 0, "orgs": [], "indexFile": "index.json"
+    });
+    fs::write(
+        temp.path().join(EXPORT_METADATA_FILENAME),
+        metadata.to_string(),
+    )
+    .unwrap();
+    assert!(discover_export_org_import_scopes(&args).is_err());
+    metadata["items"] = json!([]);
+    fs::write(temp.path().join("index.json"), metadata.to_string()).unwrap();
+    assert!(discover_export_org_import_scopes(&args).unwrap().is_empty());
+    args.only_org_id = vec![1];
+    assert!(discover_export_org_import_scopes(&args).is_err());
+}
+
+#[test]
 fn discover_export_org_import_scopes_reports_json_error_for_invalid_index_file() {
     let temp = tempdir().unwrap();
     let input_dir = temp.path().join("imports");

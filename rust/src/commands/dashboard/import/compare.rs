@@ -54,16 +54,7 @@ fn build_remote_compare_document(payload: &Value) -> Result<Value> {
     let dashboard = build_preserved_web_import_document(payload)?;
     let dashboard_object =
         value_as_object(&dashboard, "Unexpected dashboard payload from Grafana.")?;
-    let payload_object = value_as_object(payload, "Unexpected dashboard payload from Grafana.")?;
-    let meta = payload_object
-        .get("meta")
-        .map(|value| value_as_object(value, "Unexpected dashboard meta from Grafana."))
-        .transpose()?;
-    let folder_uid = match meta.and_then(|meta| meta.get("folderUid")) {
-        None | Some(Value::Null) => None,
-        Some(Value::String(uid)) => Some(uid.as_str()),
-        Some(_) => return Err(message("Unexpected dashboard meta.folderUid from Grafana.")),
-    };
+    let folder_uid = crate::dashboard::files::dashboard_folder_uid(payload)?;
     Ok(build_compare_document(dashboard_object, folder_uid))
 }
 
@@ -192,7 +183,7 @@ where
     } else {
         Default::default()
     };
-    let dashboard_files = super::dashboard_files_for_import(resolved.dashboard_dir())?;
+    let dashboard_files = resolved.dashboard_files(metadata.as_ref())?;
     let mapped = super::apply::datasource_mapping::MappedDashboards::prepare_classic(
         &args.map_datasource,
         &dashboard_files,

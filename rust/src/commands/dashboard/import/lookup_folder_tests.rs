@@ -6,6 +6,52 @@ use serde_json::{json, Value};
 use std::fs;
 
 #[test]
+fn invalid_folder_metadata_stops_the_whole_classic_batch() {
+    for meta in [json!([]), json!({"folderUid":123})] {
+        let root = tempfile::tempdir().unwrap();
+        let mut args = make_import_args(root.path().to_owned());
+        for uid in ["a", "b"] {
+            let mut doc =
+                json!({"dashboard":{"uid":uid,"title":uid,"schemaVersion":39,"panels":[]}});
+            if uid == "b" {
+                doc["meta"] = meta.clone();
+            }
+            fs::write(root.path().join(format!("{uid}.json")), doc.to_string()).unwrap();
+        }
+        for preview in [true, false] {
+            args.dry_run = preview;
+            let request =
+                |method: Method, path: &str, _: &[(String, String)], _: Option<&Value>| match (
+                    method.as_str(),
+                    path,
+                ) {
+                    ("GET", "/api/search") => Ok(Some(json!([]))),
+                    ("GET", _) => Err(api_response(404, path, "missing")),
+                    _ => panic!("unexpected write {method} {path}"),
+                };
+            let result = if preview {
+                dry_run::collect_import_dry_run_report_with_request(request, &args).map(|_| ())
+            } else {
+                apply::import_dashboards_with_request(request, &args).map(|_| ())
+            };
+            assert!(result.unwrap_err().to_string().contains("meta"));
+        }
+    }
+}
+
+#[test]
+fn malformed_or_duplicate_root_membership_is_not_a_valid_folder_index() {
+    let root = tempfile::tempdir().unwrap();
+    for rows in [
+        json!([{"uid":"cpu","folderUid":123}]),
+        json!([{"uid":"cpu","folderUid":""},{"uid":"cpu","folderUid":""}]),
+    ] {
+        fs::write(root.path().join("index.json"), rows.to_string()).unwrap();
+        assert!(super::read_indexed_folders(root.path(), &Default::default()).is_err());
+    }
+}
+
+#[test]
 fn indexed_folder_identity_is_checked_for_preview_and_apply() {
     let root = tempfile::tempdir().unwrap();
     let mut args = make_import_args(root.path().to_owned());

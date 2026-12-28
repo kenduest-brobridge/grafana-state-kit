@@ -160,6 +160,16 @@ impl MappedDashboards {
         metadata: Option<&ExportMetadata>,
     ) -> Result<Self> {
         if args.map_datasource.is_empty() {
+            if args.if_match.is_some() || args.backup_dir.is_some() {
+                let documents = files
+                    .iter()
+                    .map(|file| Ok((file.clone(), load_json_file(file)?)))
+                    .collect::<Result<_>>()?;
+                return Ok(Self {
+                    selected: None,
+                    documents: Some(documents),
+                });
+            }
             return Ok(Self {
                 selected: args.interactive.then(|| files.iter().cloned().collect()),
                 documents: None,

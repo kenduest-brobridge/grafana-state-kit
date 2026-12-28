@@ -143,8 +143,7 @@ where
         .into_iter()
         .map(|item| (item.uid.clone(), item))
         .collect();
-    let discovered_dashboard_files =
-        super::dashboard_files_for_import(resolved_import.dashboard_dir())?;
+    let discovered_dashboard_files = resolved_import.dashboard_files(metadata.as_ref())?;
     let dashboard_files = {
         #[cfg(feature = "tui")]
         {
@@ -180,14 +179,15 @@ where
         resolved_import.metadata_dir(),
         metadata.as_ref(),
     )?;
+    let mut review = super::fingerprint::Fingerprint::classic(args, &indexed, &folders_by_uid)?;
     let mut seen = BTreeMap::new();
     for dashboard_file in &dashboard_files {
         let document = mapped.load(dashboard_file)?;
-        if args.strict_schema {
+        if args.strict_schema || super::fingerprint::supported(args) {
             validate::validate_dashboard_import_document(
                 &document,
                 dashboard_file,
-                true,
+                args.strict_schema,
                 args.target_schema_version,
             )?;
         }
@@ -252,6 +252,9 @@ where
         } else {
             None
         };
+        if args.require_matching_folder_path {
+            review.add(&(&source_folder_path, &destination_folder_path))?;
+        }
         let (
             folder_paths_match,
             folder_match_reason,
@@ -282,6 +285,7 @@ where
                 &uid,
             )?
         };
+        review.dashboard(&document, existing_dashboard.as_ref())?;
         let (action, target_reason) = super::compare::reviewed_import_action(
             action,
             &payload,
@@ -321,6 +325,7 @@ where
         ));
     }
     checks.finish()?;
+    review.finish(args)?;
     Ok(ImportDryRunReport {
         mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
             .to_string(),
@@ -389,8 +394,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         .into_iter()
         .map(|item| (item.uid.clone(), item))
         .collect();
-    let discovered_dashboard_files =
-        super::dashboard_files_for_import(resolved_import.dashboard_dir())?;
+    let discovered_dashboard_files = resolved_import.dashboard_files(metadata.as_ref())?;
     let dashboard_files = {
         #[cfg(feature = "tui")]
         {
@@ -428,14 +432,15 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         resolved_import.metadata_dir(),
         metadata.as_ref(),
     )?;
+    let mut review = super::fingerprint::Fingerprint::classic(args, &indexed, &folders_by_uid)?;
     let mut seen = BTreeMap::new();
     for dashboard_file in &dashboard_files {
         let document = mapped.load(dashboard_file)?;
-        if args.strict_schema {
+        if args.strict_schema || super::fingerprint::supported(args) {
             validate::validate_dashboard_import_document(
                 &document,
                 dashboard_file,
-                true,
+                args.strict_schema,
                 args.target_schema_version,
             )?;
         }
@@ -500,6 +505,9 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         } else {
             None
         };
+        if args.require_matching_folder_path {
+            review.add(&(&source_folder_path, &destination_folder_path))?;
+        }
         let (
             folder_paths_match,
             folder_match_reason,
@@ -530,6 +538,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
                 &uid,
             )?
         };
+        review.dashboard(&document, existing_dashboard.as_ref())?;
         let (action, target_reason) = super::compare::reviewed_import_action(
             action,
             &payload,
@@ -569,6 +578,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         ));
     }
     checks.finish()?;
+    review.finish(args)?;
     Ok(ImportDryRunReport {
         mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
             .to_string(),

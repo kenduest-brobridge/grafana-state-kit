@@ -397,6 +397,8 @@ fn build_publish_import_args(temp_input: PathBuf, args: &PublishArgs) -> ImportA
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: args.message.clone(),
         map_datasource: Vec::new(),
         interactive: false,

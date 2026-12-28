@@ -17,6 +17,21 @@ use super::super::target::{
 use super::apply_backend::LiveImportBackend;
 use super::apply_prepare::PreparedImportRun;
 
+fn review_overwrite(
+    live: &Value,
+    uid: &str,
+) -> Result<super::super::target::DashboardTargetReview> {
+    let review = build_dashboard_target_review(live)?;
+    if dashboard_target_review_is_blocked(&review) {
+        return Err(message(format!(
+            "Refusing to overwrite {} dashboard uid={uid}: {}",
+            dashboard_target_review_ownership_label(&review),
+            build_dashboard_target_review_reason(&review)
+        )));
+    }
+    Ok(review)
+}
+
 pub(super) fn run_live_import<B: LiveImportBackend>(
     backend: &mut B,
     args: &ImportArgs,
@@ -53,6 +68,47 @@ fn import_batch<B: LiveImportBackend>(
         prepared.resolved_import.metadata_dir(),
         &prepared.folders_by_uid,
     )?;
+    if args.if_match.is_some() || args.backup_dir.is_some() {
+        let mut review = super::super::fingerprint::Fingerprint::classic(
+            args,
+            &indexed,
+            &prepared.folders_by_uid,
+        )?;
+        for file in &prepared.dashboard_files {
+            let document = prepared.mapped.load(file)?;
+            let obj = crate::common::value_as_object(&document, "Expected dashboard object.")?;
+            let uid = crate::common::string_field(extract_dashboard_object(obj)?, "uid", "");
+            let current = backend.fetch_existing_dashboard(lookup_cache, &uid)?;
+            let matches_folder = if args.require_matching_folder_path {
+                let source = super::super::lookup::resolve_indexed_source_folder_path(
+                    indexed.get(&uid),
+                    &document,
+                    file,
+                    prepared.resolved_import.dashboard_dir(),
+                    &prepared.folders_by_uid,
+                )?;
+                let destination =
+                    backend.resolve_existing_dashboard_folder_path(lookup_cache, &uid)?;
+                review.add(&(&source, &destination))?;
+                build_folder_path_match_result(
+                    Some(&source),
+                    destination.as_deref(),
+                    current.is_some(),
+                    true,
+                )
+                .0
+            } else {
+                true
+            };
+            if let Some(live) = current.as_ref().filter(|_| matches_folder) {
+                review_overwrite(live, &uid)?;
+                super::super::target::target_version(&live["dashboard"], &uid)?;
+            }
+            review.dashboard(&document, current.as_ref())?;
+        }
+        review.finish(args)?;
+        super::super::backup::save(args, lookup_cache.dashboards_by_uid.values().flatten())?;
+    }
     for (index, dashboard_file) in prepared.dashboard_files.iter().enumerate() {
         progress.start(index, "");
         let document = prepared.mapped.load(dashboard_file)?;
@@ -69,30 +125,15 @@ fn import_batch<B: LiveImportBackend>(
         let dashboard = extract_dashboard_object(document_object)?;
         let uid = crate::common::string_field(dashboard, "uid", "");
         progress.start(index, &uid);
-        if args.interactive && effective_replace_existing && !uid.is_empty() {
-            // Only focused rows have a live snapshot from the selector.
+        if (args.interactive || args.if_match.is_some() || args.backup_dir.is_some())
+            && effective_replace_existing
+            && !uid.is_empty()
+        {
             if let Some(reviewed) = lookup_cache.dashboards_by_uid.remove(&uid) {
                 let current = backend.fetch_existing_dashboard(lookup_cache, &uid)?;
-                let changed = match (&reviewed, &current) {
-                    (Some(before), Some(after)) => {
-                        before["dashboard"] != after["dashboard"]
-                            || [
-                                "folderUid",
-                                "canSave",
-                                "canEdit",
-                                "provisioned",
-                                "provisionedExternalId",
-                                "managedBy",
-                                "managedRepository",
-                                "repository",
-                            ]
-                            .iter()
-                            .any(|key| before["meta"][*key] != after["meta"][*key])
-                    }
-                    (None, None) => false,
-                    _ => true,
-                };
-                if changed {
+                use super::super::fingerprint::classic_snapshot;
+                if reviewed.as_ref().map(classic_snapshot) != current.as_ref().map(classic_snapshot)
+                {
                     return Err(message(format!(
                         "Dashboard uid={uid} changed after review. Review the target again before importing."
                     )));
@@ -226,14 +267,7 @@ fn import_batch<B: LiveImportBackend>(
         if effective_replace_existing && !uid.is_empty() {
             let existing_dashboard = backend.fetch_existing_dashboard(lookup_cache, &uid)?;
             if let Some(existing_dashboard) = existing_dashboard {
-                let review = build_dashboard_target_review(&existing_dashboard)?;
-                if dashboard_target_review_is_blocked(&review) {
-                    return Err(message(format!(
-                        "Refusing to overwrite {} dashboard uid={uid}: {}",
-                        dashboard_target_review_ownership_label(&review),
-                        build_dashboard_target_review_reason(&review)
-                    )));
-                }
+                let review = review_overwrite(&existing_dashboard, &uid)?;
                 let target = &existing_dashboard["dashboard"];
                 let version = super::super::target::target_version(target, &uid)?;
                 if super::super::compare::import_matches_live(&payload, &existing_dashboard)? {

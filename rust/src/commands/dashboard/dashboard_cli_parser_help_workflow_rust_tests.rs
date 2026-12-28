@@ -128,6 +128,11 @@ fn parse_cli_supports_import_progress_and_verbose_flags() {
         "import",
         "--input-dir",
         "./dashboards/raw",
+        "--replace-existing",
+        "--if-match",
+        &"a".repeat(64),
+        "--backup-dir",
+        "./backup",
         "--progress",
         "-v",
     ]);
@@ -135,6 +140,8 @@ fn parse_cli_supports_import_progress_and_verbose_flags() {
     match args.command {
         DashboardCommand::Import(import_args) => {
             assert!(import_args.progress);
+            assert_eq!(import_args.if_match, Some("a".repeat(64)));
+            assert_eq!(import_args.backup_dir, Some("./backup".into()));
             assert!(import_args.verbose);
         }
         _ => panic!("expected import command"),
@@ -196,6 +203,9 @@ fn import_help_mentions_interactive_review_picker() {
         &rendered,
         &[
             "interactive review picker",
+            "--if-match",
+            "--backup-dir",
+            "Save existing dashboards to a new directory before writes",
             "create/update/skip action",
             "With --dry-run",
             "--input-format",

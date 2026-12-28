@@ -404,7 +404,7 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
     fs::write(
         raw_dir.join("dash.json"),
         serde_json::to_string_pretty(&json!({
-            "dashboard": {"id": 7, "uid": "abc", "title": "CPU"}
+            "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "schemaVersion": 39}
         }))
         .unwrap(),
     )
@@ -429,6 +429,8 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -512,7 +514,7 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
     fs::write(
         raw_dir.join("dash.json"),
         serde_json::to_string_pretty(&json!({
-            "dashboard": {"id": 7, "uid": "abc", "title": "CPU"}
+            "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "schemaVersion": 39}
         }))
         .unwrap(),
     )
@@ -537,6 +539,8 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -614,7 +618,7 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
     fs::write(
         raw_dir.join("dash.json"),
         serde_json::to_string_pretty(&json!({
-            "dashboard": {"id": 7, "uid": "abc", "title": "CPU"}
+            "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "schemaVersion": 39}
         }))
         .unwrap(),
     )
@@ -639,6 +643,8 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -658,6 +664,7 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
             json!([]),
             json!([]),
             |_method, path, _params, _payload| match path {
+                "/api/org" => Ok(Some(json!({"id":1}))),
                 "/api/dashboards/uid/abc" => Ok(Some(json!({
                     "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "version": 3},
                     "meta": {"folderUid": "old-folder"}
@@ -741,6 +748,8 @@ fn import_dashboards_rejects_missing_dependencies_before_dashboard_lookup() {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -835,6 +844,8 @@ fn import_dashboards_skips_dependency_preflight_for_dependency_free_dashboards()
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
@@ -1023,6 +1034,7 @@ fn import_dashboards_with_dry_run_summary_skips_unneeded_folder_lookup() {
             "dashboard": {
                 "id": 7,
                 "uid": "abc",
+                "schemaVersion": 39,
                 "title": "CPU"
             },
             "meta": {
@@ -1046,6 +1058,7 @@ fn import_dashboards_with_dry_run_summary_skips_unneeded_folder_lookup() {
                 .borrow_mut()
                 .push(format!("{} {}", method.as_str(), path));
             match (method, path) {
+                (reqwest::Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
                 (reqwest::Method::GET, "/api/search") => Ok(Some(json!([]))),
                 (reqwest::Method::GET, "/api/dashboards/uid/abc") => Ok(Some(json!({
                     "dashboard": {"id": 7, "uid": "abc", "title": "CPU", "version": 3},
@@ -1059,7 +1072,10 @@ fn import_dashboards_with_dry_run_summary_skips_unneeded_folder_lookup() {
     .unwrap();
 
     assert_eq!(count, 1);
-    assert_eq!(calls.borrow().as_slice(), ["GET /api/dashboards/uid/abc"]);
+    assert_eq!(
+        calls.borrow().as_slice(),
+        ["GET /api/org", "GET /api/dashboards/uid/abc"]
+    );
 }
 
 #[test]

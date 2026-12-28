@@ -55,7 +55,8 @@ where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
     validate_import_common_args(args)?;
-    let resolved = super::auto::resolve_auto_import_with_request(&mut request_json, args)?;
+    super::backup::check_destination(args)?;
+    let mut resolved = super::auto::resolve_auto_import_with_request(&mut request_json, args)?;
     if let Some(decision) = resolved.decision.as_ref() {
         eprintln!("{}", decision.stderr_line());
     }
@@ -74,6 +75,14 @@ where
             resolved.resource_v2_preflight_complete,
         );
     }
+    let args = &mut resolved.args;
+    if super::fingerprint::supported(args)
+        && (args.dry_run || args.if_match.is_some())
+        && args.org_id.is_none()
+    {
+        let org = crate::dashboard::list::fetch_current_org_with_request(&mut request_json)?;
+        args.org_id = Some(crate::dashboard::list::org_id_value(&org)?);
+    }
     if args.dry_run {
         let report = collect_import_dry_run_report_with_request(&mut request_json, args)?;
         return render_dry_run_report(&report, args);
@@ -81,7 +90,7 @@ where
 
     let mut lookup_cache = ImportLookupCache::default();
     let prepared = prepare_request_import_run(&mut request_json, args, &mut lookup_cache)?;
-    if prepared.dashboard_files.is_empty() {
+    if prepared.dashboard_files.is_empty() && args.if_match.is_none() {
         return Ok(0);
     }
     let mut backend = RequestImportBackend::new(&mut request_json);
@@ -149,7 +158,8 @@ fn validate_live_import_backend<B: LiveImportBackend>(
 /// Purpose: implementation note.
 pub fn import_dashboards_with_client(client: &JsonHttpClient, args: &ImportArgs) -> Result<usize> {
     validate_import_common_args(args)?;
-    let resolved = super::auto::resolve_auto_import_with_request(
+    super::backup::check_destination(args)?;
+    let mut resolved = super::auto::resolve_auto_import_with_request(
         &mut |method, path, params, payload| client.request_json(method, path, params, payload),
         args,
     )?;
@@ -173,6 +183,14 @@ pub fn import_dashboards_with_client(client: &JsonHttpClient, args: &ImportArgs)
             resolved.resource_v2_preflight_complete,
         );
     }
+    let args = &mut resolved.args;
+    if super::fingerprint::supported(args)
+        && (args.dry_run || args.if_match.is_some())
+        && args.org_id.is_none()
+    {
+        let org = crate::grafana_api::DashboardResourceClient::new(client).fetch_current_org()?;
+        args.org_id = Some(crate::dashboard::list::org_id_value(&org)?);
+    }
     if args.dry_run {
         let report = collect_import_dry_run_report_with_client(client, args)?;
         return render_dry_run_report(&report, args);
@@ -180,7 +198,7 @@ pub fn import_dashboards_with_client(client: &JsonHttpClient, args: &ImportArgs)
     let mut backend = ClientImportBackend::new(client);
     let mut lookup_cache = ImportLookupCache::default();
     let prepared = prepare_client_import_run(&mut backend, args, &mut lookup_cache)?;
-    if prepared.dashboard_files.is_empty() {
+    if prepared.dashboard_files.is_empty() && args.if_match.is_none() {
         return Ok(0);
     }
     validate_live_import_backend(&mut backend, args, &prepared, &mut lookup_cache)?;
@@ -230,6 +248,10 @@ pub(crate) fn import_dashboards_with_org_clients(args: &ImportArgs) -> Result<us
         timeout_secs: context.timeout,
         verify_ssl: context.verify_ssl,
     })?;
+    let mut scoped = args.clone();
+    scoped.common.url = context.url;
+    scoped.common.verify_ssl = context.verify_ssl;
+    let args = &scoped;
     if !args.use_export_org {
         return import_dashboards_with_request(
             |method, path, params, payload| client.request_json(method, path, params, payload),

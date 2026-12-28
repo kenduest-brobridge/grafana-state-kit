@@ -37,28 +37,9 @@ pub(crate) struct ResourceV2ImportDocument {
     pub(crate) document: Value,
 }
 
-fn collect_json_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
-    for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        let path = entry.path();
-        if entry.file_type()?.is_symlink() {
-            return Err(message(format!(
-                "Dashboard resource discovery does not follow symbolic links: {}",
-                path.display()
-            )));
-        }
-        if path.is_dir() {
-            if path.file_name().and_then(|name| name.to_str()) != Some("history") {
-                collect_json_files(&path, files)?;
-            }
-        } else if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
-            files.push(path);
-        }
-    }
-    Ok(())
-}
+type ResourcePaths = BTreeMap<PathBuf, Option<String>>;
 
-fn combined_root_paths(input_dir: &Path) -> Result<Option<Vec<PathBuf>>> {
+fn combined_root_paths(input_dir: &Path) -> Result<Option<ResourcePaths>> {
     let index_path = input_dir.join("index.json");
     if index_path.is_symlink() {
         return Err(message(
@@ -72,33 +53,8 @@ fn combined_root_paths(input_dir: &Path) -> Result<Option<Vec<PathBuf>>> {
     if index.get("kind").and_then(Value::as_str) != Some(ROOT_INDEX_KIND) {
         return Ok(None);
     }
-    let items = index
-        .get("items")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            message(format!(
-                "Dashboard export index must contain items: {}",
-                index_path.display()
-            ))
-        })?;
     let absolute_root = std::path::absolute(input_dir)?;
-    let canonical_root = fs::canonicalize(input_dir)?;
-    let mut paths = Vec::new();
-    for item in items {
-        let Some(path_text) = item.get("resource_v2_path").and_then(Value::as_str) else {
-            continue;
-        };
-        paths.push(super::auto::resolve_indexed_path(
-            &absolute_root,
-            &canonical_root,
-            path_text,
-            &index,
-            "resource_v2",
-        )?);
-    }
-    paths.sort();
-    paths.dedup();
-    Ok(Some(paths))
+    super::auto::indexed_lane_paths(&absolute_root, &index, "resource_v2_path").map(Some)
 }
 
 fn validate_resource_document(
@@ -182,29 +138,45 @@ pub(crate) fn discover_dashboard_v2_resources(
             input_dir.display()
         )));
     }
-    let mut paths = match combined_root_paths(input_dir)? {
+    let lane = if input_dir.file_name().and_then(|name| name.to_str()) == Some("objects") {
+        input_dir.parent().unwrap_or(input_dir)
+    } else {
+        input_dir
+    };
+    if lane.file_name().and_then(|name| name.to_str()) == Some("resource-v2")
+        && super::auto::validate_native_empty_marker(lane, "resource-v2")?
+    {
+        return Ok(Vec::new());
+    }
+    let indexed = combined_root_paths(input_dir)?;
+    let is_indexed = indexed.is_some();
+    let paths = match indexed {
         Some(paths) => paths,
         None => {
             let mut paths = Vec::new();
-            collect_json_files(input_dir, &mut paths)?;
-            paths.retain(|path| {
-                !matches!(
-                    path.file_name().and_then(|name| name.to_str()),
-                    Some("index.json" | "_folder.json" | "export-metadata.json")
-                )
-            });
-            paths.sort();
-            paths
+            crate::dashboard::files::collect_dashboard_json_files(input_dir, &mut paths)?;
+            paths.into_iter().map(|path| (path, None)).collect()
         }
     };
-    paths.sort();
     let mut resources = Vec::new();
     let mut identities = BTreeMap::<String, PathBuf>::new();
-    for path in paths {
+    for (path, uid) in paths {
         let document: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
         let Some(resource) = validate_resource_document(&path, document)? else {
+            if is_indexed {
+                return Err(message(format!(
+                    "Expected an indexed v2 Dashboard in {}.",
+                    path.display()
+                )));
+            }
             continue;
         };
+        if uid.is_some_and(|uid| uid != resource.name) {
+            return Err(message(format!(
+                "Dashboard export index UID does not match {}.",
+                path.display()
+            )));
+        }
         if let Some(first_path) = identities.insert(resource.name.clone(), path.clone()) {
             return Err(message(format!(
                 "Duplicate dashboard resource metadata.name {:?} in {} and {}.",
@@ -216,6 +188,12 @@ pub(crate) fn discover_dashboard_v2_resources(
         resources.push(resource);
     }
     if resources.is_empty() {
+        if is_indexed {
+            let inventory = super::auto::inventory_dashboard_import_source(input_dir)?;
+            if inventory.resource_v2 {
+                return Ok(resources);
+            }
+        }
         return Err(message(format!(
             "No dashboard.grafana.app/v2 Dashboard resources found in {}",
             input_dir.display()
@@ -243,6 +221,16 @@ fn normalized_metadata(
     let namespace = namespace.trim();
     if namespace.is_empty() {
         return Err(message("Dashboard resource namespace must be non-empty."));
+    }
+    for field in ["labels", "annotations"] {
+        if source_metadata
+            .get(field)
+            .is_some_and(|value| !value.is_null() && !value.is_object())
+        {
+            return Err(message(format!(
+                "Dashboard resource metadata.{field} must be an object."
+            )));
+        }
     }
     let mut metadata = Map::new();
     metadata.insert("name".to_string(), Value::String(name.to_string()));
@@ -775,6 +763,11 @@ where
         }
     }
 
+    let mut review = super::fingerprint::Fingerprint::new(args)?;
+    for (resource, live, desired, action, _) in &planned {
+        review.add(&(namespace, &resource.document, live, desired, action))?;
+    }
+    review.finish(args)?;
     let mut rows = planned
         .iter()
         .map(|(resource, live, desired, action, blocker)| {
@@ -884,7 +877,13 @@ where
             blocker.as_deref().unwrap_or("blocked")
         )));
     }
-    if args.interactive {
+    super::backup::save(
+        args,
+        planned
+            .iter()
+            .filter_map(|(_, live, _, _, _)| live.as_ref()),
+    )?;
+    if args.interactive || args.if_match.is_some() || args.backup_dir.is_some() {
         for (resource, live, _, action, _) in &planned {
             if matches!(*action, "create" | "update") {
                 recheck_v2_target(request, namespace, &resource.name, live.as_ref())?;

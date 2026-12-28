@@ -161,6 +161,20 @@ pub struct ImportArgs {
     pub target_schema_version: Option<i64>,
     #[arg(
         long,
+        value_name = "FINGERPRINT",
+        help = "Stop before writing if the input or target changed. Copy the fingerprint from a single-org, non-interactive --dry-run with --replace-existing or --update-existing-only.",
+        help_heading = "Safety Options"
+    )]
+    pub if_match: Option<String>,
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Save existing dashboards to a new directory before writes. Requires a single-org, non-interactive --replace-existing or --update-existing-only import.",
+        help_heading = "Safety Options"
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(
+        long,
         default_value = DEFAULT_IMPORT_MESSAGE,
         help = "Version-history message to attach to each imported dashboard revision in Grafana.",
         help_heading = "Validation Options"

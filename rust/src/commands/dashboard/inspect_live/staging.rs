@@ -169,10 +169,16 @@ fn merge_org_variant_exports_into_dir(
             )?);
         }
 
-        dashboard_count += metadata
-            .as_ref()
-            .map(|item| item.dashboard_count as usize)
-            .unwrap_or(org_index_entries.len());
+        dashboard_count += if let Some(metadata) = metadata {
+            metadata.dashboard_count as usize
+        } else if org_variant_dir.join("index.json").try_exists()? {
+            org_index_entries.len()
+        } else {
+            // Older unindexed org directories have no declared count.
+            let mut files = Vec::new();
+            super::super::files::collect_dashboard_json_files(org_variant_dir, &mut files)?;
+            files.len()
+        };
     }
 
     write_json_document(

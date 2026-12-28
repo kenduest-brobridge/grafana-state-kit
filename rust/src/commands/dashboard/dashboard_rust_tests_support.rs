@@ -145,6 +145,8 @@ pub(in crate::dashboard) fn make_import_args(input_dir: PathBuf) -> ImportArgs {
         require_matching_export_org: false,
         strict_schema: false,
         target_schema_version: None,
+        if_match: None,
+        backup_dir: None,
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,

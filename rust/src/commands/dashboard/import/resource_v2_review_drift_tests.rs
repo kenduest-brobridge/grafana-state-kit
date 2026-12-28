@@ -2,6 +2,55 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn v2_discovery_loads_dashboard_named_index() {
+    let temp = tempfile::tempdir().unwrap();
+    let objects = temp.path().join("objects");
+    std::fs::create_dir(&objects).unwrap();
+    std::fs::write(
+        objects.join("index.json"),
+        json!({"apiVersion": API_VERSION, "kind": "Dashboard", "metadata": {"name": "index"}, "spec": {}})
+            .to_string(),
+    )
+    .unwrap();
+    let history = objects.join("history");
+    std::fs::create_dir(&history).unwrap();
+    std::fs::write(
+        history.join("dashboard.json"),
+        json!({"apiVersion": API_VERSION, "kind": "Dashboard", "metadata": {"name": "history-dashboard"}, "spec": {}})
+            .to_string(),
+    )
+    .unwrap();
+    let resources = discover_dashboard_v2_resources(temp.path()).unwrap();
+    let names = resources
+        .iter()
+        .map(|resource| resource.name.as_str())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(names, BTreeSet::from(["history-dashboard", "index"]));
+    let selected = discover_dashboard_v2_resources(&objects).unwrap();
+    let names = selected
+        .iter()
+        .map(|resource| resource.name.as_str())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(names, BTreeSet::from(["history-dashboard", "index"]));
+}
+
+#[test]
+fn v2_normalization_rejects_malformed_metadata_maps() {
+    for field in ["labels", "annotations"] {
+        for invalid in [json!("invalid"), json!([])] {
+            let mut source = json!({
+                "apiVersion": API_VERSION, "kind": "Dashboard",
+                "metadata": {"name": "demo"}, "spec": {}
+            });
+            source["metadata"][field] = invalid;
+            let error =
+                normalize_dashboard_v2_create_payload(&source, "default", None, "").unwrap_err();
+            assert!(error.to_string().contains(field), "{error}");
+        }
+    }
+}
+
+#[test]
 fn v2_panel_plugin_warning_distinguishes_missing_from_unverified() {
     let required = BTreeSet::from(["qa-special-panel".to_string()]);
     let check = |inventory| v2_panel_plugin_warning(&required, inventory);

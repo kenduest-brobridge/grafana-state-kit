@@ -377,6 +377,8 @@ pub(crate) fn validate_dashboard_import_document(
     target_schema_version: Option<i64>,
 ) -> Result<()> {
     super::files::check_restore_input(document)?;
+    super::files::dashboard_folder_uid(document)
+        .map_err(|error| error.with_context(format!("Invalid dashboard in {}", file.display())))?;
     if super::is_dashboard_v2_resource(document) {
         return Err(message(format!(
             "Refusing dashboard import because Grafana dashboard v2 resources are not supported yet in {}.",

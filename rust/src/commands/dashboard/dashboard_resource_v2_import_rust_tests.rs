@@ -90,6 +90,30 @@ fn parse_resource_v2_import(extra: &[&str]) -> super::ImportArgs {
 }
 
 #[test]
+fn v2_stale_fingerprint_rejects_update_without_put() {
+    let temp = tempdir().unwrap();
+    let mut args = parse_resource_v2_import(&["--replace-existing", "--if-match", &"0".repeat(64)]);
+    args.input_dir = temp.path().into();
+    let mut dashboard = json!({"kind":"Dashboard","apiVersion":"dashboard.grafana.app/v2",
+        "metadata":{"name":"cpu","namespace":"default","resourceVersion":"8","uid":"abc"},
+        "spec":{"title":"New","elements":{}}});
+    fs::write(temp.path().join("cpu.json"), dashboard.to_string()).unwrap();
+    dashboard["spec"]["title"] = json!("Live");
+    let error = import_dashboards_with_request(|method,path,_,_| {
+        assert_eq!(method, reqwest::Method::GET);
+        if path.ends_with("/dashboards") {
+            return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+        }
+        assert!(path.ends_with("/dashboards/cpu"));
+        Ok(Some(dashboard.clone()))
+    },&args).unwrap_err();
+    assert!(
+        error.to_string().contains("changed after preview"),
+        "{error}"
+    );
+}
+
+#[test]
 fn comparison_ignores_server_added_deprecated_internal_id_label() {
     let desired = json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu","namespace":"default"},"spec":{"title":"CPU","elements":{}}});
     let mut live = desired.clone();
@@ -376,6 +400,11 @@ fn discovers_standalone_resource_v2_directory_in_path_order() {
     fs::create_dir_all(temp.path().join("history")).unwrap();
     write_resource(&temp.path().join("history/old.json"), "old-dashboard");
     fs::write(
+        temp.path().join("history/v1.history.json"),
+        json!({"kind":"grafana-util-dashboard-history-export"}).to_string(),
+    )
+    .unwrap();
+    fs::write(
         temp.path().join("objects/folder.json"),
         serde_json::to_string(&json!({
             "apiVersion": "folder.grafana.app/v1",
@@ -433,6 +462,34 @@ fn discovers_combined_export_root_from_resource_v2_index_paths_only() {
     let resources = discover_dashboard_v2_resources(temp.path()).unwrap();
     assert_eq!(resources.len(), 1);
     assert_eq!(resources[0].name, "cpu-dashboard");
+}
+
+#[test]
+fn indexed_v2_rejects_partial_or_misdirected_restores() {
+    let temp = tempdir().unwrap();
+    write_resource(&temp.path().join("cpu.json"), "cpu");
+    write_resource(&temp.path().join("other.json"), "other");
+    fs::write(temp.path().join("folder.json"), r#"{"kind":"Folder"}"#).unwrap();
+    for item in [
+        json!({"uid":"memory"}),
+        json!({"uid":"memory","resource_v2_path":"cpu.json"}),
+        json!({"uid":"memory","resource_v2_path":"other.json"}),
+        json!({"uid":"memory","resource_v2_path":"folder.json"}),
+    ] {
+        fs::write(
+            temp.path().join("index.json"),
+            json!({
+                "kind": super::ROOT_INDEX_KIND,
+                "items":[{"uid":"cpu","resource_v2_path":"cpu.json"},item]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert!(
+            discover_dashboard_v2_resources(temp.path()).is_err(),
+            "{item}"
+        );
+    }
 }
 
 #[test]
@@ -784,10 +841,65 @@ fn resource_v2_item_read_errors_and_missing_update_version_stop_review_and_apply
 }
 
 #[test]
+fn resource_v2_rejects_malformed_metadata_before_preview_or_write() {
+    let temp = tempdir().unwrap();
+    let mut args = parse_resource_v2_import(&[]);
+    args.input_dir = temp.path().to_path_buf();
+    for field in ["labels", "annotations"] {
+        let mut resource = json!({
+            "apiVersion":"dashboard.grafana.app/v2", "kind":"Dashboard",
+            "metadata":{"name":"cpu"}, "spec":{"title":"cpu"}
+        });
+        resource["metadata"][field] = json!("invalid");
+        fs::write(temp.path().join("cpu.json"), resource.to_string()).unwrap();
+        for dry_run in [true, false] {
+            args.dry_run = dry_run;
+            let error = import_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, reqwest::Method::GET);
+                    if path.ends_with("/dashboards") {
+                        return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+                    }
+                    Err(crate::common::api_response(404, path, "not found"))
+                },
+                &args,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains(field), "{error}");
+        }
+    }
+}
+
+#[test]
+fn v2_unrestorable_backup_stops_before_put() {
+    let temp = tempdir().unwrap();
+    let input = temp.path().join("input");
+    fs::create_dir(&input).unwrap();
+    write_resource(&input.join("cpu.json"), "cpu");
+    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    args.input_dir = input;
+    let destination = temp.path().join("before");
+    args.backup_dir = Some(destination.clone());
+    let error = import_dashboards_with_request(|method,path,_,_| {
+        assert_eq!(method, reqwest::Method::GET);
+        if path.ends_with("/dashboards") {
+            return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+        }
+        Ok(Some(json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard",
+            "metadata":{"name":"cpu","namespace":"default","generateName":"foo-","resourceVersion":"7"},
+            "spec":{"title":"old","elements":{}}})))
+    }, &args).unwrap_err();
+    assert!(error.to_string().contains("generateName"), "{error}");
+    assert!(!destination.exists());
+}
+
+#[test]
 fn resource_v2_item_update_writes_reviewed_spec_with_live_version() {
     let temp = tempdir().unwrap();
+    let destination = tempdir().unwrap();
     write_resource(&temp.path().join("cpu.json"), "cpu");
     let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    args.backup_dir = Some(destination.path().join("before"));
     args.input_dir = temp.path().to_path_buf();
     for dry_run in [true, false] {
         args.dry_run = dry_run;
@@ -807,6 +919,9 @@ fn resource_v2_item_update_writes_reviewed_spec_with_live_version() {
                     })));
                 }
                 assert_eq!(method, reqwest::Method::PUT);
+                let saved = destination.path().join("before/resource-v2/objects/000001.json");
+                let snapshot: Value = serde_json::from_slice(&fs::read(saved).unwrap()).unwrap();
+                assert_eq!(snapshot["spec"]["title"], "old");
                 let payload = payload.unwrap();
                 assert_eq!(payload["metadata"]["resourceVersion"], "7");
                 assert_eq!(payload["spec"]["title"], "cpu");

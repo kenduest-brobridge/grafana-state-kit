@@ -5,7 +5,6 @@
 
 use reqwest::Method;
 use serde_json::Value;
-use std::path::Path;
 
 use crate::common::{message, Result};
 
@@ -17,14 +16,28 @@ use super::render::{
 };
 use super::validation::{
     discover_export_org_import_scopes, resolve_target_org_plan_for_export_scope_with_request,
+    ExportOrgImportScope, ExportOrgTargetPlan,
 };
 
-fn count_dashboard_files(input_dir: &Path) -> Result<usize> {
-    let mut dashboard_files = super::discover_dashboard_files(input_dir)?;
-    dashboard_files.retain(|path| {
-        path.file_name().and_then(|name| name.to_str()) != Some(super::FOLDER_INVENTORY_FILENAME)
-    });
-    Ok(dashboard_files.len())
+fn routed_plan<F>(
+    request: &mut F,
+    cache: &mut ImportLookupCache,
+    args: &super::ImportArgs,
+    scope: &ExportOrgImportScope,
+) -> Result<(ExportOrgTargetPlan, usize)>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    let count = super::dashboard_files_for_import(&scope.input_dir)?.len();
+    // A missing destination only needs creation if there is something to import.
+    let mut options = args.clone();
+    if count == 0 {
+        options.dry_run = true;
+        options.create_missing_orgs = false;
+    }
+    let plan =
+        resolve_target_org_plan_for_export_scope_with_request(request, cache, &options, scope)?;
+    Ok((plan, count))
 }
 
 pub(crate) fn build_routed_import_dry_run_json_with_request<F, G>(
@@ -41,13 +54,8 @@ where
     let mut orgs = Vec::new();
     let mut imports = Vec::new();
     for scope in scopes {
-        let target_plan = resolve_target_org_plan_for_export_scope_with_request(
-            &mut request_json,
-            &mut lookup_cache,
-            args,
-            &scope,
-        )?;
-        let dashboard_count = count_dashboard_files(&target_plan.input_dir)?;
+        let (target_plan, dashboard_count) =
+            routed_plan(&mut request_json, &mut lookup_cache, args, &scope)?;
         orgs.push(serde_json::json!({
             "sourceOrgId": target_plan.source_org_id,
             "sourceOrgName": target_plan.source_org_name,
@@ -56,7 +64,9 @@ where
             "dashboardCount": dashboard_count,
             "importDir": target_plan.input_dir.display().to_string(),
         }));
-        let preview = if let Some(target_org_id) = target_plan.target_org_id {
+        let preview = if let Some(target_org_id) =
+            target_plan.target_org_id.filter(|_| dashboard_count > 0)
+        {
             let mut scoped_args = args.clone();
             scoped_args.org_id = Some(target_org_id);
             scoped_args.use_export_org = false;
@@ -139,15 +149,10 @@ where
     let mut org_rows = Vec::new();
     let mut resolved_plans = Vec::new();
     for scope in scopes {
-        let target_plan = resolve_target_org_plan_for_export_scope_with_request(
-            &mut request_json,
-            &mut lookup_cache,
-            args,
-            &scope,
-        )?;
-        let dashboard_count = count_dashboard_files(&target_plan.input_dir)?;
+        let (target_plan, dashboard_count) =
+            routed_plan(&mut request_json, &mut lookup_cache, args, &scope)?;
         org_rows.push(build_routed_import_org_row(&target_plan, dashboard_count));
-        resolved_plans.push(target_plan);
+        resolved_plans.push((target_plan, dashboard_count));
     }
     // Dry-run table output uses the same resolved plan but intentionally stops
     // short of any destination org write.
@@ -157,7 +162,16 @@ where
         }
         return Ok(0);
     }
-    for target_plan in resolved_plans {
+    for (target_plan, dashboard_count) in resolved_plans {
+        if dashboard_count == 0 {
+            if !args.table {
+                println!(
+                    "Skipping empty export orgId={} (0 dashboards).",
+                    target_plan.source_org_id
+                );
+            }
+            continue;
+        }
         if !args.table {
             println!(
                 "Importing {}",

@@ -30,12 +30,13 @@ fn import_request<'a>(
     writes: &'a mut Vec<Value>,
 ) -> impl FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>> + 'a {
     move |method, path, _, payload| match (method.as_str(), path) {
+        ("GET", "/api/org") => Ok(Some(json!({"id":1}))),
         ("GET", "/api/search") => Ok(Some(json!([{
             "uid": "cpu-main",
             "folderUid": destination_folder_uid
         }]))),
         ("GET", "/api/dashboards/uid/cpu-main") => Ok(Some(json!({
-            "dashboard": {"id": 1, "uid": "cpu-main", "title": "Live CPU", "panels": [], "version": 3},
+            "dashboard": {"id": 1, "uid": "cpu-main", "title": "Live CPU", "schemaVersion":38, "panels": [], "version": 3},
             "meta": {"folderUid": destination_folder_uid}
         }))),
         ("GET", "/api/folders/infra") if folder_exists => Ok(Some(json!({
@@ -67,6 +68,122 @@ fn folder_guard_args(root: &std::path::Path) -> ImportArgs {
 }
 
 #[test]
+fn dashboard_backup_precedes_writes_and_refuses_reuse() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("input");
+    fs::create_dir(&input).unwrap();
+    let backup = temp.path().join("before");
+    let mut args = folder_guard_args(&input);
+    args.backup_dir = Some(backup.clone());
+    let mut writes = Vec::new();
+    args.dry_run = true;
+    super::apply::import_dashboards_with_request(import_request("infra", true, &mut writes), &args)
+        .unwrap();
+    assert!(!backup.exists());
+    args.dry_run = false;
+    let saved = backup.join("raw/000001.json");
+    {
+        let mut request = import_request("infra", true, &mut writes);
+        super::apply::import_dashboards_with_request(
+            |method, path, params, body| {
+                if method == Method::POST {
+                    let live: Value = serde_json::from_slice(&fs::read(&saved).unwrap()).unwrap();
+                    assert_eq!(live["dashboard"]["title"], "Live CPU");
+                    assert_eq!(live["meta"]["folderUid"], "infra");
+                }
+                request(method, path, params, body)
+            },
+            &args,
+        )
+        .unwrap();
+    }
+    assert_eq!(writes.len(), 1);
+    let original = fs::read(&saved).unwrap();
+    for dir in [
+        backup,
+        temp.path().join("missing/backup"),
+        input.join("nested"),
+    ] {
+        args.backup_dir = Some(dir);
+        assert!(super::apply::import_dashboards_with_request(
+            import_request("infra", true, &mut writes),
+            &args
+        )
+        .is_err());
+        assert_eq!(writes.len(), 1);
+        assert_eq!(fs::read(&saved).unwrap(), original);
+    }
+}
+
+#[test]
+fn guarded_backup_rejects_late_provisioned_target_before_first_write() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("input");
+    fs::create_dir(&input).unwrap();
+    for uid in ["a", "b"] {
+        fs::write(
+            input.join(format!("{uid}.json")),
+            json!({"uid":uid,"title":"new","schemaVersion":40,"panels":[]}).to_string(),
+        )
+        .unwrap();
+    }
+    let mut args = make_import_args(input);
+    args.replace_existing = true;
+    args.dry_run = false;
+    args.backup_dir = Some(temp.path().join("before"));
+    let mut writes = 0;
+    let error = super::apply::import_dashboards_with_request(|method,path,_,_| {
+        if method == Method::POST {
+            writes += 1;
+            return Ok(Some(json!({"status":"success"})));
+        }
+        let uid = path.strip_prefix("/api/dashboards/uid/").unwrap();
+        Ok(Some(json!({"dashboard":{"uid":uid,"id":1,"version":1,"title":"old","schemaVersion":40,"panels":[]},"meta":{"provisioned":uid=="b"}})))
+    },&args).unwrap_err();
+    assert!(error.to_string().contains("file-provisioned"), "{error}");
+    assert_eq!(writes, 0);
+}
+
+#[test]
+fn classic_overwrite_preview_rejects_missing_schema_before_issuing_fingerprint() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut args = folder_guard_args(temp.path());
+    write_flat_raw_export(
+        temp.path(),
+        json!({"uid":"cpu-main","title":"CPU","panels":[]}),
+    );
+    for preview in [true, false] {
+        args.dry_run = preview;
+        let mut writes = Vec::new();
+        let error = super::apply::import_dashboards_with_request(
+            import_request("infra", true, &mut writes),
+            &args,
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("missing-schema-version"),
+            "{error}"
+        );
+        assert!(writes.is_empty());
+    }
+}
+
+#[test]
+fn stale_batch_fingerprint_stops_before_first_write() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut args = folder_guard_args(temp.path());
+    args.dry_run = false;
+    args.if_match = Some("0".repeat(64));
+    let mut writes = Vec::new();
+    let result = super::apply::import_dashboards_with_request(
+        import_request("infra", true, &mut writes),
+        &args,
+    );
+    assert!(writes.is_empty());
+    assert!(result.unwrap_err().to_string().contains("changed"));
+}
+
+#[test]
 fn classic_duplicate_uid_cannot_skip_against_a_stale_no_change_snapshot() {
     let temp = tempfile::tempdir().unwrap();
     let old = json!({"uid":"cpu","title":"Old","schemaVersion":39,"panels":[]});
@@ -85,6 +202,7 @@ fn classic_duplicate_uid_cannot_skip_against_a_stale_no_change_snapshot() {
         let result = super::apply::import_dashboards_with_request(
             |method, path, _, _| match (method.as_str(), path) {
                 ("GET", "/api/dashboards/uid/cpu") => Ok(Some(live.clone())),
+                ("GET", "/api/org") => Ok(Some(json!({"id":1}))),
                 ("POST", "/api/dashboards/db") => {
                     writes += 1;
                     Ok(Some(json!({"status":"success","uid":"cpu"})))
@@ -308,6 +426,7 @@ fn classic_target_requires_a_positive_numeric_id_before_preview_or_write() {
                 |method, path, _, _| match (method.as_str(), path) {
                     ("GET", "/api/search") => Ok(Some(json!([]))),
                     ("GET", "/api/dashboards/uid/cpu-main") => Ok(Some(target.clone())),
+                    ("GET", "/api/org") => Ok(Some(json!({"id":1}))),
                     _ => panic!("Unexpected request {method} {path} for {target}"),
                 },
                 &args,
@@ -338,6 +457,7 @@ fn classic_replace_uses_target_revision_and_propagates_conflicts() {
                 ("GET", "/api/dashboards/uid/cpu-main") => Ok(Some(
                     json!({"dashboard":{"uid":"cpu-main","version":version}}),
                 )),
+                ("GET", "/api/org") => Ok(Some(json!({"id":1}))),
                 _ => panic!("Unexpected request {method} {path}"),
             },
             &args,
