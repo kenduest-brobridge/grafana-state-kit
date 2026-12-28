@@ -48,6 +48,116 @@ fn make_history_only_export_args(
 }
 
 #[test]
+fn all_org_export_records_empty_and_nonempty_orgs() {
+    for populated in [false, true] {
+        let temp = tempdir().unwrap();
+        let mut args = make_history_only_export_args(temp.path().join("export"), None, true, true);
+        args.include_history = false;
+        let count = export_dashboards_with_request(
+            |_, path, params, _| {
+                let org = params
+                    .iter()
+                    .find(|(key, _)| key == "orgId")
+                    .map(|(_, value)| value.as_str());
+                match (path, org) {
+                    ("/api/orgs", None) => Ok(Some(
+                        json!([{ "id": 1, "name": "Main" }, { "id": 2, "name": "Empty" }]),
+                    )),
+                    ("/api/datasources", _) => Ok(Some(json!([]))),
+                    ("/api/search", Some("1")) if populated => {
+                        Ok(Some(json!([{ "uid": "abc", "title": "CPU" }])))
+                    }
+                    ("/api/search", _) => Ok(Some(json!([]))),
+                    ("/api/dashboards/uid/abc", _) => {
+                        Ok(Some(json!({"dashboard": {"uid": "abc", "title": "CPU"}})))
+                    }
+                    ("/api/dashboards/uid/abc/permissions", _) => Ok(Some(json!([]))),
+                    _ => Err(test_support::message(format!("unexpected path {path}"))),
+                }
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(count, usize::from(populated));
+        let metadata: Value = serde_json::from_str(
+            &fs::read_to_string(args.output_dir.join("export-metadata.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(metadata["orgCount"], 2);
+        assert_eq!(metadata["orgs"][1]["orgId"], "2");
+        assert_eq!(metadata["orgs"][1]["dashboardCount"], 0);
+        assert!(args.output_dir.join("org_2_Empty/index.json").is_file());
+    }
+}
+
+#[test]
+fn all_org_export_rejects_orphaned_org_directory_before_writing() {
+    let temp = tempdir().unwrap();
+    let mut args = make_history_only_export_args(temp.path().join("export"), None, true, true);
+    args.include_history = false;
+    let stale = args.output_dir.join("org_9_Deleted/raw/stale.json");
+    fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    fs::write(&stale, "old dashboard").unwrap();
+    let result = export_dashboards_with_request(
+        |_, path, _, _| match path {
+            "/api/orgs" => Ok(Some(json!([{ "id": 1, "name": "Main" }]))),
+            "/api/datasources" | "/api/search" => Ok(Some(json!([]))),
+            _ => Err(test_support::message(format!("unexpected path {path}"))),
+        },
+        &args,
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read_to_string(stale).unwrap(), "old dashboard");
+    assert!(!args.output_dir.join("org_1_Main").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn all_org_export_rejects_linked_current_org_before_writing() {
+    let temp = tempdir().unwrap();
+    let mut args = make_history_only_export_args(temp.path().join("export"), None, true, true);
+    args.include_history = false;
+    let other = temp.path().join("other");
+    fs::create_dir(&other).unwrap();
+    fs::create_dir(&args.output_dir).unwrap();
+    std::os::unix::fs::symlink(&other, args.output_dir.join("org_1_Main")).unwrap();
+    let result = export_dashboards_with_request(
+        |_, path, _, _| match path {
+            "/api/orgs" => Ok(Some(json!([{ "id": 1, "name": "Main" }]))),
+            "/api/datasources" | "/api/search" => Ok(Some(json!([]))),
+            _ => Err(test_support::message(format!("unexpected path {path}"))),
+        },
+        &args,
+    );
+    assert!(result.is_err());
+    assert_eq!(fs::read_dir(other).unwrap().count(), 0);
+}
+
+#[test]
+fn all_org_export_without_orgs_writes_empty_root_bundle() {
+    let temp = tempdir().unwrap();
+    let args = make_history_only_export_args(temp.path().join("export"), None, true, true);
+    let count = export_dashboards_with_request(
+        |_, path, _, _| match path {
+            "/api/orgs" => Ok(Some(json!([]))),
+            _ => Err(test_support::message(format!("unexpected path {path}"))),
+        },
+        &args,
+    )
+    .unwrap();
+    assert_eq!(count, 0);
+    let index: Value =
+        serde_json::from_str(&fs::read_to_string(args.output_dir.join("index.json")).unwrap())
+            .unwrap();
+    let metadata: Value = serde_json::from_str(
+        &fs::read_to_string(args.output_dir.join("export-metadata.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(index["items"], json!([]));
+    assert_eq!(metadata["orgCount"], 0);
+}
+
+#[test]
 fn export_dashboards_with_request_all_orgs_aggregates_results() {
     let temp = tempdir().unwrap();
     let args = ExportArgs {
@@ -1231,6 +1341,71 @@ fn export_dashboards_with_request_include_history_respects_overwrite() {
 }
 
 #[test]
+fn overwrite_rejects_colliding_dashboard_paths_before_writing() {
+    let root = tempdir().unwrap();
+    let mut args = make_history_only_export_args(root.path().into(), None, false, true);
+    args.flat = true;
+    args.include_history = false;
+    let result = export_dashboards_with_request(
+        |_, path, _, _| {
+            Ok(Some(match path {
+                "/api/org" => json!({"id":1,"name":"Main"}),
+                "/api/search" => {
+                    json!([{"uid":"cpu_main","title":"CPU"},{"uid":"cpu__main","title":"Other"}])
+                }
+                "/api/datasources" => json!([]),
+                p if p.ends_with("/permissions") => json!([]),
+                p if p.starts_with("/api/dashboards/uid/") => {
+                    json!({"dashboard":{"uid":p.rsplit('/').next().unwrap(),"title":"CPU"}})
+                }
+                _ => panic!("unexpected {path}"),
+            }))
+        },
+        &args,
+    );
+    assert!(result.unwrap_err().to_string().contains("same export path"));
+    assert!(!root.path().join("raw/cpu_main.json").exists());
+}
+
+#[test]
+fn failed_history_overwrite_keeps_the_previous_backup() {
+    let root = tempdir().unwrap();
+    let output = root.path().join("backup");
+    let dir = output.join("history/cpu-main");
+    fs::create_dir_all(dir.join("v21.history.json")).unwrap();
+    fs::write(dir.join("v20.history.json"), "old").unwrap();
+    let args = make_history_only_export_args(output, None, false, true);
+    let result = export_dashboards_with_request(
+        |_, path, _, _| {
+            Ok(Some(match path {
+                "/api/org" => json!({"id":1,"name":"Main"}),
+                "/api/search" => json!([{"uid":"cpu-main","title":"CPU","folderTitle":"General"}]),
+                "/api/datasources"
+                | "/api/dashboards/uid/cpu-main/permissions"
+                | "/api/folders/general/permissions" => json!([]),
+                "/api/folders/general" => json!({"uid":"general","title":"General"}),
+                "/api/dashboards/uid/cpu-main" => {
+                    json!({"dashboard":{"id":7,"uid":"cpu-main","title":"CPU","version":21}})
+                }
+                "/api/dashboards/uid/cpu-main/versions" => {
+                    json!([{"version":21,"created":"2026-04-02T12:00:00Z","createdBy":"ops","message":"new"}])
+                }
+                "/api/dashboards/uid/cpu-main/versions/21" => {
+                    json!({"data":{"uid":"cpu-main","title":"CPU","version":21}})
+                }
+                _ => panic!("unexpected {path}"),
+            }))
+        },
+        &args,
+    );
+    assert!(result.is_err());
+    assert_eq!(
+        fs::read_to_string(dir.join("v20.history.json")).unwrap(),
+        "old"
+    );
+}
+
+#[test]
 fn export_dashboards_with_request_include_history_overwrite_removes_stale_version_files() {
     let temp = tempdir().unwrap();
     let output_dir = temp.path().join("current");
@@ -1241,6 +1416,11 @@ fn export_dashboards_with_request_include_history_overwrite_removes_stale_versio
     )
     .unwrap();
     fs::write(output_dir.join("history/cpu-main/notes.txt"), "keep\n").unwrap();
+    fs::write(
+        output_dir.join("history/cpu-main/vendor.history.json"),
+        "keep\n",
+    )
+    .unwrap();
     let args = make_history_only_export_args(output_dir.clone(), None, false, true);
 
     let count = export_dashboards_with_request(
@@ -1281,6 +1461,9 @@ fn export_dashboards_with_request_include_history_overwrite_removes_stale_versio
         .join("history/cpu-main/v21.history.json")
         .is_file());
     assert!(output_dir.join("history/cpu-main/notes.txt").is_file());
+    assert!(output_dir
+        .join("history/cpu-main/vendor.history.json")
+        .is_file());
 }
 
 #[test]

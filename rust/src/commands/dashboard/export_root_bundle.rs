@@ -1,4 +1,5 @@
 use serde::Serialize;
+#[cfg(test)]
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::Path;
@@ -36,14 +37,13 @@ struct RootExportVariantsView<'a> {
 }
 
 fn write_json_document_streaming<T: Serialize>(payload: &T, output_path: &Path) -> Result<()> {
-    if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let file = fs::File::create(output_path)?;
-    let mut writer = BufWriter::new(file);
-    serde_json::to_writer_pretty(&mut writer, payload)?;
-    writer.write_all(b"\n")?;
-    Ok(())
+    super::super::files::write_dashboard_artifact(output_path, true, |file| {
+        let mut writer = BufWriter::new(file);
+        serde_json::to_writer_pretty(&mut writer, payload)?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+        Ok(())
+    })
 }
 
 pub(super) fn write_all_orgs_root_export_bundle(
@@ -97,6 +97,26 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
     use tempfile::tempdir;
+
+    #[test]
+    fn failed_serialization_preserves_existing_root_index() {
+        struct FailingDocument;
+        impl Serialize for FailingDocument {
+            fn serialize<S: serde::Serializer>(
+                &self,
+                _serializer: S,
+            ) -> std::result::Result<S::Ok, S::Error> {
+                Err(serde::ser::Error::custom("injected serialization failure"))
+            }
+        }
+
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("index.json");
+        fs::write(&path, b"previous index\n").unwrap();
+        assert!(write_json_document_streaming(&FailingDocument, &path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"previous index\n");
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn write_all_orgs_root_export_bundle_streams_root_index_without_changing_shape() {

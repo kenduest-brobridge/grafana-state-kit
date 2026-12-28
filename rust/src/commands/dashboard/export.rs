@@ -6,6 +6,8 @@
 //! - Build dashboard export metadata/index artifacts and stream operator-facing progress/output.
 use reqwest::Method;
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
+use std::path::Path;
 
 use crate::common::{encode_resource_path_segment, message, value_as_object, Result};
 use crate::grafana_api::DashboardResourceClient;
@@ -53,6 +55,39 @@ use self::export_support::{
 
 const HISTORY_VERSION_FETCH_CONCURRENCY: usize = 8;
 
+fn check_all_orgs_output_dir(output_dir: &Path, orgs: &[Map<String, Value>]) -> Result<()> {
+    let expected: BTreeSet<_> = orgs
+        .iter()
+        .map(|org| build_all_orgs_output_dir(output_dir, org))
+        .collect();
+    let entries = match std::fs::read_dir(output_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if !entry.file_name().to_string_lossy().starts_with("org_") {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            return Err(message(format!(
+                "Cannot export dashboards through a linked organization directory: {}.",
+                path.display()
+            )));
+        }
+        if kind.is_dir() && !expected.contains(&path) {
+            return Err(message(format!(
+                "Cannot export all organizations over an existing directory for an absent or renamed organization: {}. Use an empty output directory.",
+                path.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn export_dashboards_with_request<F>(
     mut request_json: F,
     args: &ExportArgs,
@@ -66,7 +101,11 @@ where
         let mut root_items = Vec::new();
         let mut root_folders = Vec::new();
         let mut org_summaries = Vec::new();
-        for org in list_orgs_with_request(&mut request_json)? {
+        let orgs = list_orgs_with_request(&mut request_json)?;
+        if !args.dry_run {
+            check_all_orgs_output_dir(&args.output_dir, &orgs)?;
+        }
+        for org in orgs {
             let org_id = org_id_value(&org)?;
             let scope_result = export_dashboards_in_scope_with_request(
                 &mut request_json,
@@ -83,7 +122,7 @@ where
                 org_summaries.push(org_summary);
             }
         }
-        if !args.dry_run && !root_items.is_empty() {
+        if !args.dry_run {
             write_all_orgs_root_export_bundle(
                 &args.output_dir,
                 &root_items,
@@ -137,7 +176,11 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
         let mut root_items = Vec::new();
         let mut root_folders = Vec::new();
         let mut org_summaries = Vec::new();
-        for org in admin_dashboard.list_orgs()? {
+        let orgs = admin_dashboard.list_orgs()?;
+        if !args.dry_run {
+            check_all_orgs_output_dir(&args.output_dir, &orgs)?;
+        }
+        for org in orgs {
             let org_id = org_id_value(&org)?;
             let org_client = build_http_client_for_org_from_api(&admin_api, org_id)?;
             let permission_fetcher = |target: &PermissionExportTarget| {
@@ -166,7 +209,7 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
                 org_summaries.push(org_summary);
             }
         }
-        if !args.dry_run && !root_items.is_empty() {
+        if !args.dry_run {
             write_all_orgs_root_export_bundle(
                 &args.output_dir,
                 &root_items,
@@ -370,6 +413,98 @@ mod export_tests {
                 "/api/library-elements/shared%2Fmain%3ForgId%3D2%23frag%20%25one".to_string()
             )]
         );
+    }
+
+    fn validation_export_args(output_dir: std::path::PathBuf) -> ExportArgs {
+        ExportArgs {
+            common: make_common_args("http://127.0.0.1:3000".to_string()),
+            output_dir,
+            run: None,
+            run_id: None,
+            page_size: 500,
+            org_id: None,
+            all_orgs: false,
+            flat: false,
+            overwrite: true,
+            without_dashboard_raw: true,
+            without_dashboard_prompt: false,
+            without_dashboard_provisioning: true,
+            include_history: false,
+            native: false,
+            portable_v2: false,
+            single: Default::default(),
+            resource_format: crate::dashboard::DashboardResourceFormat::None,
+            resource_namespace: None,
+            provisioning_provider_name: "grafana-utils-dashboards".to_string(),
+            provisioning_provider_org_id: None,
+            provisioning_provider_path: None,
+            provisioning_provider_disable_deletion: false,
+            provisioning_provider_allow_ui_updates: false,
+            provisioning_provider_update_interval_seconds: 30,
+            dry_run: false,
+            progress: false,
+            verbose: false,
+        }
+    }
+
+    #[test]
+    fn export_rejects_dashboard_response_with_wrong_or_missing_uid() {
+        for dashboard in [
+            json!({"uid": "other", "title": "Other"}),
+            json!({"title": "Missing"}),
+            json!(null),
+        ] {
+            let temp = tempdir().unwrap();
+            let args = validation_export_args(temp.path().join("dashboards"));
+            let result = export_dashboards_with_request(
+                |_, path, _, _| match path {
+                    "/api/org" => Ok(Some(json!({"id": 1, "name": "Main Org"}))),
+                    "/api/datasources" => Ok(Some(json!([]))),
+                    "/api/search" => Ok(Some(
+                        json!([{"uid": "expected", "title": "Expected", "folderTitle": "General"}]),
+                    )),
+                    "/api/dashboards/uid/expected" => Ok(Some(json!({"dashboard": dashboard}))),
+                    _ => Err(crate::common::message(format!("unexpected request {path}"))),
+                },
+                &args,
+            );
+            assert!(result.is_err(), "accepted dashboard: {dashboard}");
+            assert!(!args
+                .output_dir
+                .join("prompt/General/expected.json")
+                .exists());
+        }
+    }
+
+    #[test]
+    fn flat_export_preserves_dashboard_uid_colliding_with_index() {
+        let temp = tempdir().unwrap();
+        let mut args = validation_export_args(temp.path().join("dashboards"));
+        args.flat = true;
+        let result = export_dashboards_with_request(
+            |_, path, _, _| match path {
+                "/api/org" => Ok(Some(json!({"id": 1, "name": "Main Org"}))),
+                "/api/datasources" => Ok(Some(json!([]))),
+                "/api/search" => Ok(Some(
+                    json!([{"uid": "index", "title": "Index", "folderTitle": "General"}]),
+                )),
+                "/api/dashboards/uid/index" => Ok(Some(
+                    json!({"dashboard": {"uid": "index", "title": "Index"}}),
+                )),
+                _ => Err(crate::common::message(format!("unexpected request {path}"))),
+            },
+            &args,
+        );
+        assert_eq!(result.unwrap(), 1);
+        let dashboard: Value = serde_json::from_slice(
+            &fs::read(args.output_dir.join("prompt/dashboard~index.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(dashboard["uid"], "index");
+        let index: Value =
+            serde_json::from_slice(&fs::read(args.output_dir.join("prompt/index.json")).unwrap())
+                .unwrap();
+        assert!(index.is_array());
     }
 
     #[test]

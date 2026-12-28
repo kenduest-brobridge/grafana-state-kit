@@ -1,5 +1,4 @@
 use serde::Serialize;
-use std::fs;
 use std::path::Path;
 
 use crate::common::{message, Result};
@@ -69,21 +68,14 @@ pub(super) fn write_yaml_document<T: Serialize>(
     output_path: &Path,
     overwrite: bool,
 ) -> Result<()> {
-    if output_path.exists() && !overwrite {
-        return Err(message(format!(
-            "Refusing to overwrite existing file: {}. Use --overwrite.",
-            output_path.display()
-        )));
-    }
-    if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
     let rendered = serde_yaml::to_string(payload).map_err(|error| {
         message(format!(
             "Failed to serialize YAML document for {}: {error}",
             output_path.display()
         ))
     })?;
-    fs::write(output_path, rendered)?;
-    Ok(())
+    super::super::files::write_dashboard_artifact(output_path, overwrite, |file| {
+        std::io::Write::write_all(file, rendered.as_bytes())?;
+        Ok(())
+    })
 }

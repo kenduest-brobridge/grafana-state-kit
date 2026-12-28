@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::common::{message, object_field, string_field, tool_version, value_as_object, Result};
+use crate::common::{message, string_field, tool_version, value_as_object, Result};
 use crate::export_metadata::{build_export_metadata_common, EXPORT_BUNDLE_KIND_ROOT};
 
 pub(crate) use source::{
@@ -54,19 +54,34 @@ pub(crate) fn discover_dashboard_files(input_dir: &Path) -> Result<Vec<PathBuf>>
     }
 
     let mut files = Vec::new();
-    collect_json_files(input_dir, &mut files)?;
-    files.retain(|path| {
-        let file_name = path.file_name().and_then(|name| name.to_str());
-        file_name != Some("index.json")
-            && file_name != Some("_folder.json")
-            && file_name != Some(EXPORT_METADATA_FILENAME)
-            && file_name != Some(FOLDER_INVENTORY_FILENAME)
-            && file_name != Some(DATASOURCE_INVENTORY_FILENAME)
-            && file_name != Some(DASHBOARD_PERMISSION_BUNDLE_FILENAME)
-    });
+    collect_dashboard_json_files(input_dir, &mut files)?;
     files.sort();
 
     if files.is_empty() {
+        let metadata_dir =
+            if input_dir.file_name().and_then(|name| name.to_str()) == Some("dashboards") {
+                input_dir.parent().unwrap_or(input_dir)
+            } else {
+                input_dir
+            };
+        let metadata_path = metadata_dir.join(EXPORT_METADATA_FILENAME);
+        let index_path = metadata_dir.join("index.json");
+        if !metadata_path.is_symlink()
+            && !index_path.is_symlink()
+            && metadata_path.is_file()
+            && index_path.is_file()
+        {
+            let metadata = load_export_metadata(metadata_dir, None)?;
+            let index: Value = serde_json::from_str(&fs::read_to_string(index_path)?)?;
+            if metadata.as_ref().is_some_and(|m| {
+                m.dashboard_count == 0
+                    && m.index_file == "index.json"
+                    && matches!(m.variant.as_str(), "raw" | "provisioning")
+            }) && index.as_array().is_some_and(Vec::is_empty)
+            {
+                return Ok(files);
+            }
+        }
         return Err(message(format!(
             "No dashboard JSON files found in {}",
             input_dir.display()
@@ -264,18 +279,64 @@ pub(crate) fn load_export_metadata(
     Ok(Some(metadata))
 }
 
-fn collect_json_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+// Older exports can use an inventory filename for a dashboard with the same UID.
+fn is_dashboard_sidecar(path: &Path) -> Result<bool> {
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if !matches!(
+        name,
+        "index.json"
+            | "_folder.json"
+            | EXPORT_METADATA_FILENAME
+            | FOLDER_INVENTORY_FILENAME
+            | DATASOURCE_INVENTORY_FILENAME
+            | DASHBOARD_PERMISSION_BUNDLE_FILENAME
+    ) && !name.ends_with(".history.json")
+    {
+        return Ok(false);
+    }
+    let value: Value = serde_json::from_slice(&fs::read(path)?)
+        .map_err(|err| message(format!("Invalid JSON in {}: {err}", path.display())))?;
+    if name.ends_with(".history.json") {
+        return Ok(value["kind"] == "grafana-util-dashboard-history-export");
+    }
+    if value["kind"] == "Dashboard" || value["dashboard"].is_object() {
+        return Ok(false);
+    }
+    Ok(!(value["uid"].is_string() && value["title"].is_string() && value.get("kind").is_none()))
+}
+
+pub(super) fn collect_dashboard_json_files(root: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
+    // Inside a dashboard lane, history can be a Grafana folder.
+    let canonical = fs::canonicalize(root)?;
+    let lane = matches!(
+        canonical.file_name().and_then(|n| n.to_str()),
+        Some("objects" | "raw" | "dashboards")
+    );
+    collect_json_files(root, files, !lane)
+}
+
+fn collect_json_files(root: &Path, files: &mut Vec<PathBuf>, skip_history: bool) -> Result<()> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let path = entry.path();
-        if path.is_dir() {
-            if path.file_name().and_then(|value| value.to_str()) == Some("history") {
-                continue;
-            }
-            collect_json_files(&path, files)?;
-            continue;
+        let kind = entry.file_type()?;
+        if kind.is_symlink() {
+            return Err(message(format!(
+                "Dashboard discovery does not follow symbolic links: {}",
+                path.display()
+            )));
         }
-        if path.extension().and_then(|value| value.to_str()) == Some("json") {
+        if kind.is_dir() {
+            if !skip_history || entry.file_name() != "history" {
+                collect_json_files(&path, files, false)?;
+            }
+        } else if kind.is_file()
+            && path.extension().and_then(|value| value.to_str()) == Some("json")
+            && !is_dashboard_sidecar(&path)?
+        {
             files.push(path);
         }
     }
@@ -359,6 +420,20 @@ pub(super) fn check_restore_input(document: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(super) fn dashboard_folder_uid(document: &Value) -> Result<Option<&str>> {
+    let meta = document
+        .get("meta")
+        .map(|value| value_as_object(value, "Expected dashboard meta to be an object."))
+        .transpose()?;
+    match meta.and_then(|meta| meta.get("folderUid")) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(uid)) => Ok(Some(uid)),
+        Some(_) => Err(message(
+            "Expected dashboard meta.folderUid to be a string or null.",
+        )),
+    }
+}
+
 pub(crate) fn build_import_payload(
     document: &Value,
     folder_uid_override: Option<&str>,
@@ -382,12 +457,9 @@ pub(crate) fn build_import_payload(
     let mut dashboard = dashboard.clone();
     dashboard.insert("id".to_string(), Value::Null);
 
-    let folder_uid = folder_uid_override.map(str::to_owned).or_else(|| {
-        object_field(document_object, "meta")
-            .and_then(|meta| meta.get("folderUid"))
-            .and_then(Value::as_str)
-            .map(str::to_owned)
-    });
+    let folder_uid = folder_uid_override
+        .or(dashboard_folder_uid(document)?)
+        .map(str::to_owned);
 
     let mut payload = Map::new();
     payload.insert("dashboard".to_string(), Value::Object(dashboard));
@@ -440,21 +512,88 @@ pub(crate) fn extract_dashboard_object(
 /// write dashboard.
 pub(crate) fn write_dashboard(payload: &Value, output_path: &Path, overwrite: bool) -> Result<()> {
     let rendered = serde_json::to_string_pretty(payload)? + "\n";
-    crate::common::write_artifact_bytes(output_path, rendered.as_bytes(), overwrite, || {
-        message(format!(
-            "Refusing to overwrite existing file: {}. Use --overwrite.",
-            output_path.display()
-        ))
+    write_dashboard_artifact(output_path, overwrite, |file| {
+        std::io::Write::write_all(file, rendered.as_bytes())?;
+        Ok(())
     })
+}
+
+pub(crate) fn write_dashboard_artifact(
+    output_path: &Path,
+    overwrite: bool,
+    write: impl FnOnce(&mut fs::File) -> Result<()>,
+) -> Result<()> {
+    let existing = if overwrite {
+        match fs::symlink_metadata(output_path) {
+            Ok(metadata) => {
+                if !metadata.file_type().is_file() || metadata.permissions().readonly() {
+                    return Err(message(format!(
+                        "Refusing to replace non-regular or read-only file: {}",
+                        output_path.display()
+                    )));
+                }
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    if metadata.nlink() > 1 {
+                        return Err(message(format!(
+                            "Refusing to replace hard-linked file: {}",
+                            output_path.display()
+                        )));
+                    }
+                }
+                Some(metadata)
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        None
+    };
+    let parent = output_path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o666));
+    }
+    let mut file = builder.tempfile_in(parent)?;
+    if let Some(metadata) = existing {
+        file.as_file().set_permissions(metadata.permissions())?;
+    }
+    write(file.as_file_mut())?;
+    file.as_file().sync_all()?;
+    let result = if overwrite {
+        file.persist(output_path)
+    } else {
+        file.persist_noclobber(output_path)
+    };
+    result.map_err(|error| {
+        if !overwrite && error.error.kind() == std::io::ErrorKind::AlreadyExists {
+            message(format!(
+                "Refusing to overwrite existing file: {}. Use --overwrite.",
+                output_path.display()
+            ))
+        } else {
+            error.error.into()
+        }
+    })?;
+    Ok(())
 }
 
 /// write json document.
 pub(crate) fn write_json_document<T: Serialize>(payload: &T, output_path: &Path) -> Result<()> {
-    if let Some(parent) = output_path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::write(output_path, serde_json::to_string_pretty(payload)? + "\n")?;
-    Ok(())
+    write_dashboard_artifact(output_path, true, |file| {
+        let mut writer = std::io::BufWriter::new(file);
+        serde_json::to_writer_pretty(&mut writer, payload)?;
+        std::io::Write::write_all(&mut writer, b"\n")?;
+        std::io::Write::flush(&mut writer)?;
+        Ok(())
+    })
 }
 
 /// Purpose: implementation note.
@@ -587,4 +726,62 @@ pub(crate) fn load_datasource_inventory(
     }
     let raw = fs::read_to_string(&datasource_inventory_path)?;
     serde_json::from_str(&raw).map_err(Into::into)
+}
+
+#[cfg(test)]
+mod write_artifact_tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn failed_write_preserves_existing_file_and_removes_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboard.json");
+        fs::write(&path, b"old contents").unwrap();
+        let result = write_dashboard_artifact(&path, true, |file| {
+            file.write_all(b"partial")?;
+            Err(message("injected write failure"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old contents");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn no_overwrite_preserves_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboard.json");
+        fs::write(&path, b"old contents").unwrap();
+        let result = write_dashboard_artifact(&path, false, |file| {
+            file.write_all(b"new contents")?;
+            Ok(())
+        });
+        assert!(result.unwrap_err().to_string().contains("Use --overwrite"));
+        assert_eq!(fs::read(&path).unwrap(), b"old contents");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overwrite_rejects_symlinks_and_read_only_files() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dashboard.json");
+        let link = dir.path().join("link.json");
+        fs::write(&path, b"old contents").unwrap();
+        symlink(&path, &link).unwrap();
+        assert!(write_dashboard_artifact(&link, true, |_| Ok(())).is_err());
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let hard_link = dir.path().join("hard-link.json");
+        fs::hard_link(&path, &hard_link).unwrap();
+        assert!(write_dashboard_artifact(&path, true, |_| Ok(())).is_err());
+        fs::remove_file(hard_link).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(write_dashboard_artifact(&path, true, |_| Ok(())).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"old contents");
+    }
 }

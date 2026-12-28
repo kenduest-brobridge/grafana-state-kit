@@ -1,5 +1,6 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::path::{Path, PathBuf};
 
 use reqwest::Method;
 use serde_json::{Map, Value};
@@ -43,6 +44,9 @@ use super::{
 
 #[path = "export_scope/document_write.rs"]
 mod document_write;
+#[cfg(test)]
+#[path = "export_scope/resource_empty_tests.rs"]
+mod resource_empty_tests;
 
 use document_write::write_history_document;
 
@@ -76,8 +80,29 @@ fn single_version_history_document(
     }
 }
 
-fn clean_stale_history_version_files(history_dir: &std::path::Path, uid: &str) -> Result<()> {
-    let version_dir = history_dir.join(crate::common::sanitize_path_component(uid));
+fn reserve_export_path(
+    paths: &mut BTreeMap<PathBuf, String>,
+    path: &Path,
+    uid: &str,
+) -> Result<()> {
+    let key = if cfg!(any(target_os = "macos", windows)) {
+        PathBuf::from(path.to_string_lossy().to_ascii_lowercase())
+    } else {
+        path.to_owned()
+    };
+    if let Some(previous) = paths.insert(key, uid.to_owned()) {
+        return Err(message(format!(
+            "Dashboards {previous:?} and {uid:?} use the same export path: {}. Export them separately.",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn clean_stale_history_version_files(
+    version_dir: &std::path::Path,
+    retained: &[DashboardHistoryExportVersion],
+) -> Result<()> {
     if !version_dir.is_dir() {
         return Ok(());
     }
@@ -90,7 +115,17 @@ fn clean_stale_history_version_files(history_dir: &std::path::Path, uid: &str) -
         let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
             continue;
         };
-        if name.starts_with('v') && name.ends_with(".history.json") {
+        let Some(version) = name
+            .strip_prefix('v')
+            .and_then(|s| s.strip_suffix(".history.json"))
+            .and_then(|s| s.parse::<i64>().ok())
+        else {
+            continue;
+        };
+        if version > 0
+            && name == format!("v{version}.history.json")
+            && !retained.iter().any(|v| v.version == version)
+        {
             fs::remove_file(path)?;
         }
     }
@@ -309,16 +344,58 @@ where
     let datasource_catalog = build_datasource_catalog(&datasource_list);
 
     let summaries = list_dashboard_summaries_with_request(&mut scoped_request, args.page_size)?;
-    if summaries.is_empty() {
-        return Ok(ScopeExportResult {
-            exported_count: 0,
-            root_index: None,
-            org_summary: None,
-        });
+    if summaries.is_empty() && !args.dry_run {
+        for directory in [
+            &raw_dir,
+            &prompt_dir,
+            &provisioning_dashboards_dir,
+            &resource_v1_objects_dir,
+            &resource_v2_objects_dir,
+        ] {
+            if directory.is_dir() {
+                let mut existing = Vec::new();
+                super::super::files::collect_dashboard_json_files(directory, &mut existing)?;
+                if !existing.is_empty() {
+                    return Err(message(format!(
+                        "Cannot export an empty dashboard set over existing dashboard files in {}. Use an empty output directory.",
+                        directory.display()
+                    )));
+                }
+            }
+        }
     }
     let summaries = attach_dashboard_org_metadata(&summaries, &current_org);
     let folder_inventory = collect_folder_inventory_with_request(&mut scoped_request, &summaries)?;
     let folder_paths_by_key = build_folder_paths_by_inventory_key(&folder_inventory);
+    // Check known destinations before --overwrite can replace an earlier dashboard.
+    let mut paths = BTreeMap::new();
+    for summary in &summaries {
+        let uid = string_field(summary, "uid", "");
+        if uid.is_empty() {
+            continue;
+        }
+        if !args.without_dashboard_raw || !args.without_dashboard_prompt {
+            let folder = export_folder_inventory_key(summary)
+                .and_then(|key| folder_paths_by_key.get(&key))
+                .map(String::as_str);
+            let base = if args.without_dashboard_raw {
+                &prompt_dir
+            } else {
+                &raw_dir
+            };
+            let path = build_output_path_with_folder_path(base, summary, folder, args.flat);
+            reserve_export_path(&mut paths, &path, &uid)?;
+        }
+        if !args.without_dashboard_provisioning {
+            let path = build_output_path(&provisioning_dashboards_dir, summary, false);
+            reserve_export_path(&mut paths, &path, &uid)?;
+        }
+        if args.include_history {
+            let path = history_dir.join(crate::common::sanitize_path_component(&uid));
+            reserve_export_path(&mut paths, &path, &uid)?;
+        }
+    }
+    paths.clear();
     let permission_documents = if args.without_dashboard_raw || args.dry_run {
         Vec::new()
     } else if let Some(permission_fetcher) = permission_fetcher {
@@ -354,6 +431,11 @@ where
             );
         }
         let payload = fetch_dashboard_with_request(&mut scoped_request, &uid)?;
+        if payload["dashboard"]["uid"].as_str() != Some(uid.as_str()) {
+            return Err(message(format!(
+                "Classic dashboard UID does not match requested UID `{uid}`."
+            )));
+        }
         let ownership = collect_dashboard_ownership_provenance(&payload)?;
         let (source_names, source_uids) =
             collect_dashboard_source_metadata(&payload, &datasource_catalog)?;
@@ -378,8 +460,11 @@ where
                     &payload,
                 )?,
             };
-            if !args.dry_run && args.overwrite {
-                clean_stale_history_version_files(&history_dir, &uid)?;
+            let version_dir = history_dir.join(crate::common::sanitize_path_component(&uid));
+            if !args.dry_run && (history_dir.is_symlink() || version_dir.is_symlink()) {
+                return Err(message(format!(
+                    "Refusing symbolic link in dashboard history path for {uid:?}."
+                )));
             }
             for version in &history_document.versions {
                 let history_path =
@@ -399,6 +484,9 @@ where
                         format_export_verbose_line("history", &uid, &history_path, args.dry_run)
                     );
                 }
+            }
+            if !args.dry_run && args.overwrite && !history_document.versions.is_empty() {
+                clean_stale_history_version_files(&version_dir, &history_document.versions)?;
             }
         }
         let mut item = build_dashboard_index_item(&summary, &uid);
@@ -494,6 +582,7 @@ where
                         &folder_paths_by_key,
                         &current_org_id,
                     );
+                reserve_export_path(&mut paths, &resource_path, &resource_name)?;
                 if !args.dry_run {
                     write_dashboard(&resource, &resource_path, args.overwrite)?;
                 }
@@ -805,7 +894,50 @@ fn export_resource_only_dashboards_in_scope(
     let mut resource_v2_index_items = Vec::new();
     let folder_paths_by_key = std::collections::BTreeMap::new();
 
+    if !args.dry_run {
+        for (lane, resources) in &resource_exports {
+            let objects_dir = scope_output_dir
+                .join(lane.dir_name)
+                .join(RESOURCE_OBJECTS_SUBDIR);
+            if objects_dir.is_dir() {
+                let mut existing = Vec::new();
+                super::super::files::collect_dashboard_json_files(&objects_dir, &mut existing)?;
+                let mut expected = BTreeMap::new();
+                for (index, resource) in resources.iter().enumerate() {
+                    let resource = dashboard_resource_export_document(
+                        resource,
+                        *lane,
+                        args.resource_namespace.as_deref().unwrap_or_default(),
+                        args.portable_v2,
+                    )?;
+                    let (path, name, _, _) = build_resource_output_path(
+                        &objects_dir,
+                        &resource,
+                        &format!("dashboard-{}", index + 1),
+                        &folder_paths_by_key,
+                        current_org_id,
+                    );
+                    reserve_export_path(&mut expected, &path, &name)?;
+                }
+                if existing.iter().any(|path| {
+                    let key = if cfg!(any(target_os = "macos", windows)) {
+                        PathBuf::from(path.to_string_lossy().to_ascii_lowercase())
+                    } else {
+                        path.clone()
+                    };
+                    !expected.contains_key(&key)
+                }) {
+                    return Err(message(format!(
+                        "Cannot export over stale dashboard files in {}. Use an empty output directory.",
+                        objects_dir.display()
+                    )));
+                }
+            }
+        }
+    }
+
     for (lane, resources) in &resource_exports {
+        let mut paths = BTreeMap::new();
         let objects_dir = scope_output_dir
             .join(lane.dir_name)
             .join(RESOURCE_OBJECTS_SUBDIR);
@@ -828,6 +960,7 @@ fn export_resource_only_dashboards_in_scope(
                     &folder_paths_by_key,
                     current_org_id,
                 );
+            reserve_export_path(&mut paths, &resource_path, &resource_name)?;
             if !args.dry_run {
                 write_dashboard(&resource, &resource_path, args.overwrite)?;
             }

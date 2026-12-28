@@ -30,6 +30,39 @@ fn discover_dashboard_files_rejects_combined_export_root() {
 }
 
 #[test]
+fn classic_discovery_keeps_dashboards_named_like_inventory_and_history() {
+    let root = tempdir().unwrap();
+    let raw = root.path().join("raw");
+    let nested = raw.join("history");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(raw.join("index.json"), "[]").unwrap();
+    fs::write(
+        nested.join("v1.history.json"),
+        r#"{"kind":"grafana-util-dashboard-history-export"}"#,
+    )
+    .unwrap();
+    let mut expected = Vec::new();
+    for uid in [
+        "index",
+        "folders",
+        "permissions",
+        "datasources",
+        "export-metadata",
+        "cpu",
+    ] {
+        let path = nested.join(format!("{uid}.json"));
+        fs::write(
+            &path,
+            json!({"uid":uid,"title":"CPU","panels":[]}).to_string(),
+        )
+        .unwrap();
+        expected.push(path);
+    }
+    expected.sort();
+    assert_eq!(discover_dashboard_files(&raw).unwrap(), expected);
+}
+
+#[test]
 fn discover_dashboard_files_ignores_export_metadata() {
     let temp = tempdir().unwrap();
     fs::create_dir_all(temp.path().join("raw/subdir")).unwrap();

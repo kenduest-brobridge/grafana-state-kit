@@ -15,6 +15,7 @@ use super::super::{
     build_export_metadata, DashboardResourceFormat, DashboardResourceIndexEntry, ExportMetadata,
     RESOURCE_V1_EXPORT_SUBDIR, RESOURCE_V2_EXPORT_SUBDIR,
 };
+use super::export_paths::dashboard_file_name;
 
 #[path = "export_resource/portable_v2.rs"]
 mod portable_v2;
@@ -166,7 +167,10 @@ where
                     lane.api_version
                 ))
             })?;
-        resources.extend(items.iter().cloned());
+        for item in items {
+            validate_collection_resource(item, lane, namespace)?;
+            resources.push(item.clone());
+        }
         continuation = crate::grafana_api::collection_continue(&object)?.map(str::to_string);
         let Some(token) = continuation.as_ref() else {
             break;
@@ -178,6 +182,35 @@ where
         }
     }
     Ok(resources)
+}
+
+fn validate_collection_resource(
+    resource: &Value,
+    lane: ResourceExportLane,
+    namespace: &str,
+) -> Result<()> {
+    let metadata = resource.get("metadata").and_then(Value::as_object);
+    let name = metadata
+        .and_then(|value| value.get("name"))
+        .and_then(Value::as_str);
+    if name.is_none_or(|value| value.trim().is_empty())
+        || resource.get("spec").and_then(Value::as_object).is_none()
+        || resource
+            .get("apiVersion")
+            .is_some_and(|value| value.as_str() != Some(lane.api_version))
+        || resource
+            .get("kind")
+            .is_some_and(|value| value.as_str() != Some("Dashboard"))
+        || metadata
+            .and_then(|value| value.get("namespace"))
+            .is_some_and(|value| value.as_str() != Some(namespace))
+    {
+        return Err(message(format!(
+            "Invalid dashboard resource in {} collection for namespace `{namespace}`.",
+            lane.api_version
+        )));
+    }
+    Ok(())
 }
 
 fn dashboard_resource_collection_object(
@@ -331,7 +364,7 @@ pub(crate) fn build_resource_output_path(
             .cloned()
             .unwrap_or_default()
     };
-    let file_name = format!("{}.json", sanitize_path_component(&name));
+    let file_name = dashboard_file_name(&name);
     let path = if folder_path.trim().is_empty() {
         objects_dir.join(&file_name)
     } else {
@@ -406,6 +439,19 @@ mod tests {
     use super::*;
     use crate::dashboard::DashboardResourceFormat;
     use serde_json::json;
+
+    #[test]
+    fn resource_output_avoids_reserved_dashboard_filename() {
+        let (path, name, _, _) = build_resource_output_path(
+            Path::new("objects"),
+            &json!({"metadata": {"name": "index"}}),
+            "fallback",
+            &BTreeMap::new(),
+            "1",
+        );
+        assert_eq!(name, "index");
+        assert_eq!(path, Path::new("objects/dashboard~index.json"));
+    }
 
     #[test]
     fn resource_paging_rejects_invalid_metadata_and_late_404() {
@@ -560,14 +606,14 @@ mod tests {
                     Ok(Some(json!({
                         "apiVersion": "dashboard.grafana.app/v2",
                         "kind": "DashboardList",
-                        "items": [{"metadata": {"name": "second"}}],
+                        "items": [{"metadata": {"name": "second"}, "spec": {}}],
                         "metadata": {}
                     })))
                 } else {
                     Ok(Some(json!({
                         "apiVersion": "dashboard.grafana.app/v2",
                         "kind": "DashboardList",
-                        "items": [{"metadata": {"name": "first"}}],
+                        "items": [{"metadata": {"name": "first"}, "spec": {}}],
                         "metadata": {"continue": "page-2"}
                     })))
                 }
@@ -600,5 +646,42 @@ mod tests {
         .expect_err("repeated continuation token must terminate pagination");
 
         assert!(error.to_string().contains("repeated continue token"));
+    }
+
+    #[test]
+    fn resource_collection_rejects_invalid_items() {
+        for item in [
+            json!(null),
+            json!({"metadata":{"name":""},"spec":{}}),
+            json!({"metadata":{"name":"x"}}),
+            json!({"metadata":{"name":"x","namespace":"other"},"spec":{}}),
+            json!({"metadata":{"name":"x"},"kind":"Other","spec":{}}),
+        ] {
+            let result = list_dashboard_resources_with_request(
+                |_, _, _, _| {
+                    Ok(Some(
+                        json!({"apiVersion":"dashboard.grafana.app/v2", "kind":"DashboardList", "items":[item], "metadata":{}}),
+                    ))
+                },
+                DashboardResourceFormat::V2,
+                "default",
+                10,
+            );
+            assert!(result.is_err(), "accepted {item}");
+        }
+    }
+
+    #[test]
+    fn all_lanes_propagate_non_404_errors() {
+        for status in [401, 403, 500] {
+            let error = list_dashboard_resources_with_request(
+                |_, path, _, _| Err(crate::common::api_response(status, path, "failed")),
+                DashboardResourceFormat::All,
+                "default",
+                10,
+            )
+            .unwrap_err();
+            assert_eq!(error.status_code(), Some(status));
+        }
     }
 }
