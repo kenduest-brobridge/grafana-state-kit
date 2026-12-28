@@ -24,6 +24,11 @@ fn summary(org_status: u16, replies: &[u16]) -> (std::process::Output, usize) {
                 }
                 Err(e) => panic!("{e}"),
             };
+            // On macOS the accepted socket can inherit the listener's nonblocking mode.
+            stream.set_nonblocking(false).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             let mut lines = BufReader::new(&stream).lines();
             let request = lines.next().unwrap().unwrap();
             for line in lines {
