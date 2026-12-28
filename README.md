@@ -9,9 +9,30 @@ English | [繁體中文](./README.zh-TW.md)
 
 **List resources, back up a dashboard or compare local files with Grafana.**
 
-With a configured profile, try `grafana-util dashboard list --profile dev` or `grafana-util alert list --profile dev`. Compare a dashboard export with `grafana-util dashboard diff ./dashboards/raw --profile dev`. Use `import --dry-run` to check changes before writing.
+With a configured profile, try `grafana-util dashboard list --profile dev` or `grafana-util alert list --profile dev`. Compare a dashboard export with `grafana-util dashboard diff ./dashboards --profile dev`. Use `import --dry-run` to check changes before writing.
 
 For batches, the optional review-first workflow uses `workspace preview` to inspect changes and `workspace apply --live` to write a saved plan.
+
+With `GRAFANA_API_TOKEN` set in your shell, save its variable name and preview a round trip:
+
+```bash
+grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+grafana-util dashboard diff ./dashboards --profile dev
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --dry-run
+```
+
+Use `diff` for content changes, `dashboard plan` for proposed actions and `import --dry-run` to check the exact import. Existing UIDs are protected by default. See `grafana-util dashboard import --help-full` for guarded updates and recovery.
+
+To update selected dashboards in a terminal, run `grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before`. Review the selection before confirming.
+
+Preview recovery with `grafana-util dashboard restore ./before --profile dev`. Check for later edits before adding `--yes`. Restore only updates existing dashboards. For a revision stored in Grafana, see `grafana-util dashboard history restore --help`.
+
+For one dashboard, export with `grafana-util dashboard export --profile dev --dashboard-uid cpu --output-dir ./one`. Compare with `grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev` and preview with `grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run`. For a mixed backup, use `grafana-util dashboard diff ./dashboards --input-format auto --profile dev`.
+
+Check `selected=` on stderr. For directories, diff defaults to raw and import defaults to auto. For mixed backups use `--input-format auto` on both commands unless importing with Classic options such as `--ensure-folders`. In that case use `--input-format raw` on both.
+
+For pending single-org changes, the overwrite preview above prints a command with `--if-match` and `--backup-dir` to stderr. Check the destination and run it in the same shell after review. Prefer `--token-env` or `--password-env` for scripts. Saving a plaintext credential prints a warning.
 
 Developer note:
 
@@ -37,7 +58,7 @@ Common uses:
 | :--- | :--- |
 | check a saved profile and Grafana health | `grafana-util config profile validate --live` |
 | save a reusable connection | `grafana-util config profile add ...` |
-| export or review dashboards | `grafana-util export dashboard`, `grafana-util dashboard summary` for live review, or `grafana-util dashboard dependencies` for local/export review |
+| export or review dashboards | `grafana-util dashboard export`, `grafana-util dashboard summary` for live review, or `grafana-util dashboard dependencies` for local/export review |
 | preview several resources together | `grafana-util workspace preview` and optionally `--save-plan plan.json`. Use `workspace ci` for automation. |
 | work on alerts or routes | `grafana-util alert plan --desired-dir ./alerts/desired` or `alert preview-route` |
 | manage users, teams, orgs, or service accounts | `grafana-util access ...` |
@@ -160,11 +181,11 @@ grafana-util status live \
 ```
 
 ```bash
-# 3. Save the same connection for repeatable commands.
+# 3. Set GRAFANA_PASSWORD separately. Save only its variable name.
 grafana-util config profile add dev \
   --url http://grafana.example:3000 \
   --basic-user admin \
-  --prompt-password
+  --password-env GRAFANA_PASSWORD
 ```
 
 After that:
@@ -190,14 +211,14 @@ Save a reusable connection profile:
 grafana-util config profile add prod \
   --url http://grafana.example:3000 \
   --basic-user admin \
-  --prompt-password
+  --password-env GRAFANA_PASSWORD
 ```
 
 Export dashboards:
 
 ```bash
 # Run this example command.
-grafana-util export dashboard --profile prod --output-dir ./backup --overwrite
+grafana-util dashboard export --profile prod --output-dir ./backup --overwrite
 ```
 
 List dashboards using a specified connection profile:

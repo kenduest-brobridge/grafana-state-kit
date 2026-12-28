@@ -12,6 +12,10 @@
   "help_full_supported": [
     "",
     "dashboard summary",
+    "dashboard export",
+    "dashboard import",
+    "dashboard diff",
+    "dashboard history restore",
     "alert",
     "datasource",
     "access",
@@ -41,8 +45,15 @@
       "--if-match": ["fingerprint"]
     },
     "dashboard diff": {
+      "--resource-namespace": ["target namespace"],
+      "--input-format": ["auto", "resource-v2"],
       "--map-datasource": ["<old=new>"],
       "--ignore-version": ["top-level version"]
+    },
+    "dashboard restore": {
+      "--yes": ["existing dashboards"],
+      "--if-match": ["fingerprint"],
+      "--backup-dir": ["<dir>"]
     },
     "dashboard import": {
       "--if-match": ["fingerprint"],
@@ -197,6 +208,7 @@
     ]
   },
   "doc_pages": {
+    "dashboard restore": "dashboard-restore.md",
     "alert": "alert.md",
     "alert list": "alert-list-rules.md",
     "status resource summary": "resource-export.md",

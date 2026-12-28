@@ -13,6 +13,8 @@ Dashboard export writes each file to temporary storage in the same directory and
 Use this when you need a local export tree for later import, review, diff, Git review, or file-provisioning workflows. Add `--include-history` when you also need dashboard revision-history artifacts under each exported org scope. The `prompt/` lane is for Grafana UI import, not dashboard API import; use `dashboard convert raw-to-prompt` when you need to convert ordinary or raw dashboard JSON into prompt JSON.
 
 ## Export one dashboard for Grafana import
+To replay one file with the CLI, keep datasource references and run `grafana-util dashboard import ./out/share/cpu.classic.json --profile lab --dry-run` after export. Native v2 works the same way on a compatible server. Use Grafana UI for external sharing files with unresolved inputs.
+
 Use `--dashboard-uid` for one saved dashboard. Choose `--model classic` (default) or `--model v2`. Leave out `--share-externally` to keep datasource references. Add it to prepare datasource selection when importing in Grafana.
 
 ```bash
@@ -143,12 +145,12 @@ grafana-util dashboard export --url http://localhost:3000 --token "$GRAFANA_API_
 
 ```bash
 # Export dashboards to `raw/`, `prompt/`, and `provisioning/` files.
-grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-dir ./dashboards --overwrite
+grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-dir ./dashboards --overwrite
 ```
 
 ```bash
 # Export dashboards plus per-org revision-history artifacts into a reusable tree.
-grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --include-history --output-dir ./dashboards --overwrite
+grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --include-history --output-dir ./dashboards --overwrite
 ```
 
 ```bash

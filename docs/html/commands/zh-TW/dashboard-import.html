@@ -949,6 +949,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>要從備份復原現有面板，請看 <a href="dashboard-restore.html">dashboard restore</a>。</p>
+<h2 id="匯入面板">匯入面板</h2>
+<p>標準錯誤輸出的 <code>selected=</code> 顯示實際使用格式。若 Classic 預覽提示新面板會放入 General，請加上 <code>--ensure-folders</code> 再預覽，以便在寫入前核對原有資料夾結構。此操作需要非空的資料夾清單。若 <code>folders.json</code> 是空陣列，且預計放入 General，請省略 <code>--ensure-folders</code>。混合備份搭配 <code>--ensure-folders</code> 時，比對和匯入都指定 <code>--input-format raw</code>。</p>
+<p>用 <code>grafana-util dashboard import ./dashboards --profile dev --dry-run</code> 預覽，完整選項請看 <code>grafana-util dashboard import --help-full</code>。備份完成後，標準錯誤輸出會列出還原預覽指令。執行時請沿用原本的 profile 與組織。</p>
+<p>只搬一張面板時，可指定含 UID 的 Classic JSON 或具有名稱的原生 v2 Dashboard。相鄰檔案不會一併匯入。外部分享檔的資料來源佔位符請先在 Grafana 解析。</p>
+<pre><code>grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --interactive --backup-dir ./before</code></pre>
+<p>在終端機核對要更新的面板。取消時不寫入 Grafana，也不建立備份。Classic 請逐一檢視選取項目再按 Enter，v2 請確認畫面列出的變更。分次執行的 <code>--if-match</code> 仍限單組織非互動匯入。</p>
+<p>多組織使用 Basic auth，先執行 <code>grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before --dry-run</code>。移除 <code>--dry-run</code> 後會先把所有符合的既有面板存到 <code>before/orgs/org_&lt;id&gt;/raw/</code>，完成後才開始寫入。此 Classic 流程限既有組織，不可搭配 <code>--create-missing-orgs</code> 或 <code>--interactive</code>。寫入中斷時，前面的組織可能已更新。請在同一站台用 <code>grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only --dry-run</code> 預覽還原，先確認有無後續編輯。</p>
 <p>多組織備份可用 <code>grafana-util dashboard import ./backup --use-export-org --dry-run</code> 預覽。空組織會跳過，保留目標既有面板，即使指定 <code>--create-missing-orgs</code> 也不會為零筆資料建立組織。原生 v2 空備份請保留根目錄或完整的 <code>resource-v2/</code>，並選擇提供 v2 的目標。原生 v1 僅供封存。單獨的空目錄無法作為備份。</p>
 <p>匯入合併備份時，自動偵測會檢查索引中每種面板格式是否完整，每張面板各有一份檔案。明確指定 <code>--input-format resource-v2</code> 時只檢查 v2。若有缺檔、路徑重複或 UID 不符，請先補回原始檔案。若只想還原部分面板，可將所需的面板檔案放到獨立目錄，先預覽再匯入。</p>
 <p>舊備份若有 <code>raw/history/index.json</code> 這類檔案，匯入會依內容辨識面板。若 Classic 回報 <code>meta.folderUid</code> 格式錯誤或資料夾索引中的面板 UID 重複，請核對原始備份再重試。原生 v2 的 labels 和 annotations 若有值，必須是 JSON 物件。</p>
@@ -956,9 +965,10 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Classic 預覽會彙整多張 Dashboard 可獨立檢查的相依問題。遇到權限、連線或回應格式錯誤時會停止。請修正後重新預覽。</p>
 <p>預覽需要讀取權限。實際寫入時 Grafana 才會檢查寫入權限。Classic 更新使用本次命令讀到的目標版本。遇到衝突時，請先核對最新內容再重試。</p>
 <p>Classic 預設只新增。寫入時會移除備份中的面板版本號，避免版本相同時誤更新既有 UID。確定要更新既有面板才加 <code>--replace-existing</code>。</p>
-<p>互動匯入會在寫入前重新檢查目標。Classic 或原生 v2 若要分兩次執行，先用 <code>grafana-util dashboard import ./backup --replace-existing --dry-run</code> 預覽。複製標準錯誤輸出的 <strong>Preview fingerprint</strong>，將原命令的 <code>--dry-run</code> 換成 <code>--if-match &lt;fingerprint&gt;</code>。也可搭配 <code>--update-existing-only</code>。僅適用於單一組織、非互動匯入。Classic 未指定目標組織時會讀取 <code>/api/org</code>。</p>
+<p>互動匯入會在寫入前重新檢查目標。Classic 或原生 v2 若要分兩次執行，先用 <code>grafana-util dashboard import ./backup --profile dev --replace-existing --dry-run</code> 預覽。若有待寫入變更且沒有阻擋項目，標準錯誤輸出會列出含 <code>--if-match</code> 與新備份目錄 <code>--backup-dir</code> 的 POSIX shell 指令。核對目的地和備份路徑後，在原目錄執行。指令省略網址和憑證，請透過 profile 或環境變數沿用原連線。請勿自動執行標準錯誤輸出的內容。</p>
+<p>腳本仍可讀取 <strong>Preview fingerprint</strong>，將原命令的 <code>--dry-run</code> 換成 <code>--if-match &lt;fingerprint&gt;</code>。也可搭配 <code>--update-existing-only</code>。僅適用於單一組織、非互動匯入。使用 <code>--org-id</code> 或依匯出組織分流時，CLI 會在存取該組織的面板前，透過 <code>/api/org</code> 核對實際組織。不符時會停止操作。</p>
 <p>加上指紋後，若輸入、選用格式、目的地或面板版本改變，匯入會在第一筆寫入前停止。請重新預覽並核對差異。省略 <code>--if-match</code> 時沿用匯入當下的目標狀態。兩種方式都不會鎖住整批面板。</p>
-<p>若要保留覆寫前的內容，單組織、非互動的 Classic 或原生 v2 匯入可在 <code>--replace-existing</code> 或 <code>--update-existing-only</code> 加上 <code>--backup-dir ./before</code>。請在輸入目錄外指定新目錄，父目錄須已存在。預覽只檢查路徑。正式匯入會先保存整批對應的既有面板，包含內容相同的面板。備份失敗即停止，沒有既有面板就不建立目錄。請妥善保護備份中的面板資料。</p>
+<p>若要保留覆寫前的內容，Classic 或原生 v2 匯入可在 <code>--replace-existing</code> 或 <code>--update-existing-only</code> 加上 <code>--backup-dir ./before</code>。請在輸入目錄外指定新目錄，父目錄須已存在。預覽只檢查路徑。正式匯入會先保存對應的既有面板。備份失敗即停止，沒有既有面板就不建立目錄。請妥善保護備份中的面板資料。</p>
 <p>在相同目的端執行 <code>grafana-util dashboard import ./before --update-existing-only --dry-run</code> 預覽還原。先核對是否有後續編輯，再取出需要還原的檔案重新預覽，使用該次指紋還原。Classic 預設保留目前的資料夾，若要移回原處可指定 <code>--import-folder-uid</code>。還原不會刪除新建的面板、還原權限或重建資料夾。</p>
 <p>批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。若連線中斷，Grafana 可能已寫入，但 CLI 沒收到成功回應。先讀回停止的那筆，再決定是否重試或還原。 Classic 可用 <code>dashboard history restore</code> 還原單張面板。先確認版本並加上 <code>--dry-run</code> 預覽。</p>
 <p>Classic 和原生 v2 匯入會先檢查引用的 Library Panel。缺少時請先在目標還原，權限不足則表示無法查證。匯入面板不會建立 Library Panel 或 Alert 規則。</p>
@@ -970,7 +980,7 @@ grafana-util dashboard import ./dashboards --profile dev --dry-run --output-form
 <p>目標缺少資料來源 UID 時，工具會依匯出清單比對名稱與類型，找到唯一候選才提示。確認目標後，用 <code>--map-datasource OLD=NEW</code> 指定對應，多組可重複指定。這會在記憶體中替換 Classic 的固定資料來源 UID 或原生 v2 DataQuery 引用，每個引用只替換一次。查詢文字、名稱、<code>$ds</code> 和 <code>[[ds]]</code> 等變數與備份原檔都保持不變。正式匯入也要帶相同對應。一次處理一個組織，不可搭配 <code>--interactive</code> 或 <code>--use-export-org</code>。</p>
 <pre><code># 預覽 stage 的固定資料來源 UID 對應。
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run</code></pre>
-<p>匯入後用相同對應加上 <code>--replace-existing</code> 再預覽一次，確認是否為 <code>no_change</code>。Classic 面板也可在 <code>dashboard diff</code> 帶入相同的 <code>--map-datasource OLD=NEW</code> 檢查剩餘差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。</p>
+<p>匯入後用相同對應加上 <code>--replace-existing</code> 再預覽一次，確認是否為 <code>no_change</code>。Classic 和原生 v2 面板也可在 <code>dashboard diff</code> 帶入相同的 <code>--map-datasource OLD=NEW</code> 檢查剩餘差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。</p>
 <p>Classic 使用 <code>--replace-existing</code> 或 <code>--update-existing-only</code> 更新時，若內容與資料夾相同，會顯示 <code>no_change</code> 並略過寫入。備份的數字 ID 和版本號不同不會觸發更新。</p>
 <p>從 raw 匯出新增面板時，加上 <code>--ensure-folders</code> 可依 <code>index.json</code> 和 <code>folders.json</code> 還原資料夾。省略此選項時，沒有資料夾資訊的面板可能落在 General。明確指定的 <code>--import-folder-uid</code> 優先。可在 JSON 預覽中比較 <code>sourceFolderPath</code> 和 <code>folderPath</code>。</p>
 <p>索引指定的資料夾或父層與目標衝突時，請核對 UID 與路徑再重試。搬移時保留完整目錄結構。若索引能辨認原目錄，raw 與 provisioning 的相對路徑可隨匯出目錄改名。指向輸入目錄之外的絕對路徑會被拒絕。</p>
@@ -999,10 +1009,10 @@ grafana-util dashboard import ./dashboards --profile stage --map-datasource prom
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
 <ul><li>如果 folder 或 org 落點不對，先檢查路由旗標，不要直接重跑 live import</li><li>如果看起來會刪或覆蓋太多，先停在 <code>--dry-run</code> 並回頭檢查匯出樹</li><li>如果 Grafana 回報目標 UID 是 provisioned 或 Git Sync-managed dashboard，不要改用直接 import 重試；請更新它的來源並沿原本 lane 重新部署</li><li>如果 schema 被擋下來，先確認來源資料是不是需要先正規化再匯入</li><li>如果 resource-v2 回報 API 不可用，請確認 Grafana 有提供 v2 <code>/apis</code> endpoint；不要改用 classic 匯入重試同一份 resource</li><li>如果 resource-v2 選到錯誤 namespace，請明確傳入 <code>--resource-namespace</code> 並重新檢查 dry-run；來源的 <code>metadata.namespace</code> 不具有最終權威</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code># 用 Grafana API 匯入儀表板 JSON 檔案。
-grafana-util dashboard import --profile prod --input-dir ./dashboards/raw --replace-existing</code></pre>
-<pre><code># 用 Grafana API 匯入儀表板 JSON 檔案。
-grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --dry-run --table</code></pre>
+<pre><code># 預覽更新並檢查備份路徑。
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run</code></pre>
+<pre><code># 核對標準錯誤輸出的指紋後，將值存入 FINGERPRINT 再寫入。
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --if-match &quot;$FINGERPRINT&quot;</code></pre>
 <pre><code># 用 Grafana API 匯入儀表板 JSON 檔案。
 grafana-util dashboard import --url http://localhost:3000 --token &quot;$GRAFANA_API_TOKEN&quot; --input-dir ./dashboards/raw --dry-run --table</code></pre>
 <pre><code># 從最新的 profile artifact workspace dashboard run 做 dry-run import。
@@ -1020,7 +1030,7 @@ grafana-util dashboard import --profile prod --input-dir ./dashboards/resource-v
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#自動選擇輸入-lane"><span class="toc-label">自動選擇輸入 lane</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#原生-resource-v2-安全邊界"><span class="toc-label">原生 resource-v2 安全邊界</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/dashboard.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/dashboard-import.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#匯入面板"><span class="toc-label">匯入面板</span></a></li><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#自動選擇輸入-lane"><span class="toc-label">自動選擇輸入 lane</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#原生-resource-v2-安全邊界"><span class="toc-label">原生 resource-v2 安全邊界</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/dashboard.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/dashboard-import.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

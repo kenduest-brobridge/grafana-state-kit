@@ -8,7 +8,7 @@ Use this when you need to inspect earlier dashboard versions, recover a known-go
 
 Restore creates a new latest revision instead of overwriting the historical version you picked. The old version stays in history.
 
-After an interrupted import, read back the acknowledged and failed dashboards. Restore only confirmed changes. For example, preview `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json`. If `currentVersion` is 20 and you have checked that revision, run `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes`. A mismatch stops the restore. Inspect any intervening edits before previewing again. Use the same server, organization and UID throughout. Revision numbers alone cannot identify a deleted and recreated dashboard.
+After an interrupted import, read back the acknowledged and failed dashboards. Restore only confirmed changes. For example, preview `grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --dry-run --output-format json`. If `currentVersion` is 20 and you have checked that revision, run `grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes`. A mismatch stops the restore. Inspect any intervening edits before previewing again. Use the same server, organization and UID throughout. Revision numbers alone cannot identify a deleted and recreated dashboard.
 
 ## History list sources
 
@@ -89,7 +89,7 @@ Top-level keys worth remembering:
 ## Examples
 ```bash
 # List the last 20 dashboard revisions as a table for review.
-grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --limit 20 --output-format table
+grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --limit 20 --output-format table
 ```
 
 ```bash
@@ -104,12 +104,12 @@ grafana-util dashboard history list --input-dir ./dashboards --dashboard-uid cpu
 
 ```bash
 # Restore one historical dashboard revision as a new latest Grafana version.
-grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --version 17 --message "Restore known good CPU dashboard after regression" --dry-run --output-format table
+grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --version 17 --message "Restore known good CPU dashboard after regression" --dry-run --output-format table
 ```
 
 ```bash
 # Prompt for one recent historical version, preview it, and confirm the restore.
-grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --prompt
+grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt
 ```
 
 ```bash
@@ -143,7 +143,7 @@ grafana-util dashboard history export --profile prod --dashboard-uid cpu-main --
 ## Failure checks
 
 - if list output is empty, confirm the dashboard UID and whether your credentials can see that dashboard
-- if restore fails, verify that the target version exists and that you supplied `--yes` for a live restore
+- if restore fails, verify that the target version exists and that you used `--prompt` or confirmed the live restore with `--yes`
 - if export writes the wrong file or seems stale, confirm the output path and whether `--overwrite` was intended
 
 ## Related commands

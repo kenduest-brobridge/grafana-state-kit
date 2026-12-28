@@ -1,5 +1,24 @@
 # dashboard import
 
+要從備份復原現有面板，請看 [dashboard restore](./dashboard-restore.md)。
+
+## 匯入面板
+
+標準錯誤輸出的 `selected=` 顯示實際使用格式。若 Classic 預覽提示新面板會放入 General，請加上 `--ensure-folders` 再預覽，以便在寫入前核對原有資料夾結構。此操作需要非空的資料夾清單。若 `folders.json` 是空陣列，且預計放入 General，請省略 `--ensure-folders`。混合備份搭配 `--ensure-folders` 時，比對和匯入都指定 `--input-format raw`。
+
+用 `grafana-util dashboard import ./dashboards --profile dev --dry-run` 預覽，完整選項請看 `grafana-util dashboard import --help-full`。備份完成後，標準錯誤輸出會列出還原預覽指令。執行時請沿用原本的 profile 與組織。
+
+只搬一張面板時，可指定含 UID 的 Classic JSON 或具有名稱的原生 v2 Dashboard。相鄰檔案不會一併匯入。外部分享檔的資料來源佔位符請先在 Grafana 解析。
+
+```bash
+grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --interactive --backup-dir ./before
+```
+
+在終端機核對要更新的面板。取消時不寫入 Grafana，也不建立備份。Classic 請逐一檢視選取項目再按 Enter，v2 請確認畫面列出的變更。分次執行的 `--if-match` 仍限單組織非互動匯入。
+
+多組織使用 Basic auth，先執行 `grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before --dry-run`。移除 `--dry-run` 後會先把所有符合的既有面板存到 `before/orgs/org_<id>/raw/`，完成後才開始寫入。此 Classic 流程限既有組織，不可搭配 `--create-missing-orgs` 或 `--interactive`。寫入中斷時，前面的組織可能已更新。請在同一站台用 `grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only --dry-run` 預覽還原，先確認有無後續編輯。
+
 多組織備份可用 `grafana-util dashboard import ./backup --use-export-org --dry-run` 預覽。空組織會跳過，保留目標既有面板，即使指定 `--create-missing-orgs` 也不會為零筆資料建立組織。原生 v2 空備份請保留根目錄或完整的 `resource-v2/`，並選擇提供 v2 的目標。原生 v1 僅供封存。單獨的空目錄無法作為備份。
 
 匯入合併備份時，自動偵測會檢查索引中每種面板格式是否完整，每張面板各有一份檔案。明確指定 `--input-format resource-v2` 時只檢查 v2。若有缺檔、路徑重複或 UID 不符，請先補回原始檔案。若只想還原部分面板，可將所需的面板檔案放到獨立目錄，先預覽再匯入。
@@ -14,11 +33,13 @@ Classic 預覽會彙整多張 Dashboard 可獨立檢查的相依問題。遇到�
 
 Classic 預設只新增。寫入時會移除備份中的面板版本號，避免版本相同時誤更新既有 UID。確定要更新既有面板才加 `--replace-existing`。
 
-互動匯入會在寫入前重新檢查目標。Classic 或原生 v2 若要分兩次執行，先用 `grafana-util dashboard import ./backup --replace-existing --dry-run` 預覽。複製標準錯誤輸出的 **Preview fingerprint**，將原命令的 `--dry-run` 換成 `--if-match <fingerprint>`。也可搭配 `--update-existing-only`。僅適用於單一組織、非互動匯入。Classic 未指定目標組織時會讀取 `/api/org`。
+互動匯入會在寫入前重新檢查目標。Classic 或原生 v2 若要分兩次執行，先用 `grafana-util dashboard import ./backup --profile dev --replace-existing --dry-run` 預覽。若有待寫入變更且沒有阻擋項目，標準錯誤輸出會列出含 `--if-match` 與新備份目錄 `--backup-dir` 的 POSIX shell 指令。核對目的地和備份路徑後，在原目錄執行。指令省略網址和憑證，請透過 profile 或環境變數沿用原連線。請勿自動執行標準錯誤輸出的內容。
+
+腳本仍可讀取 **Preview fingerprint**，將原命令的 `--dry-run` 換成 `--if-match <fingerprint>`。也可搭配 `--update-existing-only`。僅適用於單一組織、非互動匯入。使用 `--org-id` 或依匯出組織分流時，CLI 會在存取該組織的面板前，透過 `/api/org` 核對實際組織。不符時會停止操作。
 
 加上指紋後，若輸入、選用格式、目的地或面板版本改變，匯入會在第一筆寫入前停止。請重新預覽並核對差異。省略 `--if-match` 時沿用匯入當下的目標狀態。兩種方式都不會鎖住整批面板。
 
-若要保留覆寫前的內容，單組織、非互動的 Classic 或原生 v2 匯入可在 `--replace-existing` 或 `--update-existing-only` 加上 `--backup-dir ./before`。請在輸入目錄外指定新目錄，父目錄須已存在。預覽只檢查路徑。正式匯入會先保存整批對應的既有面板，包含內容相同的面板。備份失敗即停止，沒有既有面板就不建立目錄。請妥善保護備份中的面板資料。
+若要保留覆寫前的內容，Classic 或原生 v2 匯入可在 `--replace-existing` 或 `--update-existing-only` 加上 `--backup-dir ./before`。請在輸入目錄外指定新目錄，父目錄須已存在。預覽只檢查路徑。正式匯入會先保存對應的既有面板。備份失敗即停止，沒有既有面板就不建立目錄。請妥善保護備份中的面板資料。
 
 在相同目的端執行 `grafana-util dashboard import ./before --update-existing-only --dry-run` 預覽還原。先核對是否有後續編輯，再取出需要還原的檔案重新預覽，使用該次指紋還原。Classic 預設保留目前的資料夾，若要移回原處可指定 `--import-folder-uid`。還原不會刪除新建的面板、還原權限或重建資料夾。
 
@@ -45,7 +66,7 @@ grafana-util dashboard import ./dashboards --profile dev --dry-run --output-form
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
 ```
 
-匯入後用相同對應加上 `--replace-existing` 再預覽一次，確認是否為 `no_change`。Classic 面板也可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 檢查剩餘差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。
+匯入後用相同對應加上 `--replace-existing` 再預覽一次，確認是否為 `no_change`。Classic 和原生 v2 面板也可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 檢查剩餘差異。同批選取的 Classic 檔案不能重複使用相同的非空 Dashboard UID。
 
 Classic 使用 `--replace-existing` 或 `--update-existing-only` 更新時，若內容與資料夾相同，會顯示 `no_change` 並略過寫入。備份的數字 ID 和版本號不同不會觸發更新。
 
@@ -119,13 +140,13 @@ Resource-v2 live apply 會依序執行，第一個 write 失敗時立即停止�
 
 ## 範例
 ```bash
-# 用 Grafana API 匯入儀表板 JSON 檔案。
-grafana-util dashboard import --profile prod --input-dir ./dashboards/raw --replace-existing
+# 預覽更新並檢查備份路徑。
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run
 ```
 
 ```bash
-# 用 Grafana API 匯入儀表板 JSON 檔案。
-grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --dry-run --table
+# 核對標準錯誤輸出的指紋後，將值存入 FINGERPRINT 再寫入。
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --if-match "$FINGERPRINT"
 ```
 
 ```bash

@@ -76,6 +76,9 @@ Export dashboards to Git\-friendly raw/, prompt/, and provisioning/ files, with 
 .B grafana\-util\-dashboard\-import(1)
 Import classic dashboard JSON or native dashboard schema v2 resource JSON through the matching Grafana API.
 .TP
+.B grafana\-util\-dashboard\-restore(1)
+grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.
+.TP
 .B grafana\-util\-dashboard\-patch(1)
 Patch one local dashboard JSON file in place or write it to a new path.
 .TP

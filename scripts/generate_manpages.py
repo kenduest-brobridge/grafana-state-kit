@@ -54,6 +54,7 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
             "dashboard-history.md",
             "dashboard-export.md",
             "dashboard-import.md",
+            "dashboard-restore.md",
             "dashboard-patch.md",
             "dashboard-review.md",
             "dashboard-serve.md",

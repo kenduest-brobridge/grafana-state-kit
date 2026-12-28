@@ -1,5 +1,24 @@
 # dashboard import
 
+To recover existing dashboards from a backup, see [dashboard restore](./dashboard-restore.md).
+
+## Import dashboards
+
+Check `selected=` on stderr for the format in use. If the Classic preview says new dashboards will go to General, repeat the preview with `--ensure-folders` to check the exported folder layout before writing. This requires a nonempty folder inventory. If `folders.json` is empty and General is intended, omit `--ensure-folders`. For mixed backups with `--ensure-folders`, use `--input-format raw` for both diff and import.
+
+Preview with `grafana-util dashboard import ./dashboards --profile dev --dry-run`. Use `grafana-util dashboard import --help-full` for all options. After saving a backup, the CLI prints a recovery preview to stderr. Use the same profile and organization when running it.
+
+For one dashboard, pass a Classic JSON file with a UID or a native v2 Dashboard with a name. The CLI isolates the file from its neighbors. Resolve external datasource placeholders in Grafana first.
+
+```bash
+grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --interactive --backup-dir ./before
+```
+
+In the terminal, review and select the dashboards to write. Cancel to leave Grafana and the backup path untouched. For Classic, review each selected item before pressing Enter. For v2, confirm the displayed changes. Use `--if-match` only for separate non-interactive, single-organization runs.
+
+For a combined export, use Basic auth and existing organizations. Preview with `grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before --dry-run`. Omit `--dry-run` to save all matching dashboards under `before/orgs/org_<id>/raw/` before the first write. This Classic workflow rejects `--create-missing-orgs` and `--interactive`. A failure after writing starts may leave earlier organizations updated. Preview recovery on the same server with `grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only --dry-run`. Check later edits before restoring.
+
 For multi-organization backups, preview with `grafana-util dashboard import ./backup --use-export-org --dry-run`. Empty organizations are skipped, even with `--create-missing-orgs`. Existing dashboards remain in place. To replay an empty native v2 backup, keep the root or the complete `resource-v2/` directory and use a target serving v2. Native v1 is for archival use. A bare empty directory is insufficient.
 
 When importing a combined backup, auto detection checks that each indexed format covers every dashboard once. Explicit `--input-format resource-v2` checks only the v2 entries. If a file is missing, repeated, or belongs to another UID, restore the original files and retry. To import a subset, put just the intended dashboard files in a separate directory and preview it first.
@@ -14,11 +33,13 @@ Preview requires read access. Grafana checks write permission when you import. C
 
 Classic create-only imports omit the backup's dashboard version from the write request so a matching revision cannot update an existing UID. Use `--replace-existing` only when you intend to update existing dashboards.
 
-Interactive import rechecks reviewed targets before writing. For a separate Classic or native v2 preview, run `grafana-util dashboard import ./backup --replace-existing --dry-run`. Copy the **Preview fingerprint** from stderr. Repeat the command with `--if-match <fingerprint>` in place of `--dry-run`. This also works with `--update-existing-only`. Use one organization without interactive selection. Classic reads `/api/org` when the destination org is implicit.
+Interactive import rechecks reviewed targets before writing. For a separate Classic or native v2 preview, run `grafana-util dashboard import ./backup --profile dev --replace-existing --dry-run`. For pending writes without blockers, stderr suggests a POSIX shell command with `--if-match` and a new `--backup-dir`. Check the target and backup path before running it in the same directory. Supply the same connection via a profile or environment variables. The command omits the URL and credentials. Never automatically execute stderr.
+
+Scripts can still read **Preview fingerprint** and replace `--dry-run` with `--if-match <fingerprint>`. This also works with `--update-existing-only`. Use one organization without interactive selection. When you specify `--org-id` or route by export organization, the CLI checks `/api/org` before accessing the scoped dashboards. A mismatch stops the operation.
 
 If the input, selected format, destination or dashboard revision changed, the guarded import stops before the first write. Preview again and inspect the changes. Omitting `--if-match` uses the current target at import time. Neither mode locks the batch.
 
-For a local recovery copy, add `--backup-dir ./before` to a single-organization, non-interactive Classic or native v2 import with `--replace-existing` or `--update-existing-only`. Choose a new directory outside the input with an existing parent. Preview checks the path without writing. Apply saves all matching existing dashboards, including unchanged ones, before the first write. Backup failure stops the import. If no targets exist, no directory is created. Protect these files like the original dashboard data.
+For a local recovery copy, add `--backup-dir ./before` to a Classic or native v2 import with `--replace-existing` or `--update-existing-only`. Choose a new directory outside the input with an existing parent. Preview checks the path without writing. Apply saves matching existing dashboards before the first write. Backup failure stops the import. If no targets exist, no directory is created. Protect these files like the original dashboard data.
 
 To review recovery, run `grafana-util dashboard import ./before --update-existing-only --dry-run` against the same destination. Check for later edits and select only the files you need before repeating the preview and using its fingerprint. Classic keeps the current folder unless you specify `--import-folder-uid`. Recovery does not delete newly created dashboards, restore permissions or recreate folders.
 
@@ -45,7 +66,7 @@ If a datasource UID is missing, the export inventory can suggest a unique candid
 grafana-util dashboard import ./dashboards --profile stage --map-datasource prom-dev=prom-stage --dry-run
 ```
 
-Repeat the preview with the same mapping and `--replace-existing` to check for `no_change`. For Classic dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to inspect any remaining differences. A Classic batch must not contain two selected files with the same non-empty dashboard UID.
+Repeat the preview with the same mapping and `--replace-existing` to check for `no_change`. For Classic or native v2 dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to inspect any remaining differences. A Classic batch must not contain two selected files with the same non-empty dashboard UID.
 
 For Classic updates with `--replace-existing` or `--update-existing-only`, matching content and folder produce `no_change` without a write. The backup's numeric ID and revision do not trigger an update.
 
@@ -128,13 +149,13 @@ Live resource-v2 apply is sequential and stops at the first failed write. Its er
 
 ## Examples
 ```bash
-# Import dashboard JSON files through the Grafana API.
-grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --replace-existing
+# Preview updates and check the backup path.
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run
 ```
 
 ```bash
-# Import dashboard JSON files through the Grafana API.
-grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --dry-run --table
+# Set FINGERPRINT to the reviewed value from stderr before writing.
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --if-match "$FINGERPRINT"
 ```
 
 ```bash

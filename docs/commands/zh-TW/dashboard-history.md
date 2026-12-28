@@ -8,7 +8,7 @@
 
 還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。
 
-批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json` 預覽。若 `currentVersion` 是 20，核對內容後執行 `grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes`。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。
+批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 `grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --dry-run --output-format json` 預覽。若 `currentVersion` 是 20，核對內容後執行 `grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes`。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。
 
 ## history list 的來源
 
@@ -88,7 +88,7 @@
 ## 範例
 ```bash
 # 列出最近 20 個 dashboard revision，方便審查。
-grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --limit 20 --output-format table
+grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --limit 20 --output-format table
 ```
 
 ```bash
@@ -103,12 +103,12 @@ grafana-util dashboard history list --input-dir ./dashboards --dashboard-uid cpu
 
 ```bash
 # 把某個歷史 dashboard revision 還原成新的最新 Grafana 版本。
-grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --version 17 --message "Restore known good CPU dashboard after regression" --dry-run --output-format table
+grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --version 17 --message "Restore known good CPU dashboard after regression" --dry-run --output-format table
 ```
 
 ```bash
 # 在終端機中選擇最近的歷史版本、預覽內容，並確認還原。
-grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --prompt
+grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt
 ```
 
 ```bash
@@ -137,7 +137,7 @@ grafana-util dashboard history export --url http://localhost:3000 --token "$GRAF
 ## 失敗時先檢查
 
 - 如果 list 是空的，先確認 dashboard UID 與驗證資訊是否真的看得到那個 dashboard
-- 如果 restore 失敗，先確認目標版本是否存在，以及您是否已經加上 `--yes`
+- 如果 restore 失敗，先確認目標版本是否存在，並使用 `--prompt` 互動確認或以 `--yes` 確認還原
 - 如果 export 寫錯檔案或看起來像舊資料，先確認輸出路徑與 `--overwrite` 是否是您刻意要用的
 
 ## 相關指令

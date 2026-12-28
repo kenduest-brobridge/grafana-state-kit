@@ -9,12 +9,12 @@ Compare local dashboard files against live Grafana dashboards.
 .PP
 Use this when you want to see what would change before importing or publishing a dashboard bundle.
 .SH COMMON OPTIONS
-.TP
-.B \-\-input\-dir
-compare this export directory against Grafana.
-.TP
-.B \-\-input\-format
-choose raw or provisioning.
+.IP \(bu 2
+\-\-input\-dir accepts a file or export directory.
+.IP \(bu 2
+\-\-input\-format accepts auto, raw, provisioning or resource\-v2.
+.IP \(bu 2
+To require native v2, use grafana\-util dashboard diff ./native \-\-profile dev \-\-input\-format resource\-v2. Set \-\-resource\-namespace to select the target namespace. A missing collection stops explicit v2 comparison. A missing dashboard counts as a difference. Differences return a nonzero exit code with the report on stdout.
 .TP
 .B \-\-local, \-\-run, \-\-run\-id
 compare the dashboard lane from the artifact workspace instead of passing \-\-input\-dir.
@@ -22,7 +22,7 @@ compare the dashboard lane from the artifact workspace instead of passing \-\-in
 .B \-\-import\-folder\-uid
 override the destination folder UID for the comparison.
 .IP \(bu 2
-\-\-map\-datasource OLD=NEW applies the same fixed UID mapping as Classic import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.
+\-\-map\-datasource OLD=NEW applies the same fixed UID mapping as Classic or v2 import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.
 .IP \(bu 2
 \-\-context\-lines shows three unchanged lines on each side by default. Set it to 0 for changes only in text and JSON diffText.
 .TP
@@ -32,7 +32,7 @@ choose text or json.
 .PP
 Compare local dashboard files against live Grafana dashboards.
 .EX
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw
+grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

@@ -83,14 +83,14 @@ export writes a reusable JSON artifact that can be inspected later without Grafa
 .IP \(bu 2
 if list output is empty, confirm the dashboard UID and whether your credentials can see that dashboard
 .IP \(bu 2
-if restore fails, verify that the target version exists and that you supplied \-\-yes for a live restore
+if restore fails, verify that the target version exists and that you used \-\-prompt or confirmed the live restore with \-\-yes
 .IP \(bu 2
 if export writes the wrong file or seems stale, confirm the output path and whether \-\-overwrite was intended
 .SH EXAMPLES
 .PP
 List, restore, diff, or export dashboard revision history for one dashboard UID, whether it comes from live Grafana or from local history artifacts.
 .EX
-grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --limit 20 --output-format table
+grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --limit 20 --output-format table
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

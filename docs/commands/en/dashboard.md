@@ -16,7 +16,7 @@ If you are an SRE, Grafana operator, or responder, this page should help you dec
 The command path stays flat, such as `grafana-util dashboard list`, so experienced operators do not need extra namespace depth. Use the groups below to choose the right command faster.
 
 - Browse & Inspect: find, read, or inspect dashboards before deciding what to do. Commands: `browse`, `list`, `get`, `variables`, `history`.
-- Export & Import: move dashboard artifacts between Grafana, raw JSON, prompt JSON, or provisioning files. Commands: `export`, `import`, `convert raw-to-prompt`.
+- Export & Import: move dashboard artifacts between Grafana, raw JSON, prompt JSON, or provisioning files. Commands: `export`, `import`, `restore`, `convert raw-to-prompt`.
 - Review & Diff: collect proof, compare state, plan local-vs-live reconciliation, review dependencies, review blast radius, or run governance checks. Commands: `plan`, `diff`, `review`, `summary`, `dependencies`, `impact`, `policy`.
 - Edit & Publish: create or change one local draft, then publish or delete deliberately. Commands: `get`, `clone`, `patch`, `serve`, `edit-live`, `publish`, `delete`.
 
@@ -129,6 +129,7 @@ grafana-util dashboard summary --url http://localhost:3000 --basic-user admin --
 
 - [dashboard export](./dashboard-export.md)
 - [dashboard import](./dashboard-import.md)
+- [dashboard restore](./dashboard-restore.md) previews updates from a backup. Use `dashboard history restore` for a live revision.
 - [dashboard convert raw-to-prompt](./dashboard-convert-raw-to-prompt.md)
 - [dashboard convert export-layout](./dashboard-convert-export-layout.md)
 

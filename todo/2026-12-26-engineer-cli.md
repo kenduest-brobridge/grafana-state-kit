@@ -1,6 +1,129 @@
 # 工程師日常操作簡化 S1–S7
 
-2026-12-26。沿用 [資源路線](2026-12-26-resource-roadmap.md) 的寫入保護和既有 dev 工作。限本機合成資料，不碰現有 Grafana，不提交或發布。
+## 2026-12-28 · 提交前審查與 P2
+
+開發中調整 dashboard diff 退出碼，一致 0、差異或缺面板 1、失敗 2。Classic 互動選取發生在 UID 對應之前，保留互斥限制，改在讀取憑證前提示使用非互動預覽。審查另重現忽略組織標頭時可能寫錯組織，已於指定組織及分流存取前核對 /api/org。僅列組織計畫的表格不讀取面板。
+
+實測隔離 Grafana 12.0.0、12.4.18、13.4.1。cross.py 129 次 CLI 涵蓋三種退出碼、錯誤認證、互斥指引、六向搬移與還原，45 份來源雜湊不變。lab.py 71 次 CLI 涵蓋三版同 UID 跨組織隔離、復原預覽、空清單、混合格式與 13.4.1 原生 v2 還原。忽略組織標頭以 loopback fixture 重現，未測外部資料來源。容器已移除，短期證據在 `/tmp/codex/grafana-utils/review/20261228T092918Z-p2/`。make quality-rust 2353 passed、1 ignored，fmt、Clippy、文件與輸出契約檢查通過。
+
+## 2026-12-28 · 日常驗收 P0／P1 修正
+
+已完成下方三項修正。復原預覽保留明確指定的 profile，不印網址或憑證，仍須沿用原設定與連線覆寫。空資料夾清單、缺檔與解析錯誤分別回報。混合備份提示實際格式及如何讓兩邊一致，保留目錄 diff 預設 raw、import 預設 auto、原退出碼、JSON 與寫入防護。
+
+隔離 Grafana 12.0.0、12.4.18、13.4.1 實測通過。65 次 CLI 操作涵蓋三版 Classic、13.4.1 原生 v2 復原及多組織預覽、混合格式和資料夾錯誤。另 99 次操作覆蓋六個方向的 Classic 搬移與還原，45 份來源檔案雜湊不變。使用合成面板，未驗證遠端查詢結果。短期紀錄在 `/tmp/codex/grafana-utils/review/20261228T092024Z-fixes/` 的 accept-0meksbkb 與 accept-feis4cpj，容器已移除。
+
+`make quality-rust` 通過，2347 passed、1 ignored，含 fmt 與 Clippy。已執行 `make man html quality-docs-surface quality-ai-workflow man-check html-check quality-output-contracts` 和 `git diff --check`。P2 留待後續。
+
+## 2026-12-28 · 日常操作一致性驗收
+
+完成三路獨立檢查及真實 Grafana 操作驗收。基於 dev bc06b9f7 加既有未提交修改，未改 Rust、預設、選項或輸出契約。只修正雙語 recipes 與生成的手冊，記錄後續建議。未使用既有 Grafana 服務。
+
+### 工程師實際操作
+
+每個環境先建立一次 profile，本輪使用 `config profile add` 和 `--password-env`。下表以一次 CLI 呼叫為一步。已設定 profile 後，驗證命令另計。
+
+| 情境 | 建議步數 | 可省略與保留 |
+| --- | --- | --- |
+| 備份 | 1 | 已核對預設 profile 且目錄為全新時可直接 `dashboard export`。預設寫入 dashboards。重跑會拒絕覆寫。定期備份指定新的 --output-dir。 |
+| 跨環境首次搬移 | 3，已有備份則 2 | 匯出、目的端 `import PATH --dry-run`、移除 --dry-run 寫入。保留目的端 --profile。無須另外執行 plan 或 workspace。需要確認內容時另跑 diff。 |
+| 搬移後更新 | 2 | 預覽時加 --replace-existing、--backup-dir，核對後執行含 --if-match 的建議指令。UID 不同才加 --map-datasource，保留來源資料夾才加 --ensure-folders。 |
+| 復原覆寫 | 2 | `restore PATH --profile stage` 預覽後沿用該 profile，加 --yes 和 --if-match。省掉 --update-existing-only、--dry-run。缺少的 UID 會跳過，須由原始備份另作 import 預覽。 |
+| 線上歷史版本 | 2 | history restore 以 --version、--dry-run 預覽，核對 currentVersion 後用 --if-current-version 和 --yes 建立新版本。 |
+
+### 跨版本實測
+
+三組版本兩兩雙向皆通過，合計六個方向。每個方向均核對 Classic 資料夾、面板 UID、查詢、資料來源對應、拒絕重複建立、受指紋保護的覆寫與復原、重跑後版本不變。新舊還原預覽的 JSON 與指紋一致。45 份來源檔案雜湊未變。另驗證 General 的短路徑、缺少 UID 時只跳過、線上歷史還原，以及單檔或目錄輸入。
+
+| 來源 → 目的 | 含資料夾和 UID 對應的命令編號 | 短路徑命令編號 |
+| --- | --- | --- |
+| 12.0.0 → 12.4.18 | 22–34 | 27–36 目錄 |
+| 12.0.0 → 13.4.1 | 35–47 | 37–46 目錄 |
+| 12.4.18 → 12.0.0 | 48–60 | 47–56 單檔 |
+| 12.4.18 → 13.4.1 | 61–73 | 57–66 目錄 |
+| 13.4.1 → 12.0.0 | 74–86 | 67–76 單檔 |
+| 13.4.1 → 12.4.18 | 87–99 | 77–86 單檔 |
+
+### 驗收發現
+
+- [x] P0 復原預覽指令漏帶原有 profile。以 12.0.0 為預設，分別覆寫 12.4.18 和 13.4.1 後，照貼指令會查錯站台，exit 0 但跳過面板。加回 --profile 即得到正確的更新預覽。見 edge 018–020、028–030，`import/backup.rs` 的 recovery_preview。未執行錯站寫入。建議保留 profile、組織及 namespace，不能安全重建連線時明示須指定目標。不要在指令中輸出憑證。
+- [x] P1 General 的 folders.json 確實存在且為空陣列，三版使用 --ensure-folders 均誤報找不到檔案。見 edge 003、013、023。建議只區分空清單與檔案缺失的錯誤文字，先保留退出碼和寫入限制。
+- [x] P1 混合備份在 13.4.1 的目錄 diff 預設 raw，import 預設 v2。--ensure-folders 會讓 auto 選 Classic。需要保留 Classic 資料夾時兩邊明確選 raw。兩個 12 版本的 auto 比對已確認會在集合 404 且有 Classic 副本時回退。避免直接更換既有腳本預設。
+- [x] P2 已區分 diff 報告與執行錯誤，並在 --interactive 和 --map-datasource 衝突時提示移除 --interactive、保留 UID 對應並加上 --dry-run。
+- [x] 原雙語搬移範例直接向目的端匯入 prompt/。三版實測均拒絕，改用 Classic 匯出根目錄、明確 profile 與預覽，並補上復原目標提醒。
+
+### 證據與限制
+
+`cargo build -j2 --locked --bin grafana-util` 後使用實際入口，實測 Grafana Docker 和合成面板，未實測遠端資料來源查詢結果。暫存目錄 `/tmp/codex/grafana-utils/review/20261228T090405Z-accept/`，依序為 accept.py、short.py、edge.py，對應 accept-uweq5_uk、accept-fkw4ztgc、accept-wip9rdb4。99 + 86 + 30 共 215 次命令，含負向與差異案例，173 次 exit 0、39 次 exit 1、3 次 exit 2。容器已移除。make man html quality-docs-surface quality-ai-workflow man-check html-check quality-output-contracts 及 git diff --check 通過。本輪未重跑完整 Rust 測試。
+
+## 2026-12-28 · 比對與還原 W1–W4
+
+沿用 V1–V3。保留舊命令、預設及 stdout 契約。以三版 Grafana 隔離驗收、Rust 與文件檢查及同標準外部重評收尾。
+
+- [x] W1 diff 與 import 於 stderr 顯示 selected=，說明混合格式選擇與 404 回退。保留目錄的 raw／auto 預設，兩者可明確選 auto。
+- [x] W2 dashboard restore PATH 預設預覽，--yes 才更新既有面板。沿用 update-existing-only 及指紋、備份、多組織防護。指定 namespace 強制 v2。保留 r、re 原有 review 縮寫。補雙語指令頁、man 與 HTML。
+- [x] W3 Classic 新建預覽若會落到 General，且有可驗證的來源資料夾索引與清單，於 stderr 和既有 reason 欄提示 --ensure-folders。僅作離線判斷，不新增 API 權限需求。
+- [x] W4 history restore 精簡說明列出 profile 預覽、版本保護和互動範例，--help-full 保留完整選項。
+
+最終隔離實測 13.4.1、12.0.0、12.4.18 共 92 次 CLI 操作。三版驗證 Classic、混合備份格式、還原前預覽、漂移拒絕、重跑、備份復原、多組織同 UID 隔離、缺少目標不建立、資料夾提示與建立、歷史版本預覽及還原。13.4.1 另驗 v2 還原，兩版 12 指定 v2 namespace 時拒絕寫入。測試容器已移除。暫存記錄 `/tmp/codex/grafana-utils/review/20261228T070351Z-w/` 下的 live、accept-up851kh4、quality-final、docs2、ratings。
+
+locked build、make quality-rust（2,343 通過、1 忽略，含 fmt、Clippy）、雙語文件、man/html 生成與檢查、AI 工作流程、輸出契約及 diff 檢查通過。
+
+AGY 與 Claude 使用相同去識別化 README 及 17 組 CLI 說明重評，未操作 Lab。功能／易用為 AGY 83／72（前次 86／74）、Claude 87／81（前次 89／82）。兩者肯定預覽保護，仍希望目錄比對預設 auto。評分未改善。為保留相容性，本輪不更換既有格式與憑證預設或改動 import 的寫入條件。後續可優先檢查缺少面板時如何引導使用 import。
+
+## 2026-12-28 · 日常比對與安全覆寫 V1–V3
+
+沿用 U1–U5 的工作樹與腳本契約。三版隔離 Grafana 實測、Rust 與文件檢查後交 AGY、Claude 同標準重評。
+
+- [x] V1 diff 單檔自動辨識，目錄沿用 raw，明確選 auto 時與 import 共用格式選擇和 v2 資料來源對應。實測發現改名後的混合備份遺失 classic 路徑，已按 variants 記錄還原相對路徑，遇歧義仍拒絕。
+- [x] V2 單組織非互動覆寫預覽有待寫入項目且無阻擋時，在 stderr 建議含指紋和備份路徑的 POSIX shell 指令。沿用原始輸入與選項，網址和憑證改由相同 profile 或環境提供。保留原指紋行與 JSON 契約。
+- [x] V3 新增或替換 profile 實際存入明文憑證後，只在 stderr 提醒替代方案。腳本預設、stdout 不變。合成憑證 CLI 測試涵蓋明文、環境變數、加密檔與新增失敗。
+
+最終 Lab 用真實 Grafana 12.0.0、12.4.18、13.4.1 執行 32 次匯出比對相關命令和 28 次覆寫還原相關命令。三版均驗證 Classic、改名混合備份、目標變動拒絕、重跑拒絕與還原。13.4.1 另驗 v2 單檔與目錄對應及覆寫還原。兩版 12 的 auto 混合備份可退回 Classic，僅含 v2 時拒絕。容器已移除。暫存證據 `/tmp/codex/grafana-utils/review/20261228T064918Z-v/` 下的 moved-live、replay-final 和 quality-final。
+
+沙箱內三項 HTTP fixture 無法監聽 loopback，允許本機監聽後 `make quality-rust` 通過 2,340 項、忽略 1 項，fmt 和 Clippy 通過。另已通過 locked build、雙語文件、man/html 生成與檢查、AI 工作流程和輸出契約檢查。
+
+重評採同一份去識別化 README 與 15 組 CLI 說明，評審未操作 Lab。功能／易用分別為 AGY 86／74（前次 82／71）、Claude 89／82（前次 87／81）。兩者都建議統一目錄預設。為相容既有腳本，仍以明確的 `diff --input-format auto` 對齊 import。未變更非互動憑證預設或強制既有覆寫指令建立備份。後續可優先簡化還原入口及缺少資料夾時的提示。
+
+## 2026-12-28 · 匯入與復原 U1–U5
+
+接續未提交的 P0–P2。保留原命令、別名、非互動腳本與 JSON 契約。以實際 CLI、隔離 Grafana 12.0.0、12.4.18、13.4.1、Rust 與文件驗收，再請 AGY、Claude 依同一標準評分。
+
+- [x] U1 互動預覽、確認、覆寫前備份及寫入。Classic 限已檢視及選取項目。取消不寫入，目標變動停止。單次互動無須複製指紋。
+- [x] U2 單面板往返。沿用 import PATH，隔離 Classic 與原生 v2 檔案，不掃描相鄰檔。拒絕未解析的外部輸入。
+- [x] U3 原生 v2 唯讀差異。明確指定 resource-v2，先驗證集合再按名稱讀取，區分相同、缺少、變更、API 不支援與錯誤。維持 Classic 預設，v2 diff 不做資料來源對應。
+- [x] U4 既有組織的 Classic 路由匯入先驗證組織與版本，分開保存相同 UID，完整發布後才寫入。還原用 before/orgs 和 --use-export-org。拒絕同時建立組織或互動選取。逐組核對指紋，寫入開始後可能部分完成。原生 v2 沿用單一 namespace。
+- [x] U5 新增 profile 時雙端為 TTY 且提示輸入憑證，先選儲存模式，預選 encrypted-file。明確指定、既有 profile 替換、非互動腳本保留原行為。合成 PTY 確認設定檔不含明文，未實測 OS 金鑰圈。
+
+隔離 Lab 在 13.4.1 → 12.0.0 → 12.4.18 → 13.4.1 逐站驗證 Classic 匯入、同 UID 跨組織隔離、空組織、末組磁碟寫入失敗、還原與重跑。三版均用 PTY 取消與確認，兩個 12 拒絕無穩定 API 的 v2，13.4.1 另驗原生比對、互動更新及重建。59 次 CLI 加 7 次 PTY，132 份來源雜湊不變。權限、異常 JSON 與版本漂移由回歸測試涵蓋。暫存證據 `/tmp/codex/grafana-utils/review/20261228T063203Z-u/`。容器均已移除。
+
+驗收通過 `make quality-rust`（2,334 通過、1 忽略、fmt、Clippy）、CLI build、雙語文件、man/html 生成與檢查、輸出契約及 diff 檢查。
+
+AGY 和 Claude 依相同規則、去識別化 README 節錄和 CLI 說明重評，未操作 Lab。功能／易用從 P0–P2 最終的 AGY 81／70、Claude 83／75 提升至 AGY 82／71、Claude 87／81，未達 90／88。優先評估讓 diff 支援單檔、自動辨識格式及 v2 資料來源對應，並讓腳本更容易沿用預覽指紋。保留舊腳本的憑證儲存行為。覆寫備份僅還原已存在面板，不自動刪除新增面板或復原資料夾、權限。
+
+## 2026-12-28 · 工程師操作驗收 P0–P2
+
+基線 dev bc06b9f7，Claude 功能 87／易用 73，AGY 83／71。保留原有命令、別名、寫入條件、預設與機器輸出。限隔離測試。
+
+- [x] P0 修正歷史還原確認條件和 provider 範例。profile 說明明文風險及替代方式，實測 token-env 只記錄變數名稱。
+- [x] P1 export、import、diff 分成常用說明與完整參考，優先使用 profile、短路徑及預覽。備份完成後在 stderr 印復原預覽，失敗時指引檢查殘留及另選新目錄。
+- [x] P2 盤點命令與確認參數，完成跨組織備份評估。保留以下相容性及安全限制。
+- [x] `make quality-rust` 通過 2322 項、忽略 1 項，fmt、Clippy、build、雙語文件、man/html、輸出合約與 diff 檢查通過。隔離 Grafana 12.0.0、12.4.18、13.4.1 共 82 次 CLI 操作，63 份來源檔雜湊未變。驗證 Classic 跨版備份與回復、根目錄和 raw/ 比對一致、復原預覽及寫入失敗，13.4.1 另驗原生 v2。已移除容器。暫存證據 `/tmp/codex/grafana-utils/review/20261228T060622Z-px/`。
+
+### P2 當時結論（多組織限制已由 U4 更新）
+
+- 主範例用 `dashboard export`，`export dashboard` 仍共用同一實作。Alert 的 `add-rule` 用於建立受管理規則，`new-rule` 產生低階範本。保留兩者。保留既有輸出捷徑及 `--output-format`。
+- `--replace-existing` 允許更新，`--if-match` 是選用的版本與輸入比對。`history restore --yes` 確認還原，`--prompt` 可互動確認。Workspace 的 `apply --live` 執行已儲存計畫，`import-resource --apply` 寫入單一資源，`alert apply --approve` 核准告警計畫。維持各自的寫入條件，日常操作不新增核准步驟。
+- `import/routed.rs` 逐組匯入，解析目的組織時還可能建立組織。維持拒絕 `--use-export-org --backup-dir`，改提示逐組明確指定目標及獨立新目錄。若擴充，須先以唯讀方式解析全部目的地，按組織隔離同 UID，在所有備份成功發布後才可開始寫入。驗收須含末組讀取或磁碟失敗零寫入、空組織、版本漂移、兩種格式回復及部分失敗。
+
+### 重評與後續
+
+兩次均提供相同評分規則、去識別化 README 節錄和實際 help，含新增完整參考。分數依序為功能／易用。首輪 Claude 86／76、AGY 81／68。實測三版均可直接比對單組織 Classic 備份根目錄後，統一路徑、補還原限制及 history 入口。最終 Claude 83／75、AGY 81／70。分數屬主觀文件評估，未達原訂 90／88。
+
+- [x] 憑證預設與既有腳本相容策略見 U5。互動預覽與備份整合、單一面板分享檔匯入及原生 v2 diff 見 U1–U3。
+
+## 2026-12-26
+
+沿用 [資源路線](2026-12-26-resource-roadmap.md) 的寫入保護和既有 dev 工作。限本機合成資料，不碰現有 Grafana，不提交或發布。
 
 ## 偏好查詢與匯出目錄 · 2026-12-26
 

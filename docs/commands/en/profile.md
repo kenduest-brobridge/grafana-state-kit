@@ -121,6 +121,7 @@ grafana-util config profile show --profile prod --show-secrets --output-format y
 Notes:
 - Secret values are masked by default.
 - `--show-secrets` reveals plaintext values or resolves secret-store references.
+- Adding or replacing a profile warns on stderr after saving a token or password in plaintext. Use `--token-env` or `--password-env` to save only a variable name.
 
 Related commands: `config profile list`, `config profile add`, `config profile current`, `config profile validate`, `status live`, `status overview`.
 
@@ -217,9 +218,10 @@ Notes:
 - Default local key file for encrypted-file without a passphrase: `.grafana-util.secrets.key`
 - `config profile add --store-secret encrypted-file` updates the config-directory `.gitignore` with those helper files when they live under the same directory tree.
 - These default secret paths are resolved relative to the config file directory, not a temporary process cwd.
-- `file` is the default storage mode.
-- `os` and `encrypted-file` are explicit opt-in modes.
+- For a new profile with `--prompt-token` or `--prompt-password` in a terminal, choose storage before entering the credential; `encrypted-file` is selected by default. Otherwise, an omitted `--store-secret` defaults to `file`. Explicit `--store-secret file` saves the credential as plaintext in the profile config. Prompts only hide input; they do not prevent persistence.
+- `--token-env` and `--password-env` save the environment variable name, not its value; supply the variable when running commands.
 - `os` stores secrets in the macOS Keychain or Linux Secret Service, not in `grafana-util.yaml`.
+- `encrypted-file` without a passphrase uses a local key file; protect both the encrypted file and its key. Use a passphrase for a separate unlock secret.
 - `os` is only supported on macOS and Linux. Headless Linux shells may need `password_env`, `token_env`, or `encrypted-file` instead.
 - Prefer profile-backed `password_env` or `token_env` entries for repeated automation instead of pasting secrets into every live command.
 

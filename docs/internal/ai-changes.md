@@ -8,6 +8,18 @@ Current AI change log only.
 
 ## Dashboard backup integrity
 
+- Separated dashboard diff failures from completed comparisons, added early guidance for interactive mapping conflicts and checked the selected organization during scoped import and recovery.
+
+- Covered quoted recovery profiles across Classic, v2 and org routing, empty inventory diagnostics in preview and apply, and mixed backup selection hints on stderr.
+
+- Added a preview-first backup restore shortcut, explicit format reporting, offline folder placement hints and compact history restore help.
+
+- Aligned single-file diff and automatic routing with import, including native v2 datasource mapping. Added guarded preview commands and stderr warnings after plaintext profile writes.
+
+- Added single-dashboard import, native v2 comparison, terminal selection with backups and pre-write snapshots for existing Classic organizations. New prompted profiles in a terminal offer encrypted storage first. Existing profile replacements and unattended defaults are unchanged.
+
+- Added compact dashboard help and complete option references, corrected restore confirmation guidance, and documented plaintext profile storage. Backup recovery hints retain explicit organization or native namespace without echoing credentials.
+
 - Preserved empty organizations in aggregate exports and checked counts before routed imports. Empty native lanes require matching indexes and metadata. Stable v1 remains archive-only.
 
 - Added guarded pre-write snapshots for dashboard imports. Checked empty Classic manifests and protected per-file export replacement against partial writes and final flush failures.

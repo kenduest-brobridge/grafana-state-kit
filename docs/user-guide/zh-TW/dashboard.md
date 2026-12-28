@@ -40,7 +40,7 @@ Dashboard 子命令不是一串平行功能，而是圍繞幾種不同資料來�
 | 找 dashboard | `browse`, `list`, `get` | live Grafana | UID、folder、title、JSON | clone、export 或 review |
 | 建立本地草稿 | `clone`, `get`, `patch`, `serve` | live dashboard 或本地 JSON | 可 review 的草稿檔 | `review`, `publish` |
 | 釋出草稿 | `review`, `publish`, `edit-live` | 本地 dashboard JSON | dry-run / publish 結果 | apply 後再 list / get |
-| 備份與回放 | `export`, `import`, `diff` | live Grafana 或 export tree | `raw/`, `prompt/`, `provisioning/`, `resource-v2/`, `share/` | diff / dry-run / import |
+| 備份與回放 | `export`, `import`, `diff`, `restore` | live Grafana 或 export tree | `raw/`, `prompt/`, `provisioning/`, `resource-v2/`, `share/` | diff / dry-run / import |
 | 分析依賴 | `summary`, `dependencies`, `variables`, `policy` | live 或本地 dashboard | query、data source、變數、policy 摘要 | 修 dashboard 或 data source |
 | 歷史恢復 | `history list`, `history export`, `history restore` | dashboard UID 與版本 | 歷史清單、版本成品或新 revision | review 後 restore |
 
@@ -96,7 +96,8 @@ grafana-util dashboard edit-live --profile prod --dashboard-uid cpu-main --outpu
 
 - [dashboard history](../../commands/zh-TW/dashboard-history.md)
 - `dashboard history list`：列出單一 dashboard UID 的最近版本歷史。
-- `dashboard history restore`：把某個歷史版本複製成新的最新 Grafana revision。
+- `grafana-util dashboard restore ./before --profile dev` 會預覽本地備份的更新。核對後續編輯後再加 `--yes`。目標缺少的面板會略過。
+- `dashboard history restore` 會將歷史版本複製成新的最新版本。完整連線選項請看 `grafana-util dashboard history restore --help-full`。
 - `dashboard history export`：把版本歷史匯出成可重用的成品，方便審查或 CI。
 
 還原不是破壞性覆蓋。您選到的舊版本會繼續保留在 history 裡，而還原出來的副本會變成新的最新版本。
@@ -148,7 +149,7 @@ grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic 
 grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
 ```
 
-重跑相同預覽可確認 `no_change`。Classic 面板可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 比對記憶體中的副本。省略時直接比對原始備份。`--ignore-version` 只略過頂層版本，仍會顯示資料夾與查詢差異。
+重跑相同預覽可確認 `no_change`。Classic 和原生 v2 面板可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 比對記憶體中的副本。單檔會自動辨識，混合格式目錄請在比對與匯入都加上 `--input-format auto`。若匯入使用 `--ensure-folders` 等 Classic 專用選項，兩者都改用 `--input-format raw`。Classic 的 `--ignore-version` 只略過頂層版本，仍會顯示資料夾與查詢差異。
 
 | 目錄 | 用途 | 選擇方式 |
 | --- | --- | --- |

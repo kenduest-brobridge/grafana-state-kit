@@ -11,9 +11,30 @@
 
 已設定 dev 連線的話，用 `grafana-util dashboard list --profile dev` 列出儀表板，或用 `grafana-util alert list --profile dev` 查詢告警規則。
 
-用 `grafana-util dashboard diff ./dashboards/raw --profile dev` 比對匯出目錄。匯入前加 `--dry-run` 檢查變更。
+用 `grafana-util dashboard diff ./dashboards --profile dev` 比對匯出目錄。匯入前加 `--dry-run` 檢查變更。
 
 批次作業可選用先看差異再執行的流程（review-first）。用 workspace 預覽（`workspace preview`）檢查變更，再用 workspace 套用（`workspace apply --live`）寫入已儲存的計畫。
+
+先在 shell 設定 `GRAFANA_API_TOKEN`。以下只保存變數名稱，匯出後可直接比對並預覽匯入。
+
+```bash
+grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+grafana-util dashboard diff ./dashboards --profile dev
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --dry-run
+```
+
+用 `diff` 看內容差異、`dashboard plan` 看預計動作、`import --dry-run` 核對實際匯入選項。預設禁止覆寫既有 UID。覆寫前備份和還原請看 `grafana-util dashboard import --help-full`。
+
+在終端機執行 `grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before`，選取面板、核對差異後確認，寫入前會先備份。
+
+用 `grafana-util dashboard restore ./before --profile dev` 預覽還原，核對後續編輯後再加 `--yes`。還原只更新現有面板。若要還原 Grafana 內的歷史版本，請看 `grafana-util dashboard history restore --help`。
+
+只搬一張面板時，先用 `grafana-util dashboard export --profile dev --dashboard-uid cpu --output-dir ./one` 匯出，再用 `grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev` 比對，並用 `grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run` 預覽。混合格式備份可用 `grafana-util dashboard diff ./dashboards --input-format auto --profile dev`。
+
+從標準錯誤輸出的 `selected=` 確認格式。目錄比對預設 raw，匯入預設 auto。比對與匯入混合備份時，兩者都加 `--input-format auto`。若匯入使用 `--ensure-folders` 等 Classic 專用選項，兩者都改用 `--input-format raw`。
+
+上方的單組織覆寫預覽若有待寫入變更，標準錯誤輸出會列出含 `--if-match` 和 `--backup-dir` 的指令。核對目的地後，在同一終端機執行。腳本建議用 `--token-env` 或 `--password-env`。若以明文儲存憑證，CLI 會發出警告。
 
 開發者前言：
 
@@ -39,7 +60,7 @@ Grafana 本身對 Dashboard Developer、SRE 或內部使用者來說，還沒有
 | :--- | :--- |
 | 檢查已儲存的 profile 和 Grafana 健康狀態 | `grafana-util config profile validate --live` |
 | 保存可重複使用的連線設定 | `grafana-util config profile add ...` |
-| 匯出或審查 dashboards | `grafana-util export dashboard`、live review 用 `grafana-util dashboard summary`，本地/匯出審查用 `grafana-util dashboard dependencies` |
+| 匯出或審查 dashboards | `grafana-util dashboard export`、live review 用 `grafana-util dashboard summary`，本地/匯出審查用 `grafana-util dashboard dependencies` |
 | 一次預覽多種資源 | `grafana-util workspace preview` 可加 `--save-plan plan.json`。自動化流程另見 `workspace ci`。 |
 | 處理 alerts 或 route 預覽 | `grafana-util alert plan --desired-dir ./alerts/desired` 或 `alert preview-route` |
 | 管理 user、team、org 與 service accounts | `grafana-util access ...` |
@@ -158,11 +179,11 @@ grafana-util status live \
 ```
 
 ```bash
-# 3. 把同一組連線存成可重複使用的 profile。
+# 3. 另外設定 GRAFANA_PASSWORD，profile 只保存變數名稱。
 grafana-util config profile add dev \
   --url http://grafana.example:3000 \
   --basic-user admin \
-  --prompt-password
+  --password-env GRAFANA_PASSWORD
 ```
 
 接下來：
@@ -188,14 +209,14 @@ grafana-util status live --profile prod --output-format interactive
 grafana-util config profile add prod \
   --url http://grafana.example:3000 \
   --basic-user admin \
-  --prompt-password
+  --password-env GRAFANA_PASSWORD
 ```
 
 匯出 dashboards：
 
 ```bash
 # 執行這個範例指令。
-grafana-util export dashboard --profile prod --output-dir ./backup --overwrite
+grafana-util dashboard export --profile prod --output-dir ./backup --overwrite
 ```
 
 以指定 profile 的連線組態列出 dashboards：

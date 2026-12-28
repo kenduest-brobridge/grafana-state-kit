@@ -35,39 +35,32 @@
 
 ---
 
-## 錦囊 1：跨環境儀表板遷移 (Dev -> Prod)
+## 錦囊 1：跨環境搬移面板
 
-**問題描述**：直接從開發環境匯出再匯入到正式環境，常會因 org ID、folder context 或 data source UID 不一致而失敗。
+CLI 搬移請使用 Classic 匯出目錄，`prompt/` 檔案供 Grafana 網頁匯入。以下假設已設定 `dev` 和 `stage` 兩個 profile。切換環境時，請明確指定目的端。
 
-**採用前**：遷移常常要手動清理匯出檔、猜 lane 該用哪一個，然後在匯入時才發現來源環境 metadata 根本不適合帶過去。
-
-**採用後**：遷移會變成 lane 選擇加 replay 流程，比較容易審查，也比較容易說清楚做法。
-
-**解決方案**：利用 **`prompt/` lane** 做乾淨遷移。
-
-1. **從 Dev 匯出**：`grafana-util dashboard export --output-dir ./dev-assets`
-2. **定位乾淨來源**：使用 `./dev-assets/prompt/` 下的檔案。這些檔案已去除來源環境專屬 metadata。
-3. **匯入到 Prod**：
 ```bash
-# 把乾淨的 prompt lane 回放到 Prod。
-   grafana-util dashboard import --input-dir ./dev-assets/prompt --url https://prod-grafana --replace-existing
-   ```
+grafana-util dashboard export --profile dev --output-dir ./dev-assets
+grafana-util dashboard import ./dev-assets --profile stage --dry-run
+```
 
-**適合什麼時候用**：來源與目標環境的 dashboard 意圖相同，但不想直接帶著來源環境 metadata 時。
+核對目的端、面板 UID 和資料夾後，移除 `--dry-run` 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 `--output-dir`，匯入則指定 `./dashboards`。若要保留每次備份，請使用不同目錄。
 
-**不適合什麼時候用**：如果你的目標是 raw backup/replay 或災難恢復，請從 `raw/` 開始，不要從 `prompt/` 開始。
+### 資料夾或資料來源 UID 不同時
 
-**成功判準**：
+以下範例會沿用來源資料夾結構，並把來源 UID 對應到已核對的目標 UID。面板都要放進 General 時可省略 `--ensure-folders`，UID 相同時可省略 `--map-datasource`。
 
-- 匯入不會被來源環境專屬 metadata 干擾
-- 目標 dashboard 能綁定到正確的 data source 與 folder
-- 匯入後只需要最小化的人工清理
+```bash
+grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run
+```
 
-**失敗時先檢查**：
+寫入時沿用相同選項。若使用混合格式備份且要保留 Classic 資料夾，比對與匯入都指定 `--input-format raw`，並從標準錯誤輸出的 `selected=` 確認格式。另需比對內容時，可執行 `grafana-util dashboard diff ./dev-assets --profile stage --map-datasource prom-dev=prom-stage`。
 
-- 目標環境是否真的有對應 data source UID 或名稱
-- 這次工作流到底該用 `prompt/` 還是 `raw/`
-- 你的 credential 是否看得到目標 org 或 folder
+### 更新既有面板
+
+備份後印出的復原預覽指令會保留原本指定的目的端 `--profile`。執行前請核對目標，沿用同一份設定檔和連線覆寫參數。指令會省略網址和憑證。
+
+預覽時加上 `--replace-existing --backup-dir ./before --dry-run`。核對預覽列出的 `--if-match` 指令後再執行。要復原覆寫，先用 `grafana-util dashboard restore ./before --profile stage` 預覽，確認目的端及後續編輯後再加上 `--yes`。還原會跳過已不存在的面板。要重建已刪除的面板，請從原始備份選取該面板，先做匯入預覽。
 
 ---
 

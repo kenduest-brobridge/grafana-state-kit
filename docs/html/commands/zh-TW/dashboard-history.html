@@ -941,7 +941,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">什麼時候看這頁</p>
-  <ul class="command-intro-list"><li>當您需要檢查較早的 dashboard 版本、找回一個已知可用的版本，或把 dashboard 歷史匯出成可重用的成品給審查或 CI 時，使用這個指令。您也可以直接從單一匯出成品或包含 history 的 export tree 讀回同一份歷史。</li><li>還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。</li><li>批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json 預覽。若 currentVersion 是 20，核對內容後執行 grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。</li></ul>
+  <ul class="command-intro-list"><li>當您需要檢查較早的 dashboard 版本、找回一個已知可用的版本，或把 dashboard 歷史匯出成可重用的成品給審查或 CI 時，使用這個指令。您也可以直接從單一匯出成品或包含 history 的 export tree 讀回同一份歷史。</li><li>還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。</li><li>批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --dry-run --output-format json 預覽。若 currentVersion 是 20，核對內容後執行 grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。</li></ul>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">適合誰</p>
@@ -954,7 +954,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="何時使用">何時使用</h2>
 <p>當您需要檢查較早的 dashboard 版本、找回一個已知可用的版本，或把 dashboard 歷史匯出成可重用的成品給審查或 CI 時，使用這個指令。您也可以直接從單一匯出成品或包含 history 的 export tree 讀回同一份歷史。</p>
 <p>還原時會建立一個新的最新 revision，不會直接覆蓋您選到的歷史版本。原本的舊版本仍然會留在 history 裡。</p>
-<p>批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 <code>grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --dry-run --output-format json</code> 預覽。若 <code>currentVersion</code> 是 20，核對內容後執行 <code>grafana-util dashboard history restore --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes</code>。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。</p>
+<p>批次匯入中斷後，先讀回已成功和出錯的面板，只還原確認需要回復的項目。例如先用 <code>grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --dry-run --output-format json</code> 預覽。若 <code>currentVersion</code> 是 20，核對內容後執行 <code>grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes</code>。版本不符會停止，請先檢查期間的編輯再重新預覽。全程使用同一伺服器、組織與 UID，單靠版本號無法辨識刪除後重建的面板。</p>
 <h2 id="history-list-的來源">history list 的來源</h2>
 <p><code>dashboard history list</code> 可以直接讀 live Grafana，也可以讀本機成品：</p>
 <ul><li>live：使用 <code>--url</code> 和 <code>--dashboard-uid</code></li><li>單一 local 成品：使用 <code>dashboard history export</code> 產生的 <code>--input &lt;history.json&gt;</code></li><li>export tree：使用 <code>dashboard export --include-history</code> 產生的 <code>--input-dir &lt;export-root&gt;</code></li><li>App Platform resource history：加上 <code>--history-source v1</code> 或 <code>v2</code>，需要時再指定 <code>--resource-namespace &lt;namespace&gt;</code>；預設仍是 <code>classic</code>。</li></ul>
@@ -975,15 +975,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <ul><li>list -&gt; <code>kind</code>、<code>schemaVersion</code>、<code>toolVersion</code>、<code>dashboardUid</code>、<code>versionCount</code>、<code>versions</code></li><li>list inventory -&gt; <code>kind</code>、<code>schemaVersion</code>、<code>toolVersion</code>、<code>artifactCount</code>、<code>artifacts</code></li><li>restore -&gt; <code>kind</code>、<code>schemaVersion</code>、<code>toolVersion</code>、<code>mode</code>、<code>dashboardUid</code>、<code>currentVersion</code>、<code>restoreVersion</code>、<code>currentTitle</code>、<code>restoredTitle</code>、可選的 <code>targetFolderUid</code>、<code>createsNewRevision</code>、<code>message</code></li><li>diff -&gt; <code>kind</code>、<code>schemaVersion</code>、<code>toolVersion</code>、<code>summary</code>、<code>rows</code>（rows 會包含 <code>path</code>、<code>baseSource</code>、<code>newSource</code>、<code>baseVersion</code>、<code>newVersion</code>、<code>changedFields</code>、<code>diffText</code>、<code>contextLines</code>）</li><li>export -&gt; <code>kind</code>、<code>schemaVersion</code>、<code>toolVersion</code>、<code>dashboardUid</code>、<code>currentVersion</code>、<code>currentTitle</code>、<code>versionCount</code>、<code>versions</code></li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 列出最近 20 個 dashboard revision，方便審查。
-grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --limit 20 --output-format table</code></pre>
+grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --limit 20 --output-format table</code></pre>
 <pre><code># 直接讀取一份匯出的 dashboard history 成品，並在本機列出版本。
 grafana-util dashboard history list --input ./cpu-main.history.json --output-format table</code></pre>
 <pre><code># 讀取包含 history 的 dashboard export tree，並列出指定 dashboard 的版本。
 grafana-util dashboard history list --input-dir ./dashboards --dashboard-uid cpu-main --output-format table</code></pre>
 <pre><code># 把某個歷史 dashboard revision 還原成新的最新 Grafana 版本。
-grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --version 17 --message &quot;Restore known good CPU dashboard after regression&quot; --dry-run --output-format table</code></pre>
+grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --version 17 --message &quot;Restore known good CPU dashboard after regression&quot; --dry-run --output-format table</code></pre>
 <pre><code># 在終端機中選擇最近的歷史版本、預覽內容，並確認還原。
-grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --prompt</code></pre>
+grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt</code></pre>
 <pre><code># 比對同一個 dashboard UID 在兩個不同日期匯出的 history 成品。
 grafana-util dashboard history diff --base-input-dir ./exports-2026-04-01 --base-dashboard-uid cpu-main --base-version 17 --new-input-dir ./exports-2026-04-07 --new-dashboard-uid cpu-main --new-version 21 --output-format json</code></pre>
 <pre><code># 把最近的 dashboard history 匯出成可重用的 JSON 成品。
@@ -993,7 +993,7 @@ grafana-util dashboard history export --url http://localhost:3000 --token &quot;
 <h2 id="成功判準">成功判準</h2>
 <ul><li>list 輸出會列出您預期的版本號與訊息</li><li>restore 的 dry-run 會清楚顯示哪個版本將成為新的最新 revision</li><li>diff 會清楚顯示您比對的兩個版本，以及它們是否一致</li><li>真正還原後，舊版本仍在 history 裡，而新的 current revision 會新增出來</li><li>export 會寫出可重複使用的 JSON 成品，之後不連 Grafana 也能檢查</li></ul>
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
-<ul><li>如果 list 是空的，先確認 dashboard UID 與驗證資訊是否真的看得到那個 dashboard</li><li>如果 restore 失敗，先確認目標版本是否存在，以及您是否已經加上 <code>--yes</code></li><li>如果 export 寫錯檔案或看起來像舊資料，先確認輸出路徑與 <code>--overwrite</code> 是否是您刻意要用的</li></ul>
+<ul><li>如果 list 是空的，先確認 dashboard UID 與驗證資訊是否真的看得到那個 dashboard</li><li>如果 restore 失敗，先確認目標版本是否存在，並使用 <code>--prompt</code> 互動確認或以 <code>--yes</code> 確認還原</li><li>如果 export 寫錯檔案或看起來像舊資料，先確認輸出路徑與 <code>--overwrite</code> 是否是您刻意要用的</li></ul>
 <h2 id="相關指令">相關指令</h2>
 <ul><li><a href="dashboard-list.html">dashboard list</a></li><li><a href="dashboard-summary.html">dashboard summary</a></li><li><a href="dashboard-dependencies.html">dashboard dependencies</a></li><li><a href="dashboard-review.html">dashboard review</a></li><li><a href="dashboard-export.html">dashboard export</a></li></ul>
 

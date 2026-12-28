@@ -16,7 +16,7 @@ The command path stays flat, such as grafana\-util dashboard list, so experience
 .PP
 \- Browse & Inspect: find, read, or inspect dashboards before deciding what to do. Commands: browse, list, get, variables, history.
 .PP
-\- Export & Import: move dashboard artifacts between Grafana, raw JSON, prompt JSON, or provisioning files. Commands: export, import, convert raw\-to\-prompt.
+\- Export & Import: move dashboard artifacts between Grafana, raw JSON, prompt JSON, or provisioning files. Commands: export, import, restore, convert raw\-to\-prompt.
 .PP
 \- Review & Diff: collect proof, compare state, plan local\-vs\-live reconciliation, review dependencies, review blast radius, or run governance checks. Commands: plan, diff, review, summary, dependencies, impact, policy.
 .PP
@@ -66,6 +66,9 @@ Export dashboards to Git\-friendly raw/, prompt/, and provisioning/ files, with 
 .TP
 .B import
 Import classic dashboard JSON or native dashboard schema v2 resource JSON through the matching Grafana API. Use when: You have a local export tree for dashboards that are owned by Grafana's API state and need to push dashboards back into Grafana, either live or as a dry run. The default \-\-input\-format auto detects the export lane and selects the matching API. Classic import consumes raw/ or provisioning/ inputs; native schema v2 import consumes resource\-v2/ JSON resources when the exact v2 collection endpoint is served. The command does not consume the Grafana UI prompt/ lane.
+.TP
+.B restore
+grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history. Use when: Use a Classic or native v2 file or directory to undo an overwrite. Check subsequent edits before restoring.
 .TP
 .B patch
 Patch one local dashboard JSON file in place or write it to a new path. Use when: You need to rewrite dashboard metadata locally before review or publish, without contacting Grafana.
@@ -168,7 +171,7 @@ grafana-util dashboard list --profile prod
 .PP
 history: List, restore, diff, or export dashboard revision history for one dashboard UID, whether it comes from live Grafana or from local history artifacts.
 .EX
-grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --basic-password admin --dashboard-uid cpu-main --limit 20 --output-format table
+grafana-util dashboard history list --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --limit 20 --output-format table
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

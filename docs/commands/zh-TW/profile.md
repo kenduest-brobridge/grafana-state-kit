@@ -121,6 +121,7 @@ grafana-util config profile show --profile prod --show-secrets --output-format y
 說明：
 - 預設會遮蔽秘密值。
 - 加上 `--show-secrets` 才會顯示明文，或解出 secret-store 參照。
+- 新增或替換 profile 時，若已將 Token 或密碼存成明文，標準錯誤輸出會顯示警告。若只想記錄環境變數名稱，請用 `--token-env` 或 `--password-env`。
 
 相關指令：`config profile list`、`config profile add`、`config profile current`、`config profile validate`、`status live`、`status overview`。
 
@@ -217,9 +218,10 @@ grafana-util config profile add stage --url https://grafana-stage.example.com --
 - `encrypted-file` 且未設 passphrase 時，預設本地 key file：`.grafana-util.secrets.key`
 - `config profile add --store-secret encrypted-file` 若 helper 檔位於 config 目錄樹內，會順手更新該目錄的 `.gitignore` 以忽略這些檔案。
 - 這些預設 secret path 都是以 config file 所在目錄為基準，不是用臨時的 process cwd 去算。
-- `file` 是預設模式。
-- `os` 與 `encrypted-file` 都是明確 opt-in。
+- 在終端機新增 profile 並使用 `--prompt-token` 或 `--prompt-password` 時，輸入憑證前會先選擇保存模式，預設選取 `encrypted-file`。其他情況未指定 `--store-secret` 時仍預設為 `file`。明確指定 `--store-secret file` 會將憑證以明文存入 profile 設定檔。提示輸入只會隱藏終端機回顯，仍會保存憑證。
+- `--token-env` 與 `--password-env` 只保存環境變數名稱，不保存變數值；執行命令時須提供該變數。
 - `os` 模式會把 secret 放進 macOS Keychain 或 Linux Secret Service，而不是寫進 `grafana-util.yaml`。
+- `encrypted-file` 未設定 passphrase 時會使用本機 key file；加密檔與 key 都需要保護。也可以使用 passphrase 作為獨立的解鎖憑證。
 - `os` 目前只支援 macOS 與 Linux；如果是 headless Linux shell，通常要改用 `password_env`、`token_env` 或 `encrypted-file`。
 - 對重複執行的自動化工作，優先把秘密放進 profile 的 `password_env` 或 `token_env`，不要把秘密直接貼進每次 live 指令。
 

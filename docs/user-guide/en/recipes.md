@@ -35,39 +35,32 @@ Read each recipe as a small case study. Start from the problem statement, check 
 
 ---
 
-## Recipe 1: Promoting Dashboards (Dev -> Prod)
+## Recipe 1: Moving dashboards between environments
 
-**Problem**: Exporting from Dev and importing to Prod often fails due to hardcoded organization IDs, folder context, or source-environment datasource UIDs.
+Use a Classic export directory for the CLI. The `prompt/` files are for Grafana's web importer. The examples assume two configured profiles, `dev` and `stage`. Keep the destination profile explicit when switching servers.
 
-**Before**: Promotion means manually cleaning export files, guessing which lane to use, and discovering environment-specific metadata problems during import.
-
-**After**: Promotion becomes a lane choice plus one replay path that is easier to review and explain.
-
-**Solution**: Use the **`prompt/` lane** for a clean promotion handoff.
-
-1. **Export from Dev**: `grafana-util dashboard export --output-dir ./dev-assets`
-2. **Locate Clean Source**: Use files in `./dev-assets/prompt/`. These have environment-specific metadata stripped.
-3. **Import to Prod**:
 ```bash
-# Replay the clean prompt lane into Prod.
-   grafana-util dashboard import --input-dir ./dev-assets/prompt --url https://prod-grafana --replace-existing
-   ```
+grafana-util dashboard export --profile dev --output-dir ./dev-assets
+grafana-util dashboard import ./dev-assets --profile stage --dry-run
+```
 
-**Use this when**: the source and target environments share dashboard intent, but you do not want to replay every source-specific field literally.
+Check the target, dashboard UIDs and folders. If the preview is correct, repeat the import without `--dry-run`. Existing UIDs are protected by default. For the default `./dashboards` directory, omit `--output-dir` on export and pass `./dashboards` to import. Use a fresh directory for each backup you want to keep.
 
-**Do not use this when**: you are performing raw backup/replay or disaster recovery. In that case, start from `raw/`, not `prompt/`.
+### When folders or datasource UIDs differ
 
-**Success looks like**:
+This example preserves exported folders and maps the source UID to a verified target UID. Omit `--ensure-folders` if everything belongs in General. Omit `--map-datasource` if the UIDs already match.
 
-- the import lands without source-environment-only metadata causing conflicts
-- target dashboards bind to the intended target datasources and folders
-- the resulting live dashboards need minimal cleanup after import
+```bash
+grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run
+```
 
-**If it fails, check**:
+Keep the same options when writing. For a mixed backup, choose `--input-format raw` for both diff and import when preserving Classic folders. Check `selected=` on stderr. For a separate content check use `grafana-util dashboard diff ./dev-assets --profile stage --map-datasource prom-dev=prom-stage`.
 
-- whether the target datasource UIDs or names actually exist
-- whether the chosen lane should have been `raw/` instead of `prompt/`
-- whether your credential scope can see the target org or folder
+### Updating existing dashboards
+
+The recovery preview printed after a backup keeps the explicit destination `--profile`. Check the target before running it. Reuse the same configuration file and connection overrides because the command omits URLs and credentials.
+
+Preview with `--replace-existing --backup-dir ./before --dry-run`. Review the proposed command with `--if-match` before running it. To undo an overwrite, preview `grafana-util dashboard restore ./before --profile stage`. Use the same profile and check for newer edits before adding `--yes`. Restore skips missing dashboards. To recreate one, preview an import of that dashboard from the original backup.
 
 ---
 

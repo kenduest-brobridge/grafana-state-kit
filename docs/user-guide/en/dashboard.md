@@ -40,7 +40,7 @@ Dashboard subcommands are not a flat feature list. They are organized around dif
 | Find a dashboard | `browse`, `list`, `get` | live Grafana | UID, folder, title, JSON | clone, export, or review |
 | Build a local draft | `clone`, `get`, `patch`, `serve` | live dashboard or local JSON | reviewable draft file | `review`, `publish` |
 | Publish a draft | `review`, `publish`, `edit-live` | local dashboard JSON | dry-run / publish result | list / get after apply |
-| Back up and replay | `export`, `import`, `diff` | live Grafana or export tree | `raw/`, `prompt/`, `provisioning/`, `resource-v2/`, `share/` | diff / dry-run / import |
+| Back up and replay | `export`, `import`, `diff`, `restore` | live Grafana or export tree | `raw/`, `prompt/`, `provisioning/`, `resource-v2/`, `share/` | diff / dry-run / import |
 | Inspect dependencies | `summary`, `dependencies`, `variables`, `policy` | live or local dashboard | query, datasource, variable, policy summary | fix dashboard or datasource |
 | Recover history | `history list`, `history export`, `history restore` | dashboard UID and version | history list, version artifact, or new revision | review before restore |
 
@@ -96,7 +96,8 @@ When you are trying to recover a known-good dashboard version, use the history l
 
 - [dashboard history](../../commands/en/dashboard-history.md)
 - `dashboard history list` shows the recent revisions for one dashboard UID.
-- `dashboard history restore` copies one historical version forward as a new latest Grafana revision entry.
+- `grafana-util dashboard restore ./before --profile dev` previews updates from a local backup. Check for later edits before adding `--yes`. Missing dashboards are skipped.
+- `dashboard history restore` copies one historical version forward as a new latest Grafana revision entry. Use `grafana-util dashboard history restore --help-full` for all connection options.
 - `dashboard history export` writes a reusable revision-history artifact for review or CI.
 
 Restore is not a destructive overwrite. The selected historical version stays in history, and the restored copy becomes the new current revision.
@@ -148,7 +149,7 @@ For a noninteractive move to one organization, map fixed datasource UIDs explici
 grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
 ```
 
-Repeat the same preview to check for `no_change`. For Classic dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to compare the mapped copy in memory. Without it, diff uses the original backup. `--ignore-version` skips only the top-level revision. Folder and query changes remain visible.
+Repeat the same preview to check for `no_change`. For Classic and native v2 dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to compare the mapped copy in memory. A single file is detected automatically. For mixed directories use `--input-format auto` on both commands. If import uses Classic options like `--ensure-folders`, use `--input-format raw` on both. For Classic, `--ignore-version` skips only the top-level revision. Folder and query changes remain visible.
 
 | Directory | Purpose | Selection |
 | --- | --- | --- |

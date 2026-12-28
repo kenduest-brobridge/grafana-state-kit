@@ -8,7 +8,17 @@ Current AI-maintained status only.
 
 ## Dashboard backup integrity
 
-- Classic and native v2 support indexed zero-dashboard replay. Routed imports skip empty organizations, including missing targets. Dashboard export replaces individual files after sync. Single-org non-interactive Classic and v2 imports can save existing targets with `--backup-dir` before writes. Recovery is manual.
+- Dashboard diff exits 0 for matches, 1 for reported differences and 2 for errors. Explicit and routed imports verify the selected Grafana organization before scoped dashboard access.
+
+- Recovery previews retain explicit profiles. Required folder inventory distinguishes empty from missing. Mixed backup hints explain how to match formats while keeping directory diff on raw and import on auto by default.
+
+- The unified `dashboard restore` route uses update-only import and defaults to a preview. Explicit namespace selection pins native v2. Classic create previews use the optional local index for folder guidance without extra API calls.
+
+- Diff keeps raw directory defaults and offers explicit auto routing. Overwrite hints use original typed import options and omit connection secrets. Plaintext profile warnings leave stdout and script defaults unchanged.
+
+- Dashboard export, import and diff default to daily help. Use `--help-full` on these commands to inspect every option. Published backups print a recovery preview on stderr. Use the original connection and organization.
+
+- Classic and native v2 support single-file replay and interactive backups. Classic routed backups stage existing organizations before writes and skip empty organizations. Native v2 diff uses the target namespace directly. Recovery is manual.
 
 - Non-interactive single-org Classic and v2 overwrites can use the stderr preview fingerprint with `--if-match`. Classic resolves an implicit org via GET /api/org. History restore accepts `--if-current-version`. Neither guard provides batch rollback.
 

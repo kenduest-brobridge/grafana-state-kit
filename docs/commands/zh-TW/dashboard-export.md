@@ -13,6 +13,8 @@
 當您需要一個本地匯出樹，供後續匯入、檢視、比對、Git review 或檔案 provisioning 工作流程使用時，使用這個指令。若您也需要每個匯出 org 範圍各自的版本歷史成品，請加上 `--include-history`。`prompt/` 路徑是給 Grafana UI 匯入用，不是給 dashboard API 匯入用；如果您只有一般或 raw 的 dashboard JSON，需要先轉成 prompt JSON，請使用 `dashboard convert raw-to-prompt`。
 
 ## 匯出單張儀表板供 Grafana 匯入
+要用 CLI 匯回，請保留資料來源參照，匯出後用 `grafana-util dashboard import ./out/share/cpu.classic.json --profile lab --dry-run` 預覽。支援原生 v2 的站台也能用相同方式匯回 v2 檔案。含未解析輸入的外部分享檔請使用 Grafana 介面。
+
 用 `--dashboard-uid` 指定已儲存的儀表板，格式可選 `--model classic`（預設）或 `--model v2`。預設保留資料來源參照。若希望在 Grafana 匯入時重選資料來源，加上 `--share-externally`。
 
 ```bash
@@ -138,7 +140,7 @@ grafana-util dashboard export --profile prod --output-dir ./dashboards --overwri
 
 ```bash
 # 將儀表板匯出成 `raw/`、`prompt/` 與 `provisioning/` 檔案。
-grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-dir ./dashboards --overwrite
+grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-dir ./dashboards --overwrite
 ```
 
 ```bash
@@ -148,7 +150,7 @@ grafana-util dashboard export --url http://localhost:3000 --token "$GRAFANA_API_
 
 ```bash
 # 匯出 dashboard，並把每個 org 的版本歷史成品一併寫入可重用的目錄樹。
-grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --include-history --output-dir ./dashboards --overwrite
+grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --include-history --output-dir ./dashboards --overwrite
 ```
 
 ```bash

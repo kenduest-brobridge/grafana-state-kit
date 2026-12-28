@@ -957,6 +957,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="何時使用">何時使用</h2>
 <p>當您需要一個本地匯出樹，供後續匯入、檢視、比對、Git review 或檔案 provisioning 工作流程使用時，使用這個指令。若您也需要每個匯出 org 範圍各自的版本歷史成品，請加上 <code>--include-history</code>。<code>prompt/</code> 路徑是給 Grafana UI 匯入用，不是給 dashboard API 匯入用；如果您只有一般或 raw 的 dashboard JSON，需要先轉成 prompt JSON，請使用 <code>dashboard convert raw-to-prompt</code>。</p>
 <h2 id="匯出單張儀表板供-grafana-匯入">匯出單張儀表板供 Grafana 匯入</h2>
+<p>要用 CLI 匯回，請保留資料來源參照，匯出後用 <code>grafana-util dashboard import ./out/share/cpu.classic.json --profile lab --dry-run</code> 預覽。支援原生 v2 的站台也能用相同方式匯回 v2 檔案。含未解析輸入的外部分享檔請使用 Grafana 介面。</p>
 <p>用 <code>--dashboard-uid</code> 指定已儲存的儀表板，格式可選 <code>--model classic</code>（預設）或 <code>--model v2</code>。預設保留資料來源參照。若希望在 Grafana 匯入時重選資料來源，加上 <code>--share-externally</code>。</p>
 <pre><code># 以 Classic JSON 保留原資料來源引用。
 grafana-util dashboard export --profile lab --dashboard-uid cpu --model classic --output-dir ./out
@@ -993,11 +994,11 @@ grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --sha
 <pre><code># 將儀表板匯出成 `raw/`、`prompt/` 與 `provisioning/` 檔案。
 grafana-util dashboard export --profile prod --output-dir ./dashboards --overwrite</code></pre>
 <pre><code># 將儀表板匯出成 `raw/`、`prompt/` 與 `provisioning/` 檔案。
-grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-dir ./dashboards --overwrite</code></pre>
+grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-dir ./dashboards --overwrite</code></pre>
 <pre><code># 將儀表板匯出成 `raw/`、`prompt/` 與 `provisioning/` 檔案。
 grafana-util dashboard export --url http://localhost:3000 --token &quot;$GRAFANA_API_TOKEN&quot; --output-dir ./dashboards --overwrite</code></pre>
 <pre><code># 匯出 dashboard，並把每個 org 的版本歷史成品一併寫入可重用的目錄樹。
-grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --include-history --output-dir ./dashboards --overwrite</code></pre>
+grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --include-history --output-dir ./dashboards --overwrite</code></pre>
 <pre><code># 使用時間戳 run id，將 dashboard 匯出到 profile artifact workspace。
 grafana-util dashboard export --profile prod --run timestamp --overwrite</code></pre>
 <pre><code># 匯出 Grafana 12+/13 實際提供的所有 stable native resource lane。

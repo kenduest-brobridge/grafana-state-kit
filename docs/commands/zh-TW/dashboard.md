@@ -37,6 +37,8 @@
 
 ## 歷史與還原工作流
 
+本地備份請用 [dashboard restore](./dashboard-restore.md) 預覽，只更新現有面板。Grafana 內的歷史版本請用 `dashboard history restore`。
+
 如果你的問題不是「現在這份 dashboard 長什麼樣」，而是「哪個舊版本應該被救回來並變成新的最新版本」，就看這一組。
 
 - [dashboard history](./dashboard-history.md)

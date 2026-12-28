@@ -72,7 +72,7 @@ if resource\-v2 selects the wrong namespace, pass \-\-resource\-namespace explic
 .PP
 Import classic dashboard JSON or native dashboard schema v2 resource JSON through the matching Grafana API.
 .EX
-grafana-util dashboard import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./dashboards/raw --replace-existing
+grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

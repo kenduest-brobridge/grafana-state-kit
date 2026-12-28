@@ -934,7 +934,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 
 <div class="hero-eyebrow">第 5 部 · 參考與排錯</div><h1><span class="hero-title-main">實戰錦囊</span></h1><p class="hero-subtitle">實戰錦囊與最佳實踐</p>
 
-<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#錦囊-1跨環境儀表板遷移-dev-prod">錦囊 1：跨環境儀表板遷移 (Dev -&gt; Prod)</a></li><li><a href="#錦囊-2匯入前的依賴性盤點">錦囊 2：匯入前的依賴性盤點</a></li><li><a href="#錦囊-3批次加標籤或更名-surgical-patching">錦囊 3：批次加標籤或更名 (Surgical Patching)</a></li><li><a href="#錦囊-4驗證告警路由邏輯">錦囊 4：驗證告警路由邏輯</a></li><li><a href="#專家建議">專家建議</a></li></ul></section><p>本章整理幾個真的會用到的 Grafana 維運配方。重點不只是指令本身，而是什麼時候該用、成功長什麼樣、失敗先查哪裡。</p>
+<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#錦囊-1跨環境搬移面板">錦囊 1：跨環境搬移面板</a></li><li><a href="#錦囊-2匯入前的依賴性盤點">錦囊 2：匯入前的依賴性盤點</a></li><li><a href="#錦囊-3批次加標籤或更名-surgical-patching">錦囊 3：批次加標籤或更名 (Surgical Patching)</a></li><li><a href="#錦囊-4驗證告警路由邏輯">錦囊 4：驗證告警路由邏輯</a></li><li><a href="#專家建議">專家建議</a></li></ul></section><p>本章整理幾個真的會用到的 Grafana 維運配方。重點不只是指令本身，而是什麼時候該用、成功長什麼樣、失敗先查哪裡。</p>
 <p>請把每個錦囊當成一個小型案例讀。先看問題是否符合你的現場，再確認「適合什麼時候用」是否吻合，最後才執行命令。命令是案例的最後一步，不是整個案例本身。</p>
 <h2 id="適用對象">適用對象</h2>
 <ul><li>想快速套用既有維運做法的人</li><li>需要把 dashboard、alert、access 的常見操作做成標準套路的人</li><li>想先看成功判準與失敗檢查點的人</li></ul>
@@ -946,20 +946,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <ul><li>你可以直接照著範例走，而且知道第一步哪裡是安全的。</li><li>你看得懂什麼結果代表工作流真的成功。</li><li>你也知道哪一種失敗應該先停下來，不要直接碰 live。</li></ul>
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
 <ul><li>如果錦囊假設的 source lane 不對，先停下來調整，不要繼續。</li><li>如果輸出或預覽跟你想要的結果不同，先檢查 staged input，再決定要不要動 live。</li><li>如果這個範例對你的任務還是太薄，請改看指令參考取得精確旗標。</li></ul>
-<h2 id="錦囊-1跨環境儀表板遷移-dev-prod">錦囊 1：跨環境儀表板遷移 (Dev -&gt; Prod)</h2>
-<p><strong>問題描述</strong>：直接從開發環境匯出再匯入到正式環境，常會因 org ID、folder context 或 data source UID 不一致而失敗。</p>
-<p><strong>採用前</strong>：遷移常常要手動清理匯出檔、猜 lane 該用哪一個，然後在匯入時才發現來源環境 metadata 根本不適合帶過去。</p>
-<p><strong>採用後</strong>：遷移會變成 lane 選擇加 replay 流程，比較容易審查，也比較容易說清楚做法。</p>
-<p><strong>解決方案</strong>：利用 <strong><code>prompt/</code> lane</strong> 做乾淨遷移。</p>
-<ol><li><strong>從 Dev 匯出</strong>：<code>grafana-util dashboard export --output-dir ./dev-assets</code></li><li><strong>定位乾淨來源</strong>：使用 <code>./dev-assets/prompt/</code> 下的檔案。這些檔案已去除來源環境專屬 metadata。</li><li><strong>匯入到 Prod</strong>：</li></ol>
-<pre><code># 把乾淨的 prompt lane 回放到 Prod。
-   grafana-util dashboard import --input-dir ./dev-assets/prompt --url https://prod-grafana --replace-existing</code></pre>
-<p><strong>適合什麼時候用</strong>：來源與目標環境的 dashboard 意圖相同，但不想直接帶著來源環境 metadata 時。</p>
-<p><strong>不適合什麼時候用</strong>：如果你的目標是 raw backup/replay 或災難恢復，請從 <code>raw/</code> 開始，不要從 <code>prompt/</code> 開始。</p>
-<p><strong>成功判準</strong>：</p>
-<ul><li>匯入不會被來源環境專屬 metadata 干擾</li><li>目標 dashboard 能綁定到正確的 data source 與 folder</li><li>匯入後只需要最小化的人工清理</li></ul>
-<p><strong>失敗時先檢查</strong>：</p>
-<ul><li>目標環境是否真的有對應 data source UID 或名稱</li><li>這次工作流到底該用 <code>prompt/</code> 還是 <code>raw/</code></li><li>你的 credential 是否看得到目標 org 或 folder</li></ul>
+<h2 id="錦囊-1跨環境搬移面板">錦囊 1：跨環境搬移面板</h2>
+<p>CLI 搬移請使用 Classic 匯出目錄，<code>prompt/</code> 檔案供 Grafana 網頁匯入。以下假設已設定 <code>dev</code> 和 <code>stage</code> 兩個 profile。切換環境時，請明確指定目的端。</p>
+<pre><code>grafana-util dashboard export --profile dev --output-dir ./dev-assets
+grafana-util dashboard import ./dev-assets --profile stage --dry-run</code></pre>
+<p>核對目的端、面板 UID 和資料夾後，移除 <code>--dry-run</code> 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 <code>--output-dir</code>，匯入則指定 <code>./dashboards</code>。若要保留每次備份，請使用不同目錄。</p>
+<h3 id="資料夾或資料來源-uid-不同時">資料夾或資料來源 UID 不同時</h3>
+<p>以下範例會沿用來源資料夾結構，並把來源 UID 對應到已核對的目標 UID。面板都要放進 General 時可省略 <code>--ensure-folders</code>，UID 相同時可省略 <code>--map-datasource</code>。</p>
+<pre><code>grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run</code></pre>
+<p>寫入時沿用相同選項。若使用混合格式備份且要保留 Classic 資料夾，比對與匯入都指定 <code>--input-format raw</code>，並從標準錯誤輸出的 <code>selected=</code> 確認格式。另需比對內容時，可執行 <code>grafana-util dashboard diff ./dev-assets --profile stage --map-datasource prom-dev=prom-stage</code>。</p>
+<h3 id="更新既有面板">更新既有面板</h3>
+<p>備份後印出的復原預覽指令會保留原本指定的目的端 <code>--profile</code>。執行前請核對目標，沿用同一份設定檔和連線覆寫參數。指令會省略網址和憑證。</p>
+<p>預覽時加上 <code>--replace-existing --backup-dir ./before --dry-run</code>。核對預覽列出的 <code>--if-match</code> 指令後再執行。要復原覆寫，先用 <code>grafana-util dashboard restore ./before --profile stage</code> 預覽，確認目的端及後續編輯後再加上 <code>--yes</code>。還原會跳過已不存在的面板。要重建已刪除的面板，請從原始備份選取該面板，先做匯入預覽。</p>
 <h2 id="錦囊-2匯入前的依賴性盤點">錦囊 2：匯入前的依賴性盤點</h2>
 <p><strong>問題描述</strong>：dashboard 匯入成功了，但 panel 因缺少 data source 而全部壞掉。</p>
 <p><strong>採用前</strong>：你常常要等匯入完成後，才知道某些 panel 根本接不到需要的 data source。</p>
@@ -1013,7 +1011,7 @@ grafana-util alert preview-route \
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#錦囊-1跨環境儀表板遷移-dev-prod"><span class="toc-label">錦囊 1：跨環境儀表板遷移 (Dev -&gt; Prod)</span></a></li><li class="toc-level-2"><a href="#錦囊-2匯入前的依賴性盤點"><span class="toc-label">錦囊 2：匯入前的依賴性盤點</span></a></li><li class="toc-level-2"><a href="#錦囊-3批次加標籤或更名-surgical-patching"><span class="toc-label">錦囊 3：批次加標籤或更名 (Surgical Patching)</span></a></li><li class="toc-level-2"><a href="#錦囊-4驗證告警路由邏輯"><span class="toc-label">錦囊 4：驗證告警路由邏輯</span></a></li><li class="toc-level-2"><a href="#專家建議"><span class="toc-label">專家建議</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/recipes.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#錦囊-1跨環境搬移面板"><span class="toc-label">錦囊 1：跨環境搬移面板</span></a></li><li class="toc-level-3"><a href="#資料夾或資料來源-uid-不同時"><span class="toc-label">資料夾或資料來源 UID 不同時</span></a></li><li class="toc-level-3"><a href="#更新既有面板"><span class="toc-label">更新既有面板</span></a></li><li class="toc-level-2"><a href="#錦囊-2匯入前的依賴性盤點"><span class="toc-label">錦囊 2：匯入前的依賴性盤點</span></a></li><li class="toc-level-2"><a href="#錦囊-3批次加標籤或更名-surgical-patching"><span class="toc-label">錦囊 3：批次加標籤或更名 (Surgical Patching)</span></a></li><li class="toc-level-2"><a href="#錦囊-4驗證告警路由邏輯"><span class="toc-label">錦囊 4：驗證告警路由邏輯</span></a></li><li class="toc-level-2"><a href="#專家建議"><span class="toc-label">專家建議</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/recipes.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

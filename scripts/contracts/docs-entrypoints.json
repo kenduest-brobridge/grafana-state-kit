@@ -95,6 +95,7 @@
         "links": [
           { "command": "grafana-util dashboard export", "target": "dashboard-export.html" },
           { "command": "grafana-util dashboard import", "target": "dashboard-import.html" },
+          { "command": "grafana-util dashboard restore", "target": "dashboard-restore.html" },
           { "command": "grafana-util dashboard plan", "target": "dashboard-plan.html" },
           { "command": "grafana-util dashboard diff", "target": "dashboard-diff.html" },
           { "command": "grafana-util dashboard summary", "target": "dashboard-summary.html" },
