@@ -392,9 +392,17 @@ where
         &version_payload,
         "Unexpected dashboard history version payload from Grafana.",
     )?;
+    if let Some(returned_version) = version_object.get("version") {
+        if returned_version.as_i64() != Some(version) {
+            return Err(message(format!(
+                "Dashboard history response version does not match requested version {version}."
+            )));
+        }
+    }
     version_object
         .get("data")
         .and_then(Value::as_object)
+        .filter(|dashboard| !dashboard.is_empty())
         .cloned()
         .ok_or_else(|| message("Dashboard history version payload did not include dashboard data."))
 }
@@ -420,7 +428,8 @@ where
     let current_version = current_dashboard
         .get("version")
         .and_then(Value::as_i64)
-        .unwrap_or_default();
+        .filter(|version| *version > 0)
+        .ok_or_else(|| message("Current dashboard payload did not include a positive version."))?;
     let current_title = string_field(current_dashboard, "title", DEFAULT_DASHBOARD_TITLE);
     let target_folder_uid = current_object
         .get("meta")

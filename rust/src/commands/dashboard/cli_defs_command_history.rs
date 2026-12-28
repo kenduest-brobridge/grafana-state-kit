@@ -83,6 +83,12 @@ pub struct HistoryRestoreArgs {
     pub version: Option<i64>,
     #[arg(
         long,
+        value_parser = clap::value_parser!(i64).range(1..),
+        help = "Restore only if the current dashboard version matches this positive revision."
+    )]
+    pub if_current_version: Option<i64>,
+    #[arg(
+        long,
         default_value_t = false,
         help = "Prompt for the history version, preview the restore, and confirm in the terminal."
     )]

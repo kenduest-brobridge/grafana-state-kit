@@ -129,11 +129,17 @@ where
     let current_id = current_dashboard
         .get("id")
         .and_then(Value::as_i64)
-        .ok_or_else(|| message("Current dashboard payload did not include dashboard id."))?;
+        .filter(|id| *id > 0)
+        .ok_or_else(|| {
+            message("Current dashboard payload did not include a positive dashboard id.")
+        })?;
     let current_version = current_dashboard
         .get("version")
         .and_then(Value::as_i64)
-        .ok_or_else(|| message("Current dashboard payload did not include dashboard version."))?;
+        .filter(|version| *version > 0)
+        .ok_or_else(|| {
+            message("Current dashboard payload did not include a positive dashboard version.")
+        })?;
 
     let mut dashboard = if let Some(preview) = preview {
         let folder = current_folder_uid
@@ -179,6 +185,7 @@ where
 
 pub(super) fn validate_dashboard_history_restore_target(payload: &Value, uid: &str) -> Result<()> {
     crate::dashboard::import::lookup::validate_dashboard_target(payload, uid)?;
+    crate::dashboard::files::dashboard_folder_uid(payload)?;
     let review = build_dashboard_target_review(payload)?;
     if dashboard_target_review_is_blocked(&review) {
         return Err(message(format!(
@@ -215,6 +222,9 @@ pub(crate) fn run_dashboard_history_restore<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    if args.if_current_version.is_some_and(|version| version <= 0) {
+        return Err(message("--if-current-version must be a positive revision."));
+    }
     let version = if let Some(version) = args.version {
         version
     } else if args.prompt {
@@ -240,6 +250,14 @@ where
         &args.dashboard_uid,
         version,
     )?;
+    if let Some(expected) = args.if_current_version {
+        if preview.current_version != expected {
+            return Err(message(format!(
+                "Dashboard uid={} current version is {}, expected {}. Review the dashboard before restoring.",
+                args.dashboard_uid, preview.current_version, expected
+            )));
+        }
+    }
     let message_text = args
         .message
         .clone()

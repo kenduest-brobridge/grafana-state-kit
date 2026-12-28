@@ -143,7 +143,46 @@ fn history_restore_help_mentions_prompt() {
     let help = render_dashboard_history_subcommand_help("restore");
     assert!(help.contains("--prompt"));
     assert!(help.contains("--version"));
+    assert!(help.contains("--if-current-version"));
     assert!(help.contains("Required unless --prompt is used"));
+}
+
+#[test]
+fn history_restore_if_current_version_requires_positive_revision() {
+    for value in ["0", "-1", "invalid"] {
+        let parsed = DashboardCliArgs::try_parse_from([
+            "grafana-util",
+            "history",
+            "restore",
+            "--dashboard-uid",
+            "cpu-main",
+            "--version",
+            "17",
+            "--if-current-version",
+            value,
+        ]);
+        assert!(parsed.is_err(), "accepted {value}");
+    }
+    let parsed = parse_cli_from([
+        "grafana-util",
+        "history",
+        "restore",
+        "--dashboard-uid",
+        "cpu-main",
+        "--version",
+        "17",
+        "--if-current-version",
+        "21",
+    ]);
+    match parsed.command {
+        DashboardCommand::History(history) => match history.command {
+            DashboardHistorySubcommand::Restore(args) => {
+                assert_eq!(args.if_current_version, Some(21))
+            }
+            _ => panic!("expected restore"),
+        },
+        _ => panic!("expected history"),
+    }
 }
 
 #[test]

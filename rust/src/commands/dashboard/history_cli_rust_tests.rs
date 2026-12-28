@@ -132,6 +132,7 @@ fn dashboard_history_restore_requires_yes_without_dry_run() {
         common: make_history_common_args(),
         dashboard_uid: "cpu-main".to_string(),
         version: Some(17),
+        if_current_version: None,
         prompt: false,
         dry_run: false,
         output_format: HistoryOutputFormat::Text,
@@ -160,12 +161,191 @@ fn dashboard_history_restore_requires_yes_without_dry_run() {
 }
 
 #[test]
+fn dashboard_history_restore_rejects_invalid_history_payloads() {
+    for history in [
+        json!({"version": 18, "data": {"title": "Old"}}),
+        json!({"version": "17", "data": {"title": "Old"}}),
+        json!({"version": 17, "data": {}}),
+    ] {
+        let args = HistoryRestoreArgs {
+            common: make_history_common_args(),
+            dashboard_uid: "cpu-main".into(),
+            version: Some(17),
+            if_current_version: None,
+            prompt: false,
+            dry_run: false,
+            output_format: HistoryOutputFormat::Json,
+            message: None,
+            yes: true,
+        };
+        let mut writes = 0;
+        let result = run_dashboard_history_restore(
+            |method, path, _, _| match (method.as_str(), path) {
+                ("GET", "/api/dashboards/uid/cpu-main") => Ok(Some(json!({
+                    "dashboard": {"id": 1, "uid": "cpu-main", "version": 21}, "meta": {}
+                }))),
+                ("GET", "/api/dashboards/uid/cpu-main/versions/17") => Ok(Some(history.clone())),
+                ("POST", "/api/dashboards/db") => {
+                    writes += 1;
+                    Ok(None)
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            },
+            &args,
+        );
+        assert!(result.is_err(), "accepted {history}");
+        assert_eq!(writes, 0);
+    }
+}
+
+#[test]
+fn dashboard_history_restore_requires_positive_live_identity_for_writes() {
+    for (id, version, dry_run, succeeds) in [
+        (json!(null), json!(21), true, true),
+        (json!(null), json!(21), false, false),
+        (json!(0), json!(21), false, false),
+        (json!(-1), json!(21), false, false),
+        (json!(1), json!(0), true, false),
+        (json!(1), json!(-1), false, false),
+        (json!(1), json!(null), true, false),
+        (json!(1), json!(21), false, true),
+    ] {
+        let args = HistoryRestoreArgs {
+            common: make_history_common_args(),
+            dashboard_uid: "cpu-main".into(),
+            version: Some(17),
+            if_current_version: None,
+            prompt: false,
+            dry_run,
+            output_format: HistoryOutputFormat::Json,
+            message: None,
+            yes: true,
+        };
+        let mut writes = 0;
+        let result = run_dashboard_history_restore(
+            |method, path, _, _| match (method.as_str(), path) {
+                ("GET", "/api/dashboards/uid/cpu-main") => Ok(Some(json!({
+                    "dashboard": {"id": id, "uid": "cpu-main", "version": version}, "meta": {}
+                }))),
+                ("GET", "/api/dashboards/uid/cpu-main/versions/17") => Ok(Some(json!({
+                    "version": 17, "data": {"title": "Old"}
+                }))),
+                ("POST", "/api/dashboards/db") => {
+                    writes += 1;
+                    Ok(Some(json!({"status":"success"})))
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            },
+            &args,
+        );
+        assert_eq!(
+            result.is_ok(),
+            succeeds,
+            "id={id} version={version} dry_run={dry_run}"
+        );
+        assert_eq!(writes, usize::from(succeeds && !dry_run));
+    }
+}
+
+#[test]
+fn dashboard_history_restore_rejects_invalid_identity_on_second_read() {
+    for (id, version) in [(0, 21), (-1, 21), (1, 0), (1, -1)] {
+        let args = HistoryRestoreArgs {
+            common: make_history_common_args(),
+            dashboard_uid: "cpu-main".into(),
+            version: Some(17),
+            if_current_version: None,
+            prompt: false,
+            dry_run: false,
+            output_format: HistoryOutputFormat::Json,
+            message: None,
+            yes: true,
+        };
+        let mut reads = 0;
+        let mut writes = 0;
+        let result = run_dashboard_history_restore(
+            |method, path, _, _| match (method.as_str(), path) {
+                ("GET", "/api/dashboards/uid/cpu-main") => {
+                    reads += 1;
+                    Ok(Some(json!({"dashboard": {
+                        "id": if reads == 1 { 1 } else { id },
+                        "uid": "cpu-main",
+                        "version": if reads == 1 { 21 } else { version }
+                    }, "meta": {}})))
+                }
+                ("GET", "/api/dashboards/uid/cpu-main/versions/17") => Ok(Some(json!({
+                    "data": {"title": "Old"}
+                }))),
+                ("POST", "/api/dashboards/db") => {
+                    writes += 1;
+                    Ok(None)
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            },
+            &args,
+        );
+        assert!(result.is_err(), "id={id} version={version}");
+        assert_eq!(writes, 0);
+    }
+}
+
+#[test]
+fn dashboard_history_restore_checks_expected_current_version() {
+    for (dry_run, expected, live, should_write) in [
+        (true, 20, 21, false),
+        (false, 20, 21, false),
+        (true, 21, 21, false),
+        (false, 21, 21, true),
+    ] {
+        let args = HistoryRestoreArgs {
+            common: make_history_common_args(),
+            dashboard_uid: "cpu-main".into(),
+            version: Some(17),
+            if_current_version: Some(expected),
+            prompt: false,
+            dry_run,
+            output_format: HistoryOutputFormat::Json,
+            message: None,
+            yes: true,
+        };
+        let mut writes = Vec::new();
+        let result = run_dashboard_history_restore(
+            |method, path, _, payload| match (method.as_str(), path) {
+                ("GET", "/api/dashboards/uid/cpu-main") => Ok(Some(json!({
+                    "dashboard": {"id": 1, "uid": "cpu-main", "version": live}, "meta": {}
+                }))),
+                ("GET", "/api/dashboards/uid/cpu-main/versions/17") => Ok(Some(json!({
+                    "data": {"uid": "cpu-main", "title": "Old"}
+                }))),
+                ("POST", "/api/dashboards/db") => {
+                    writes.push(payload.unwrap().clone());
+                    Ok(Some(json!({"status": "success"})))
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            },
+            &args,
+        );
+        if expected != live {
+            assert!(result.unwrap_err().to_string().contains("current version"));
+        } else {
+            result.unwrap();
+        }
+        assert_eq!(writes.len(), usize::from(should_write));
+        if should_write {
+            assert_eq!(writes[0]["dashboard"]["version"], live);
+            assert_eq!(writes[0]["overwrite"], false);
+        }
+    }
+}
+
+#[test]
 fn dashboard_history_restore_refuses_target_changed_since_preview() {
     for recreated in [false, true] {
         let args = HistoryRestoreArgs {
             common: make_history_common_args(),
             dashboard_uid: "cpu-main".into(),
             version: Some(17),
+            if_current_version: if recreated { None } else { Some(21) },
             prompt: false,
             dry_run: false,
             output_format: HistoryOutputFormat::Json,
@@ -199,6 +379,54 @@ fn dashboard_history_restore_refuses_target_changed_since_preview() {
 }
 
 #[test]
+fn dashboard_history_restore_rejects_malformed_folder_before_writing() {
+    for malformed_on_read in [1, 2] {
+        let args = HistoryRestoreArgs {
+            common: make_history_common_args(),
+            dashboard_uid: "cpu-main".into(),
+            version: Some(17),
+            if_current_version: None,
+            prompt: false,
+            dry_run: false,
+            output_format: HistoryOutputFormat::Json,
+            message: None,
+            yes: true,
+        };
+        let mut reads = 0;
+        let mut writes = 0;
+        let result = run_dashboard_history_restore(
+            |method, path, _, _| match (method.as_str(), path) {
+                ("GET", "/api/dashboards/uid/cpu-main") => {
+                    reads += 1;
+                    let folder = if reads == malformed_on_read {
+                        json!(42)
+                    } else {
+                        json!("")
+                    };
+                    Ok(Some(
+                        json!({"dashboard":{"id":1,"uid":"cpu-main","version":21},"meta":{"folderUid":folder}}),
+                    ))
+                }
+                ("GET", "/api/dashboards/uid/cpu-main/versions/17") => Ok(Some(json!({
+                    "data":{"uid":"cpu-main","title":"Original"}
+                }))),
+                ("POST", "/api/dashboards/db") => {
+                    writes += 1;
+                    Ok(Some(json!({"status":"success"})))
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            },
+            &args,
+        );
+        assert!(
+            result.is_err(),
+            "malformed folder on read {malformed_on_read} was accepted"
+        );
+        assert_eq!(writes, 0);
+    }
+}
+
+#[test]
 fn dashboard_history_restore_rejects_source_owned_targets_without_writes() {
     for meta in [
         json!({"provisioned": true, "folderUid": "infra"}),
@@ -209,6 +437,7 @@ fn dashboard_history_restore_rejects_source_owned_targets_without_writes() {
                 common: make_history_common_args(),
                 dashboard_uid: "cpu-main".to_string(),
                 version: Some(17),
+                if_current_version: None,
                 prompt: false,
                 dry_run,
                 output_format: HistoryOutputFormat::Json,
