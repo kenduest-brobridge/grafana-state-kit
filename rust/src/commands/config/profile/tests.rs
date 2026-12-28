@@ -6,7 +6,7 @@ use crate::profile_cli::profile_cli_render::{
 };
 use crate::profile_cli::profile_cli_runtime::{
     apply_profile_add_with_store, current_profile_document, health_check_message,
-    validate_selected_profile, ProfileAddAction,
+    should_prompt_storage, validate_selected_profile, ProfileAddAction,
 };
 use crate::profile_cli::{ProfileAddArgs, ProfileExampleMode, ProfileSecretStorageMode};
 use crate::profile_config::{
@@ -14,6 +14,7 @@ use crate::profile_config::{
     SelectedProfile,
 };
 use crate::profile_secret_store::OsSecretStore;
+use clap::{CommandFactory, Parser};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -23,6 +24,49 @@ use tempfile::tempdir;
 #[derive(Default)]
 struct MemoryOsSecretStore {
     values: RefCell<BTreeMap<String, String>>,
+}
+
+#[test]
+fn profile_add_help_explains_credential_persistence() {
+    let mut command = crate::profile_cli::ProfileCliArgs::command();
+    let help = command
+        .find_subcommand_mut("add")
+        .unwrap()
+        .render_help()
+        .to_string();
+    assert!(help.contains("file (plaintext)"));
+    assert!(help.contains("A prompt only hides input; it does not prevent storage"));
+    assert!(help.contains("--token-env or --password-env"));
+    assert!(help.contains("--store-secret os or encrypted-file"));
+}
+
+#[test]
+fn profile_add_storage_choice_is_limited_to_new_interactive_prompted_credentials() {
+    use crate::profile_cli::{ProfileCliArgs, ProfileCommand};
+    let parse = |extra: &[&str]| {
+        let mut argv = vec![
+            "profile",
+            "add",
+            "prod",
+            "--url",
+            "https://example.com",
+            "--prompt-token",
+        ];
+        argv.extend_from_slice(extra);
+        let ProfileCommand::Add(args) = ProfileCliArgs::try_parse_from(argv).unwrap().command
+        else {
+            panic!("expected add");
+        };
+        args
+    };
+    let args = parse(&[]);
+    assert_eq!(args.store_secret, None);
+    assert!(should_prompt_storage(&args, true, false));
+    assert!(!should_prompt_storage(&args, false, false));
+    assert!(!should_prompt_storage(&args, true, true));
+    let explicit = parse(&["--store-secret", "file"]);
+    assert_eq!(explicit.store_secret, Some(ProfileSecretStorageMode::File));
+    assert!(!should_prompt_storage(&explicit, true, false));
 }
 
 impl OsSecretStore for MemoryOsSecretStore {
@@ -74,7 +118,7 @@ fn profile_add_creates_plaintext_profile_config() {
             ca_cert: None,
             set_default: true,
             replace_existing: false,
-            store_secret: ProfileSecretStorageMode::File,
+            store_secret: None,
             secret_file: None,
             prompt_secret_passphrase: false,
             secret_passphrase_env: None,
@@ -115,7 +159,7 @@ fn profile_add_creates_encrypted_file_store_ref_and_runtime_can_resolve_it() {
             ca_cert: None,
             set_default: true,
             replace_existing: false,
-            store_secret: ProfileSecretStorageMode::EncryptedFile,
+            store_secret: Some(ProfileSecretStorageMode::EncryptedFile),
             secret_file: None,
             prompt_secret_passphrase: false,
             secret_passphrase_env: None,
@@ -196,7 +240,7 @@ fn profile_add_sets_verify_ssl_for_https_profiles_by_default() {
             ca_cert: None,
             set_default: true,
             replace_existing: false,
-            store_secret: ProfileSecretStorageMode::File,
+            store_secret: Some(ProfileSecretStorageMode::File),
             secret_file: None,
             prompt_secret_passphrase: false,
             secret_passphrase_env: None,
@@ -395,7 +439,7 @@ fn apply_profile_add_replaces_existing_profile_when_requested() {
         ca_cert: None,
         set_default: false,
         replace_existing: false,
-        store_secret: ProfileSecretStorageMode::File,
+        store_secret: Some(ProfileSecretStorageMode::File),
         secret_file: None,
         prompt_secret_passphrase: false,
         secret_passphrase_env: None,
@@ -419,7 +463,7 @@ fn apply_profile_add_replaces_existing_profile_when_requested() {
         ca_cert: None,
         set_default: true,
         replace_existing: true,
-        store_secret: ProfileSecretStorageMode::File,
+        store_secret: Some(ProfileSecretStorageMode::File),
         secret_file: None,
         prompt_secret_passphrase: false,
         secret_passphrase_env: None,
@@ -458,7 +502,7 @@ fn profile_regression_apply_profile_add_writes_os_store_refs_and_preserves_dupli
         ca_cert: None,
         set_default: false,
         replace_existing: false,
-        store_secret: ProfileSecretStorageMode::Os,
+        store_secret: Some(ProfileSecretStorageMode::Os),
         secret_file: None,
         prompt_secret_passphrase: false,
         secret_passphrase_env: None,
@@ -513,7 +557,7 @@ fn apply_profile_add_writes_encrypted_file_refs_relative_to_config_dir() {
         ca_cert: None,
         set_default: false,
         replace_existing: false,
-        store_secret: ProfileSecretStorageMode::EncryptedFile,
+        store_secret: Some(ProfileSecretStorageMode::EncryptedFile),
         secret_file: None,
         prompt_secret_passphrase: false,
         secret_passphrase_env: None,
@@ -573,7 +617,7 @@ fn apply_profile_add_appends_missing_secret_entries_to_existing_gitignore() {
         ca_cert: None,
         set_default: false,
         replace_existing: false,
-        store_secret: ProfileSecretStorageMode::EncryptedFile,
+        store_secret: Some(ProfileSecretStorageMode::EncryptedFile),
         secret_file: None,
         prompt_secret_passphrase: false,
         secret_passphrase_env: None,

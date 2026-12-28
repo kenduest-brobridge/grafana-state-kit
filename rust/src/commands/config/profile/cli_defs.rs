@@ -170,7 +170,7 @@ pub struct ProfileAddArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Prompt for the API token without echoing it."
+        help = "Prompt for the API token without echoing it; it is stored in the selected secret mode."
     )]
     pub prompt_token: bool,
     #[arg(long, help = "Basic-auth username for this profile.")]
@@ -188,7 +188,7 @@ pub struct ProfileAddArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Prompt for the Basic-auth password without echoing it."
+        help = "Prompt for the Basic-auth password without echoing it; it is stored in the selected secret mode."
     )]
     pub prompt_password: bool,
     #[arg(long, help = "Optional Grafana org ID to store in the profile.")]
@@ -224,10 +224,9 @@ pub struct ProfileAddArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = ProfileSecretStorageMode::File,
-        help = "Choose how secret values are stored: file, os, or encrypted-file."
+        help = "Choose secret storage: file (plaintext), os, or encrypted-file."
     )]
-    pub store_secret: ProfileSecretStorageMode,
+    pub store_secret: Option<ProfileSecretStorageMode>,
     #[arg(
         long,
         help = "Path to the encrypted secret file used by encrypted-file mode."

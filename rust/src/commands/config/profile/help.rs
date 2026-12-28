@@ -38,6 +38,8 @@ Examples:
   grafana-util config profile validate --profile prod --live --output-format json"#;
 pub(crate) const PROFILE_ADD_AFTER_HELP: &str = r#"Creates or updates one profile entry without requiring manual YAML editing.
 
+For a new profile with prompted credentials in a terminal, choose storage before entering the secret; encrypted-file is selected by default. Otherwise, omitted --store-secret defaults to file, which saves credentials as plaintext in the profile config. A prompt only hides input; it does not prevent storage. Use --token-env or --password-env to store only an environment variable name, or select --store-secret os or encrypted-file. Encrypted-file without a passphrase uses a local key file; protect both files.
+
 Examples:
 
   grafana-util config profile add prod --url https://grafana.example.com --verify-ssl --token-env GRAFANA_API_TOKEN --set-default

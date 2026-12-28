@@ -1,5 +1,6 @@
 use rpassword::prompt_password;
 use std::fs;
+use std::io::IsTerminal;
 use std::path::Path;
 
 use crate::common::{
@@ -43,6 +44,7 @@ pub(crate) enum ProfileAddAction {
 pub(crate) struct ProfileAddOutcome {
     pub(crate) action: ProfileAddAction,
     pub(crate) default_set: bool,
+    pub(crate) plaintext_warning: bool,
     pub(crate) local_key_warning: bool,
     pub(crate) gitignore_updated: bool,
 }
@@ -187,6 +189,7 @@ fn ensure_secret_paths_gitignored(config_path: &Path, secret_file_path: &Path) -
 }
 
 fn validate_profile_add_args(args: &ProfileAddArgs) -> Result<()> {
+    let storage = args.store_secret.unwrap_or(ProfileSecretStorageMode::File);
     let has_token_source = args.token.is_some() || args.token_env.is_some() || args.prompt_token;
     let has_basic_password_source =
         args.basic_password.is_some() || args.password_env.is_some() || args.prompt_password;
@@ -244,7 +247,7 @@ fn validate_profile_add_args(args: &ProfileAddArgs) -> Result<()> {
         ));
     }
     if matches!(
-        args.store_secret,
+        storage,
         ProfileSecretStorageMode::Os | ProfileSecretStorageMode::EncryptedFile
     ) && (args.token_env.is_some() || args.password_env.is_some())
     {
@@ -252,7 +255,7 @@ fn validate_profile_add_args(args: &ProfileAddArgs) -> Result<()> {
             "--token-env and --password-env cannot be combined with OS or encrypted-file secret storage.",
         ));
     }
-    if !matches!(args.store_secret, ProfileSecretStorageMode::EncryptedFile)
+    if !matches!(storage, ProfileSecretStorageMode::EncryptedFile)
         && (args.secret_file.is_some()
             || args.prompt_secret_passphrase
             || args.secret_passphrase_env.is_some())
@@ -290,6 +293,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
     os_store: &S,
 ) -> Result<ProfileAddOutcome> {
     validate_profile_add_args(args)?;
+    let storage = args.store_secret.unwrap_or(ProfileSecretStorageMode::File);
     let mut config = if config_path.exists() {
         load_profile_config_file(config_path)?
     } else {
@@ -318,8 +322,10 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
         args.prompt_secret_passphrase,
         args.secret_passphrase_env.as_deref(),
     )?;
-    let local_key_warning = args.store_secret == ProfileSecretStorageMode::EncryptedFile
+    let local_key_warning = storage == ProfileSecretStorageMode::EncryptedFile
         && secret_passphrase.is_none()
+        && (token_value.is_some() || password_value.is_some());
+    let plaintext_warning = storage == ProfileSecretStorageMode::File
         && (token_value.is_some() || password_value.is_some());
 
     let mut profile = ConnectionProfile {
@@ -345,8 +351,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
         ca_cert: args.ca_cert.clone(),
     };
 
-    let effective_secret_file_path = if args.store_secret == ProfileSecretStorageMode::EncryptedFile
-    {
+    let effective_secret_file_path = if storage == ProfileSecretStorageMode::EncryptedFile {
         Some(resolve_secret_file_path(
             config_path,
             args.secret_file.as_deref(),
@@ -356,7 +361,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
     };
 
     if let Some(value) = token_value.as_deref() {
-        match args.store_secret {
+        match storage {
             ProfileSecretStorageMode::File => profile.token = Some(value.to_string()),
             ProfileSecretStorageMode::Os => {
                 let key = build_profile_store_key(&args.name, "token");
@@ -389,7 +394,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
     }
 
     if let Some(value) = password_value.as_deref() {
-        match args.store_secret {
+        match storage {
             ProfileSecretStorageMode::File => profile.password = Some(value.to_string()),
             ProfileSecretStorageMode::Os => {
                 let key = build_profile_store_key(&args.name, "password");
@@ -441,6 +446,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
             ProfileAddAction::Added
         },
         default_set: config.default_profile.as_deref() == Some(args.name.as_str()),
+        plaintext_warning,
         local_key_warning,
         gitignore_updated,
     })
@@ -713,8 +719,44 @@ pub(super) fn validate_selected_profile(
 }
 
 // Add handler persists profile updates and prints migration/provenance hints.
-fn run_profile_add(args: ProfileAddArgs) -> Result<()> {
+pub(crate) fn should_prompt_storage(
+    args: &ProfileAddArgs,
+    interactive: bool,
+    existed: bool,
+) -> bool {
+    interactive
+        && !existed
+        && args.store_secret.is_none()
+        && (args.prompt_token || args.prompt_password)
+}
+
+fn run_profile_add(mut args: ProfileAddArgs) -> Result<()> {
     let config_path = resolve_profile_config_path();
+    validate_profile_add_args(&args)?;
+    let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    if interactive && args.store_secret.is_none() && (args.prompt_token || args.prompt_password) {
+        let existed = config_path.exists()
+            && load_profile_config_file(&config_path)?
+                .profiles
+                .contains_key(&args.name);
+        if should_prompt_storage(&args, interactive, existed) {
+            let selection = dialoguer::Select::new()
+                .with_prompt("Where should the credential be stored?")
+                .items(&[
+                    "encrypted-file (local key file)",
+                    "os (system secret store)",
+                    "file (plaintext profile config)",
+                ])
+                .default(0)
+                .interact()
+                .map_err(|error| message(format!("Failed to select secret storage: {error}")))?;
+            args.store_secret = Some(match selection {
+                0 => ProfileSecretStorageMode::EncryptedFile,
+                1 => ProfileSecretStorageMode::Os,
+                _ => ProfileSecretStorageMode::File,
+            });
+        }
+    }
     let outcome = apply_profile_add_with_store(&args, &config_path, &SystemOsSecretStore)?;
     if outcome.action == ProfileAddAction::Updated {
         println!(
@@ -731,6 +773,11 @@ fn run_profile_add(args: ProfileAddArgs) -> Result<()> {
     }
     if outcome.default_set {
         println!("Set default_profile -> {}.", args.name);
+    }
+    if outcome.plaintext_warning {
+        eprintln!(
+            "Warning: Credential stored as plaintext in the profile config. Use --token-env or --password-env, or choose --store-secret os or encrypted-file."
+        );
     }
     if outcome.local_key_warning {
         println!(
