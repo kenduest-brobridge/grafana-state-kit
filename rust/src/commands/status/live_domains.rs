@@ -235,7 +235,7 @@ pub(super) fn build_live_alert_status(client: &JsonHttpClient) -> ProjectDomainS
         status.blockers.clear();
         status.blocker_count = 0;
         status.next_actions = vec![
-            "/api/v1/provisioning/alert-rules unavailable; check alert provisioning API availability".into(),
+            "/api/v1/provisioning/alert-rules unavailable. Check native rules on the same target and namespace with grafana-util status resource list app-alert-rules --api-mode v1beta1 and grafana-util status resource list recording-rules --api-mode v1beta1.".into(),
         ];
     }
     let status = documents

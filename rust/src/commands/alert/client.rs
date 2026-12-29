@@ -26,7 +26,7 @@ impl GrafanaAlertClient {
         })
     }
 
-    fn alerting(&self) -> AlertingResourceClient<'_> {
+    pub(super) fn alerting(&self) -> AlertingResourceClient<'_> {
         self.api.alerting()
     }
 
@@ -47,8 +47,11 @@ impl GrafanaAlertClient {
         self.alerting().get_dashboard(uid)
     }
 
-    pub fn get_alert_rule(&self, uid: &str) -> Result<Map<String, Value>> {
-        self.alerting().get_alert_rule(uid)
+    pub(super) fn find_rule(&self, uid: &str) -> Result<Option<Map<String, Value>>> {
+        crate::grafana_api::alert_live::find_rule_with_request(
+            |method, path, params, body| self.alerting().request_json(method, path, params, body),
+            uid,
+        )
     }
 
     pub fn create_alert_rule(&self, payload: &Map<String, Value>) -> Result<Map<String, Value>> {

@@ -169,11 +169,10 @@ fn determine_rule_import_action(
     if uid.is_empty() {
         return Ok("would-create");
     }
-    match client.get_alert_rule(&uid) {
-        Ok(_) if replace_existing => Ok("would-update"),
-        Ok(_) => Ok("would-fail-existing"),
-        Err(error) if error.status_code() == Some(404) => Ok("would-create"),
-        Err(error) => Err(error),
+    match client.find_rule(&uid)? {
+        Some(_) if replace_existing => Ok("would-update"),
+        Some(_) => Ok("would-fail-existing"),
+        None => Ok("would-create"),
     }
 }
 
@@ -263,59 +262,11 @@ fn fetch_live_compare_document(
     kind: &str,
     payload: &Map<String, Value>,
 ) -> Result<Option<Value>> {
-    match kind {
-        RULE_KIND => {
-            let uid = string_field(payload, "uid", "");
-            if uid.is_empty() {
-                return Ok(None);
-            }
-            match client.get_alert_rule(&uid) {
-                Ok(remote) => Ok(Some(build_compare_document(
-                    kind,
-                    &normalize_compare_payload(kind, &remote),
-                ))),
-                Err(error) if error.status_code() == Some(404) => Ok(None),
-                Err(error) => Err(error),
-            }
-        }
-        CONTACT_POINT_KIND => {
-            let uid = string_field(payload, "uid", "");
-            let remote = client
-                .list_contact_points()?
-                .into_iter()
-                .find(|item| string_field(item, "uid", "") == uid);
-            Ok(remote
-                .map(|item| build_compare_document(kind, &normalize_compare_payload(kind, &item))))
-        }
-        MUTE_TIMING_KIND => {
-            let name = string_field(payload, "name", "");
-            let remote = client
-                .list_mute_timings()?
-                .into_iter()
-                .find(|item| string_field(item, "name", "") == name);
-            Ok(remote
-                .map(|item| build_compare_document(kind, &normalize_compare_payload(kind, &item))))
-        }
-        TEMPLATE_KIND => {
-            let name = string_field(payload, "name", "");
-            match client.get_template(&name) {
-                Ok(remote) => Ok(Some(build_compare_document(
-                    kind,
-                    &normalize_compare_payload(kind, &remote),
-                ))),
-                Err(error) if error.status_code() == Some(404) => Ok(None),
-                Err(error) => Err(error),
-            }
-        }
-        POLICIES_KIND => {
-            let remote = client.get_notification_policies()?;
-            Ok(Some(build_compare_document(
-                kind,
-                &normalize_compare_payload(kind, &remote),
-            )))
-        }
-        _ => unreachable!(),
-    }
+    crate::grafana_api::alert_live::fetch_live_compare_document_with_request(
+        |method, path, params, body| client.alerting().request_json(method, path, params, body),
+        kind,
+        payload,
+    )
 }
 
 fn import_rule_document(
@@ -324,15 +275,9 @@ fn import_rule_document(
     replace_existing: bool,
 ) -> Result<(String, String)> {
     let uid = string_field(payload, "uid", "");
-    if replace_existing && !uid.is_empty() {
-        match client.get_alert_rule(&uid) {
-            Ok(_) => {
-                let result = client.update_alert_rule(&uid, payload)?;
-                return Ok(("updated".to_string(), string_field(&result, "uid", &uid)));
-            }
-            Err(error) if error.status_code() == Some(404) => {}
-            Err(error) => return Err(error),
-        }
+    if replace_existing && !uid.is_empty() && client.find_rule(&uid)?.is_some() {
+        let result = client.update_alert_rule(&uid, payload)?;
+        return Ok(("updated".to_string(), string_field(&result, "uid", &uid)));
     }
     let result = client.create_alert_rule(payload)?;
     Ok(("created".to_string(), string_field(&result, "uid", &uid)))

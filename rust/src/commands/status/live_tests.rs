@@ -147,6 +147,8 @@ fn unavailable_alert_rules_are_not_reported_as_empty_inventory() {
     assert_eq!(status.reason_code, "live-api-unavailable");
     let actions = status.next_actions.join(" ");
     assert!(actions.contains("/api/v1/provisioning/alert-rules"));
+    assert!(actions.contains("app-alert-rules --api-mode v1beta1"));
+    assert!(actions.contains("recording-rules --api-mode v1beta1"));
     assert!(!actions.contains("capture at least"));
 }
 

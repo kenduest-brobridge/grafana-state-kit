@@ -1,6 +1,7 @@
 # ai-changes.md
 
 Current AI change log only.
+- Shared the live alert comparison reader with direct diff and checked provisioning collection availability before interpreting missing rule or template details. Kept optional policy handling separate.
 - Older entry moved to [release-0.14.0-trace-archive.md](archive/release-0.14.0-trace-archive.md).
 - Older entry moved to [ai-changes-archive-2026-10-12.md](archive/ai-changes-archive-2026-10-12.md).
 - Older entries moved to [ai-changes-archive-2026-10-11.md](archive/ai-changes-archive-2026-10-11.md).

@@ -284,12 +284,17 @@ fn handle_alert_runtime_request(
         .push(format!("{} {}", method_name, path));
     match kind {
         RULE_KIND => match (method, path) {
+            (Method::GET, "/api/v1/provisioning/alert-rules") => {
+                Ok(Some(Value::Array(remote_resources.borrow().clone())))
+            }
             (Method::GET, path) if path.starts_with("/api/v1/provisioning/alert-rules/") => {
-                Ok(remote_resources
+                remote_resources
                     .borrow()
                     .iter()
                     .find(|item| item.get("uid").and_then(Value::as_str) == path.rsplit('/').next())
-                    .cloned())
+                    .cloned()
+                    .map(Some)
+                    .ok_or_else(|| crate::common::api_response(404, path, ""))
             }
             (Method::POST, "/api/v1/provisioning/alert-rules") => {
                 let created = payload.cloned().ok_or_else(|| {
@@ -354,14 +359,19 @@ fn handle_alert_runtime_request(
             ))),
         },
         TEMPLATE_KIND => match (method, path) {
+            (Method::GET, "/api/v1/provisioning/templates") => {
+                Ok(Some(Value::Array(remote_resources.borrow().clone())))
+            }
             (Method::GET, path) if path.starts_with("/api/v1/provisioning/templates/") => {
-                Ok(remote_resources
+                remote_resources
                     .borrow()
                     .iter()
                     .find(|item| {
                         item.get("name").and_then(Value::as_str) == path.rsplit('/').next()
                     })
-                    .cloned())
+                    .cloned()
+                    .map(Some)
+                    .ok_or_else(|| crate::common::api_response(404, path, ""))
             }
             (Method::PUT, path) if path.starts_with("/api/v1/provisioning/templates/") => {
                 let name = path.rsplit('/').next().unwrap_or_default().to_string();

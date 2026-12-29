@@ -330,7 +330,6 @@ impl<'a> AlertingResourceClient<'a> {
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn request_object_with_request<F>(
     request_json: &mut F,
     method: Method,
@@ -380,11 +379,63 @@ pub(crate) fn request_optional_object_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    let item = match path.rsplit_once('/') {
+        Some((base @ "/api/v1/provisioning/alert-rules", id)) => Some((base, id, "uid")),
+        Some((base @ "/api/v1/provisioning/templates", id)) => Some((base, id, "name")),
+        _ => None,
+    };
+    let is_get = method == Method::GET;
+    if item.is_some_and(|(_, id, _)| id.is_empty()) {
+        return Err(message("Missing alert resource identity."));
+    }
     let value = match request_json(method, path, &[], payload) {
         Ok(value) => value,
-        Err(error) if error.status_code() == Some(404) => return Ok(None),
+        Err(error) if is_get && error.status_code() == Some(404) => {
+            if path == "/api/v1/provisioning/policies" {
+                return Ok(None);
+            }
+            // A removed provisioning route also returns 404 for every item.
+            let Some((base, id, field)) = item else {
+                return Err(error);
+            };
+            let result = request_json(Method::GET, base, &[], None)?;
+            let rows = match result {
+                Some(Value::Null) if field == "name" => return Ok(None),
+                Some(Value::Array(rows)) => rows,
+                _ => {
+                    return Err(message(format!(
+                        "Unexpected collection response from {base}."
+                    )))
+                }
+            };
+            for row in rows {
+                let key = row
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| message(format!("Missing {field} in {base}.")))?;
+                if encode_resource_path_segment(key) == id {
+                    return Err(error.with_context(
+                        "Grafana lists the requested item but its detail endpoint returned 404",
+                    ));
+                }
+            }
+            return Ok(None);
+        }
         Err(error) => return Err(error),
     };
+    if let Some((base, id, field)) = item {
+        let key = value
+            .as_ref()
+            .and_then(|row| row.get(field))
+            .and_then(Value::as_str);
+        if !key.is_some_and(|key| !key.trim().is_empty() && encode_resource_path_segment(key) == id)
+        {
+            return Err(message(format!(
+                "Missing or mismatched {field} in {base} detail response."
+            )));
+        }
+    }
     let Some(value) = value else {
         return Ok(None);
     };

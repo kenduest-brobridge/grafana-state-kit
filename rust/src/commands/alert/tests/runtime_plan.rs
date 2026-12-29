@@ -40,7 +40,9 @@ fn build_alert_plan_with_request_generates_create_update_noop_and_blocked_rows()
 
     let plan = build_alert_plan_with_request(
         |method, path, _params, _payload| match (method.clone(), path) {
-            (Method::GET, "/api/v1/provisioning/alert-rules/create-rule") => Ok(None),
+            (Method::GET, "/api/v1/provisioning/alert-rules/create-rule") => {
+                Err(crate::common::api_response(404, path, ""))
+            }
             (Method::GET, "/api/v1/provisioning/contact-points") => Ok(Some(json!([
                 {
                     "uid": "cp-update",
@@ -214,7 +216,9 @@ fn build_alert_plan_with_request_marks_live_only_resources_delete_when_prune_ena
 
     let plan = build_alert_plan_with_request(
         |method, path, _params, _payload| match (method.clone(), path) {
-            (Method::GET, "/api/v1/provisioning/alert-rules/create-rule") => Ok(None),
+            (Method::GET, "/api/v1/provisioning/alert-rules/create-rule") => {
+                Err(crate::common::api_response(404, path, ""))
+            }
             (Method::GET, "/api/v1/provisioning/alert-rules") => Ok(Some(json!([]))),
             (Method::GET, "/api/v1/provisioning/contact-points") => Ok(Some(json!([
                 {

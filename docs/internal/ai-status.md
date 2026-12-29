@@ -1,6 +1,7 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Legacy rule and template item 404s need a valid collection before reporting absence. Native rule imports use complete objects. Notification resources remain read-only on the App Platform path.
 - Older entry moved to [release-0.14.0-trace-archive.md](archive/release-0.14.0-trace-archive.md).
 - Older entry moved to [ai-status-archive-2026-10-12.md](archive/ai-status-archive-2026-10-12.md).
 - Older entries moved to [ai-status-archive-2026-10-11.md](archive/ai-status-archive-2026-10-11.md).

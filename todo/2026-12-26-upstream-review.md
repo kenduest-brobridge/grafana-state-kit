@@ -1,5 +1,37 @@
 # Grafana 12.0+ 與 grafana-util 相容性審查 · 2026-12-26
 
+## 2026-12-29 · Grafana 14 告警 API 準備
+
+沿用 dev df18f6fd 及 7/10 的原生資源讀取成果。僅驗證告警。先區分單筆與集合 404，確認非 404 不回退，保留原生物件及 12／13 寫入流程。以短效 CLI fixture 與隔離容器驗收。
+
+### 公告與既有範圍
+
+2026-12-28 官方公告 [Grafana-managed rules](https://grafana.com/whats-next/2026-12-28-grafana-managed-ruler-api-routes-to-be-removed-in-grafana-14/)、[通知](https://grafana.com/whats-next/2026-12-28-notification-provisioning-api-routes-to-be-removed-in-grafana-14/) 以自管 14.0.0 移除舊路由為目標。穩定 v1 尚屬計畫。另見 [Prometheus Alerting plugin](https://grafana.com/whats-next/2027-04-27-data-source-managed-alerting-moves-to-the-prometheus-alerting-plugin/)，2027-04-27 是暫定 Cloud 日期，涉及 Prometheus、Mimir、Cortex、Loki 的操作介面。此項不改直接 datasource API。未發現 CLI 使用舊的整組 rule-groups、receiver test 或 /api/ruler 管理這些規則。
+
+以下舊路徑相對於 `/api/v1/provisioning/`，新資源相對於 `/apis/{rules|notifications}.alerting.grafana.app/v1beta1/namespaces/{namespace}/`。新資源按 metadata.name 定位。
+
+| 12／13 目前使用的舊方法與資料 | 新合約與限制 |
+| --- | --- |
+| alert-rules 集合 GET、POST，/{uid} GET、PUT、DELETE。record 區分錄製規則，data 陣列與 condition 表示查詢 | rules 下 alertrules、recordingrules 分開。spec.expressions 按 refId 索引，source 標記輸出。folderUID 對應 grafana.app/folder annotation，群組為 grafana.com/group label，週期為 spec.trigger.interval，排序需 rulesequences。 |
+| contact-points 集合 GET、POST，/{uid} PUT、DELETE。單次一個 integration | notifications 下 receivers 以 spec.title 被引用，一個物件含全部 spec.integrations。不能逐筆覆蓋。 |
+| policies GET、PUT、DELETE，單一 policy tree | routingtrees 需辨識使用者根樹與其他具名樹，不能將空清單當作刪除授權。 |
+| templates GET，/{name} GET、PUT、DELETE。mute-timings GET、POST，/{name} PUT、DELETE | templategroups、timeintervals。舊版 version 與原生 metadata.resourceVersion 應各自處理。inhibitionrules 已可讀，沒有對應舊寫入操作。 |
+
+- [x] Rust `status live` 在 project_status_live.rs 讀五項，規則 404 顯示 partial 及兩種原生查詢，選用的 policy 缺少仍只警告。401、403、5xx、壞格式列為讀取失敗。舊 `status resource list alert-rules`、alert inventory/export、diff/import、plan/apply 和 workspace 仍依賴 provisioning。sync_live_apply_alert.rs 的直接字串路由在 cfg(test)，實際由 SyncLiveClient 使用 typed client。不要把兩者算成兩組正式 API。
+- [x] 合併直接 diff 與 plan 的規則、通知項目比對。規則或模板單筆 GET 404 後驗證集合，只有確認缺項才視為不存在。規則預覽、取代前查詢與 apply 複查共用判斷。集合 404、拒絕、伺服器錯誤、異常或矛盾清單停止。模板集合 null 沿用合法空清單。未將 singleton policies 套用同一判斷。每次單筆 404 額外 GET 一次集合，大量新規則的成本待量測。
+- [x] 沿用 [原生資源工作紀錄](2026-12-26-resource-roadmap.md) 的 catalog、AppPlatformResourceClient、分頁與物件驗證。用 `status resource list app-alert-rules --api-mode v1beta1` 等既有命令。rules 三類提供 metadata 快照與離線 diff，遮蔽快照不可還原。另有完整單筆原生輸入的預覽、POST／PUT、備份與版本檢查。現有輸入限制不接受 metadata.labels，不能宣稱舊群組無損轉換。notifications 五類為 list/get。
+- [x] Python 盤點。clients/alert_client.py 仍使用五類舊路由，alerts/provisioning.py 的規則預覽、規則及模板 diff 與 alerts/runtime.py 模板更新仍有直接判定 404 的分支。sync_cli.py 及 dashboards/import_support.py 仍讀舊規則或接收者。resource_cli.py 的原生讀取不等同新版還原。此次未改或執行 Python 版。
+- [ ] 取得穩定 v1 正式合約後，集中在 catalog 和 App Platform client 按 group、namespace 與集合實際供應版本選擇。自動讀取只在首次集合 404 才考慮下一個已驗版本，不能因單筆缺少、後續分頁失敗或授權錯誤換版本。明確指定版本不降級。預覽與寫入鎖定同一版本、組織、namespace、UID 和 resourceVersion，寫入不跨版本重試。
+- [ ] 14 正式版驗收舊路由移除、規則標籤與順序、群組往返、Receiver 多 integration 與 secret 保留、routing tree、provenance 和 RBAC。未建立一對一映射前，不以原生摘要補舊 inventory 或自動轉換通知寫入。Python 若仍需支援，另補同一缺項檢查。
+
+### 本次驗收
+
+提交前回歸通過 194 項 Rust 聚焦測試、fmt、Clippy、quality-ai-workflow 和 git diff --check。以實際 CLI 連 loopback 驗證 30 個異常規則案例均無寫入，另 3 個合法缺項案例維持原流程。明確指定政策的 plan 和 diff 遇到 404 都會失敗。測試資料沿用前一輪合成匯出，未重跑容器矩陣。
+
+提交前以 AGY、Claude 官方 CLI 分別唯讀檢查去識別化 Rust 差異。兩者均指出單筆空回應、身分錯誤與政策 404 的風險。已用 CLI 重現 200 空白、204、空物件與錯誤 UID 在覆寫時送出 POST 或 PUT。修正後規則與模板須核對 uid 或 name，明確要求政策時 plan、diff 需要成功讀取政策物件。僅選用的 inventory 保留政策缺失語義。其他未知路徑不再把 404 視為不存在。現有呼叫只用 GET，沒有透過此 helper 變更 DELETE。模板集合 null 的既有契約保留。為避免套用過期資料，本輪不共用跨寫入的集合快取。
+
+實際 grafana-util 在短效容器匯出 12.0.0 的合成暫停規則，依序搬至 12.4.18、13.4.1。兩站均先預覽建立、寫入、再預覽更新、覆寫、JSON diff 與 API 讀回，13.4.1 另成功列舉上述八種 v1beta1 集合。未驗證通知投遞、真實查詢、所有通知寫入或 Grafana 14。另以 loopback fixture 令規則單筆 404，集合依序為 404、401、403、500、200 異常物件，三種操作共 15 例均失敗且只有 GET。短期紀錄 `/tmp/codex/grafana-utils/review/20261229T011057Z-alert/live`。
+
 基線為 `dev` 的 `14e6a0fa`，比 origin/dev 多 34 個提交。保留既有 `.serena/` 與提交。本次限 Rust CLI 與既有相容性 CI、測試和維護文件。沒有 UI 評審、外部 AI、部署、推送或存取既有 Grafana。所有寫入僅在一次性資料與容器執行。
 
 ## 來源和版本

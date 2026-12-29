@@ -7,7 +7,6 @@ use crate::alert::{
     TEMPLATE_KIND,
 };
 use crate::common::{encode_resource_path_segment, message, string_field, Result};
-#[cfg(test)]
 pub(crate) use crate::grafana_api::alerting::request_object_with_request;
 pub(crate) use crate::grafana_api::alerting::{
     request_array_with_request, request_optional_object_with_request,
@@ -28,6 +27,24 @@ where
     )?)
 }
 
+pub(crate) fn find_rule_with_request<F>(
+    request_json: F,
+    uid: &str,
+) -> Result<Option<Map<String, Value>>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    request_optional_object_with_request(
+        request_json,
+        Method::GET,
+        &format!(
+            "/api/v1/provisioning/alert-rules/{}",
+            encode_resource_path_segment(uid)
+        ),
+        None,
+    )
+}
+
 pub(crate) fn fetch_live_compare_document_with_request<F>(
     mut request_json: F,
     kind: &str,
@@ -42,16 +59,11 @@ where
             if uid.is_empty() {
                 return Ok(None);
             }
-            Ok(request_optional_object_with_request(
-                &mut request_json,
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/alert-rules/{}",
-                    encode_resource_path_segment(&uid)
-                ),
-                None,
-            )?
-            .map(|remote| build_compare_document(kind, &normalize_compare_payload(kind, &remote))))
+            Ok(
+                find_rule_with_request(&mut request_json, &uid)?.map(|remote| {
+                    build_compare_document(kind, &normalize_compare_payload(kind, &remote))
+                }),
+            )
         }
         CONTACT_POINT_KIND => {
             let uid = string_field(payload, "uid", "");
@@ -94,13 +106,20 @@ where
             )?
             .map(|remote| build_compare_document(kind, &normalize_compare_payload(kind, &remote))))
         }
-        POLICIES_KIND => Ok(request_optional_object_with_request(
-            &mut request_json,
-            Method::GET,
-            "/api/v1/provisioning/policies",
-            None,
-        )?
-        .map(|remote| build_compare_document(kind, &normalize_compare_payload(kind, &remote)))),
+        POLICIES_KIND => {
+            // A desired policy requires the singleton, even when inventory is optional.
+            let remote = request_object_with_request(
+                &mut request_json,
+                Method::GET,
+                "/api/v1/provisioning/policies",
+                None,
+                "Unexpected notification policy response from Grafana.",
+            )?;
+            Ok(Some(build_compare_document(
+                kind,
+                &normalize_compare_payload(kind, &remote),
+            )))
+        }
         _ => unreachable!(),
     }
 }

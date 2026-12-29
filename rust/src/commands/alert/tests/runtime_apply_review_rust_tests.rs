@@ -126,6 +126,9 @@ fn controlled_alert_apply_missing_fresh_baseline_sends_no_writes() {
                 (Method::GET, "/api/v1/provisioning/alert-rules/second-rule") => {
                     Err(api_response(404, "http://grafana/second-rule", "missing"))
                 }
+                (Method::GET, "/api/v1/provisioning/alert-rules") => {
+                    Ok(Some(serde_json::json!([])))
+                }
                 _ => panic!("unexpected request {path}"),
             }
         },
@@ -136,7 +139,7 @@ fn controlled_alert_apply_missing_fresh_baseline_sends_no_writes() {
 
     assert!(error.to_string().contains("baseline changed or is missing"));
     assert!(error.to_string().contains("second-rule"));
-    assert_eq!(calls.len(), 2);
+    assert_eq!(calls.len(), 3);
     assert!(calls.iter().all(|(method, _)| *method == Method::GET));
 }
 
