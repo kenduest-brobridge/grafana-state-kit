@@ -7,6 +7,119 @@ use ratatui::{
     widgets::{Block, Borders, Clear, Paragraph, Wrap},
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PageStep {
+    pub(crate) up: isize,
+    pub(crate) down: isize,
+}
+
+impl PageStep {
+    pub(crate) fn bordered(area: Rect) -> Self {
+        let rows = area.height.saturating_sub(2).max(1) as isize;
+        Self {
+            up: -rows,
+            down: rows,
+        }
+    }
+
+    // Lists move by logical items. Count full items that fit in each direction.
+    pub(crate) fn items(
+        height: u16,
+        selected: usize,
+        items: &[ratatui::widgets::ListItem<'_>],
+    ) -> Self {
+        let (before, after) = items.split_at(selected.min(items.len()));
+        fn count(height: u16, sizes: impl Iterator<Item = usize>) -> isize {
+            let mut left = usize::from(height);
+            sizes
+                .take_while(|size| {
+                    let Some(remaining) = left.checked_sub(*size) else {
+                        return false;
+                    };
+                    left = remaining;
+                    true
+                })
+                .count()
+                .max(1) as isize
+        }
+        Self {
+            up: -count(height, before.iter().rev().map(|item| item.height())),
+            down: count(height, after.iter().map(|item| item.height())),
+        }
+    }
+
+    pub(crate) fn mapped(height: usize, selected: usize, rows: &[usize]) -> Self {
+        let start = rows.partition_point(|index| *index < selected);
+        let previous = rows.get(start.saturating_sub(height)).copied().unwrap_or(0);
+        let next = rows
+            .get(start.saturating_add(height))
+            .or_else(|| rows.last())
+            .copied()
+            .unwrap_or(0);
+        Self {
+            up: -(selected.saturating_sub(previous).max(1) as isize),
+            down: next.saturating_sub(selected).max(1) as isize,
+        }
+    }
+
+    pub(crate) fn scroll_up(self, current: u16) -> u16 {
+        current.saturating_sub(self.up.unsigned_abs() as u16)
+    }
+
+    pub(crate) fn scroll_down(self, current: u16, lines: usize) -> u16 {
+        let last = u16::try_from(lines.saturating_sub(1)).unwrap_or(u16::MAX);
+        current
+            .saturating_add(self.down as u16)
+            .min(last.max(current))
+    }
+}
+
+impl Default for PageStep {
+    fn default() -> Self {
+        Self { up: -1, down: 1 }
+    }
+}
+
+// Measure before applying borders or scroll offsets.
+pub(crate) fn wrapped_detail<'a>(
+    text: impl Into<ratatui::text::Text<'a>>,
+    width: u16,
+) -> (Paragraph<'a>, usize) {
+    let paragraph = Paragraph::new(text).wrap(Wrap { trim: false });
+    let rows = paragraph.line_count(width);
+    (paragraph, rows)
+}
+
+#[derive(Default)]
+pub(crate) struct DetailViewport {
+    pub(crate) page: PageStep,
+    pub(crate) rows: usize,
+    pub(crate) max_scroll: u16,
+}
+
+impl DetailViewport {
+    pub(crate) fn paragraph<'a>(
+        &mut self,
+        text: impl Into<ratatui::text::Text<'a>>,
+        area: Rect,
+        scroll: &mut u16,
+    ) -> Paragraph<'a> {
+        let (paragraph, rows) = wrapped_detail(text, area.width.saturating_sub(2));
+        self.page = PageStep::bordered(area);
+        self.rows = rows;
+        self.max_scroll =
+            u16::try_from(self.rows.saturating_sub(self.page.down as usize)).unwrap_or(u16::MAX);
+        *scroll = (*scroll).min(self.max_scroll);
+        paragraph.scroll((*scroll, 0))
+    }
+
+    pub(crate) fn advance(&self, current: u16, delta: isize) -> u16 {
+        usize::from(current)
+            .saturating_add_signed(delta)
+            .min(usize::from(self.max_scroll)) as u16
+    }
+}
+
 pub(crate) fn header_block(title: &str) -> Block<'static> {
     Block::default()
         .borders(Borders::ALL)
@@ -492,7 +605,55 @@ pub(crate) fn render_overlay(
 #[cfg(test)]
 mod tests {
     use super::{centered_fixed_rect, footer_height};
+
+    #[test]
+    fn detail_viewport_keeps_the_last_wrapped_page_visible_across_resizes() {
+        use super::*;
+        use ratatui::{buffer::Buffer, widgets::Widget};
+
+        let mut viewport = DetailViewport::default();
+        let area = Rect::new(0, 0, 6, 4);
+        let text = "甲乙丙丁戊己庚辛壬癸";
+        let mut scroll = u16::MAX;
+        let mut buffer = Buffer::empty(area);
+        viewport
+            .paragraph(text, area, &mut scroll)
+            .block(Block::bordered())
+            .render(area, &mut buffer);
+        assert_eq!(viewport.rows, 5);
+        assert_eq!(viewport.advance(0, viewport.page.down), 2);
+        assert_eq!(viewport.advance(2, viewport.page.down), 3);
+        assert_eq!(scroll, 3);
+        assert_eq!(buffer[(1, 1)].symbol(), "庚");
+        assert_eq!(buffer[(3, 2)].symbol(), "癸");
+
+        let _ = viewport.paragraph(text, Rect::new(0, 0, 12, 4), &mut scroll);
+        assert_eq!(scroll, 0);
+        assert_eq!(viewport.advance(0, 1), 0);
+        let _ = viewport.paragraph("", Rect::default(), &mut scroll);
+        assert_eq!(viewport.max_scroll, 0);
+    }
     use ratatui::layout::Rect;
+
+    #[test]
+    fn paging_uses_inner_height_and_counts_wrapped_items() {
+        use super::PageStep;
+        use ratatui::widgets::ListItem;
+        assert_eq!(
+            PageStep::bordered(Rect::new(0, 0, 40, 1)),
+            PageStep::default()
+        );
+        assert_eq!(PageStep::bordered(Rect::new(0, 0, 40, 20)).up, -18);
+        let rows = ["a", "b", "c\nd", "e\nf", "g"].map(ListItem::new);
+        assert_eq!(PageStep::items(3, 2, &rows), PageStep { up: -2, down: 1 });
+        assert_eq!(PageStep::items(1, 3, &rows), PageStep::default());
+        assert_eq!(PageStep::items(0, 10, &[]), PageStep::default());
+        let page = PageStep::mapped(3, 2, &[0, 1, 2, 2, 2, 3, 4]);
+        assert_eq!(page, PageStep { up: -2, down: 1 });
+        assert_eq!(page.scroll_up(1), 0);
+        assert_eq!(page.scroll_down(3, 4), 3);
+        assert_eq!(page.scroll_down(0, 0), 0);
+    }
 
     #[test]
     fn aligned_details_and_selection_do_not_depend_on_label_byte_length() {

@@ -63,11 +63,11 @@ where
         }
         KeyCode::PageUp => {
             let line_count = current_detail_line_count(state);
-            state.move_detail_cursor(-10, line_count);
+            state.move_detail_cursor(state.page.up, line_count);
         }
         KeyCode::PageDown => {
             let line_count = current_detail_line_count(state);
-            state.move_detail_cursor(10, line_count);
+            state.move_detail_cursor(state.page.down, line_count);
         }
         KeyCode::Right | KeyCode::Enter if state.focus == PaneFocus::List => {
             state.expand_selected();

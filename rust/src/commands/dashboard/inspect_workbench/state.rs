@@ -37,6 +37,7 @@ pub(crate) struct InspectWorkbenchState {
     pub(crate) focus: InspectPane,
     pub(crate) item_horizontal_offset: usize,
     pub(crate) detail_cursor: usize,
+    pub(crate) page: crate::tui_shell::PageStep,
     pub(crate) modal: InspectWorkbenchModalState,
     pub(crate) status: String,
     pub(crate) group_view_indexes: Vec<usize>,
@@ -54,6 +55,7 @@ impl InspectWorkbenchState {
             focus: InspectPane::Groups,
             item_horizontal_offset: 0,
             detail_cursor: 0,
+            page: Default::default(),
             modal: InspectWorkbenchModalState::default(),
             status: "Loaded inspect workbench. Tab panes, / search, g modes, v mode view."
                 .to_string(),

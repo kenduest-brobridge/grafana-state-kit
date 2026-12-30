@@ -67,7 +67,7 @@ pub(super) fn detail_text(state: &BrowserState) -> String {
 pub(super) fn render_detail_panel(
     frame: &mut ratatui::Frame,
     area: ratatui::layout::Rect,
-    state: &BrowserState,
+    state: &mut BrowserState,
 ) {
     let Some(item) = state.selected_item() else {
         let empty = Paragraph::new("No datasource selected.")
@@ -102,6 +102,8 @@ pub(super) fn render_detail_panel(
         Color::Rgb(28, 24, 16),
         (state.focus == PaneFocus::Review).then_some(state.detail_scroll),
     );
+    state.page =
+        tui_shell::PageStep::bordered(sections[usize::from(state.focus == PaneFocus::Review)]);
 }
 
 pub(super) fn datasource_review_panel_lines(item: &DatasourceBrowseItem) -> Vec<Line<'static>> {

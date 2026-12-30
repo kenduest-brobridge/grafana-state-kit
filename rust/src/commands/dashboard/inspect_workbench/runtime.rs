@@ -64,8 +64,8 @@ pub(crate) fn run_inspect_workbench(document: InspectWorkbenchDocument) -> Resul
                         let count = state.current_full_detail_lines().len();
                         state.set_full_detail_focus(count.saturating_sub(1));
                     }
-                    KeyCode::PageUp => state.move_full_detail_focus(-10),
-                    KeyCode::PageDown => state.move_full_detail_focus(10),
+                    KeyCode::PageUp => state.move_full_detail_focus(state.page.up),
+                    KeyCode::PageDown => state.move_full_detail_focus(state.page.down),
                     KeyCode::Char('w') => state.toggle_full_detail_wrap(),
                     KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter => {
                         state.close_full_detail();
@@ -143,10 +143,10 @@ pub(crate) fn run_inspect_workbench(document: InspectWorkbenchDocument) -> Resul
                     }
                 },
                 KeyCode::PageUp if state.focus == InspectPane::Facts => {
-                    state.move_detail_cursor(-10);
+                    state.move_detail_cursor(state.page.up);
                 }
                 KeyCode::PageDown if state.focus == InspectPane::Facts => {
-                    state.move_detail_cursor(10);
+                    state.move_detail_cursor(state.page.down);
                 }
                 KeyCode::Enter => {
                     if matches!(state.focus, InspectPane::Items | InspectPane::Facts) {

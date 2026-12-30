@@ -3,15 +3,20 @@ use crate::common::TOOL_VERSION;
 use crate::project_status::{ProjectStatusFreshness, ProjectStatusOverall, PROJECT_STATUS_READY};
 
 #[test]
-fn detail_scroll_clamps_to_current_domain_lines() {
+fn detail_scroll_clamps_to_rendered_domain_viewport() {
+    use ratatui::{backend::TestBackend, Terminal};
+
     let mut state = ProjectStatusTuiState::new(sample_project_status());
-    let max_scroll = state.current_domain_lines().len().saturating_sub(1) as u16;
+    let mut terminal = Terminal::new(TestBackend::new(160, 90)).unwrap();
+    terminal
+        .draw(|frame| render_project_status_frame(frame, &mut state))
+        .unwrap();
 
     state.move_detail_scroll(999);
-    assert_eq!(state.detail_scroll(), max_scroll);
+    assert_eq!(state.detail_scroll, 0);
 
     state.move_detail_scroll(-999);
-    assert_eq!(state.detail_scroll(), 0);
+    assert_eq!(state.detail_scroll, 0);
 }
 
 #[test]

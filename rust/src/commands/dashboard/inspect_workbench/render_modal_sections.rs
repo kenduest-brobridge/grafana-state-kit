@@ -14,7 +14,7 @@ use viewer_rows::viewer_rows;
 pub(crate) fn render_detail_panel(
     frame: &mut ratatui::Frame,
     area: Rect,
-    state: &InspectWorkbenchState,
+    state: &mut InspectWorkbenchState,
 ) {
     let sections = Layout::default()
         .direction(Direction::Vertical)
@@ -24,6 +24,7 @@ pub(crate) fn render_detail_panel(
             Constraint::Length(4),
         ])
         .split(area);
+    state.page = tui_shell::PageStep::bordered(sections[1]);
     let selected_item = state.selected_item();
     let mode_label = state
         .current_group()
@@ -287,6 +288,11 @@ pub(crate) fn render_full_detail_viewer(
             .collect::<Vec<_>>(),
     );
     let visible_height = body_inner.height.max(1) as usize;
+    state.page = tui_shell::PageStep::mapped(
+        visible_height,
+        state.modal.full_detail.active_logical,
+        &state.modal.full_detail.row_logical_indexes,
+    );
     let max_scroll = rendered_rows.len().saturating_sub(visible_height.max(1));
     state.ensure_full_detail_focus_visible(visible_height);
     state.clamp_full_detail_scroll(max_scroll);

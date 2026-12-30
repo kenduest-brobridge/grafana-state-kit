@@ -247,6 +247,7 @@ pub(crate) fn run_impact_interactive(document: &ImpactDocument) -> Result<()> {
     let mut session = TerminalSession::enter()?;
 
     loop {
+        let mut viewport = tui_shell::DetailViewport::default();
         session.terminal.draw(|frame| {
             let outer = Layout::default()
                 .direction(Direction::Vertical)
@@ -359,9 +360,7 @@ pub(crate) fn run_impact_interactive(document: &ImpactDocument) -> Result<()> {
             let detail_text = selected_item
                 .map(|item| item.details.join("\n"))
                 .unwrap_or_else(|| "No affected item in this group.".to_string());
-            let detail_total_lines = selected_item
-                .map(|item| item.details.len().max(1))
-                .unwrap_or(1);
+            let paragraph = viewport.paragraph(detail_text, panes[2], &mut detail_scroll);
             let detail_title = selected_item
                 .map(|item| {
                     format!(
@@ -369,14 +368,12 @@ pub(crate) fn run_impact_interactive(document: &ImpactDocument) -> Result<()> {
                         item_state.selected().map(|index| index + 1).unwrap_or(0),
                         items.len(),
                         item.title,
-                        (detail_scroll as usize + 1).min(detail_total_lines),
-                        detail_total_lines
+                        (detail_scroll as usize + 1).min(viewport.rows),
+                        viewport.rows
                     )
                 })
                 .unwrap_or_else(|| "Detail".to_string());
-            let detail = Paragraph::new(detail_text)
-                .scroll((detail_scroll, 0))
-                .wrap(Wrap { trim: false })
+            let detail = paragraph
                 .block(pane_block(&detail_title, active_pane == ImpactPane::Detail));
             frame.render_widget(detail, panes[2]);
 
@@ -488,14 +485,14 @@ pub(crate) fn run_impact_interactive(document: &ImpactDocument) -> Result<()> {
                         detail_scroll = 0;
                     }
                     ImpactPane::Detail => {
-                        detail_scroll = detail_scroll.saturating_add(1);
+                        detail_scroll = viewport.advance(detail_scroll, 1);
                     }
                 },
                 KeyCode::PageUp if active_pane == ImpactPane::Detail => {
-                    detail_scroll = detail_scroll.saturating_sub(10);
+                    detail_scroll = viewport.page.scroll_up(detail_scroll);
                 }
                 KeyCode::PageDown if active_pane == ImpactPane::Detail => {
-                    detail_scroll = detail_scroll.saturating_add(10);
+                    detail_scroll = viewport.advance(detail_scroll, viewport.page.down);
                 }
                 KeyCode::Home => match active_pane {
                     ImpactPane::Groups => {
@@ -532,8 +529,7 @@ pub(crate) fn run_impact_interactive(document: &ImpactDocument) -> Result<()> {
                         detail_scroll = 0;
                     }
                     ImpactPane::Detail => {
-                        let max_scroll = selected_item_max_scroll(&items, item_state.selected());
-                        detail_scroll = max_scroll as u16;
+                        detail_scroll = viewport.max_scroll;
                     }
                 },
                 KeyCode::Enter => detail_scroll = 0,
@@ -542,11 +538,4 @@ pub(crate) fn run_impact_interactive(document: &ImpactDocument) -> Result<()> {
             }
         }
     }
-}
-
-fn selected_item_max_scroll(items: &[BrowserItem], selected: Option<usize>) -> usize {
-    selected
-        .and_then(|index| items.get(index))
-        .map(|item| item.details.len().saturating_sub(1))
-        .unwrap_or(0)
 }

@@ -62,6 +62,21 @@ fn search_and_repeat_wrap_over_matching_resource_fields() {
 }
 
 #[test]
+#[cfg(feature = "tui")]
+fn detail_scroll_uses_wrapped_rows_and_full_borderless_height() {
+    use ratatui::layout::Rect;
+
+    let mut state =
+        ResourceV2InteractiveState::new(vec![row("latency", ResourceV2ReviewAction::Update)]);
+    let lines = state.focused_item().unwrap().detail_lines().len();
+    let _ = state.detail_paragraph(Rect::new(0, 0, 5, 3));
+    state.scroll_detail(999);
+    assert!(state.detail_scroll() > lines);
+    let _ = state.detail_paragraph(Rect::new(0, 0, 200, 3));
+    assert_eq!(state.detail_scroll(), lines - 3);
+}
+
+#[test]
 fn detail_scroll_is_clamped_when_content_or_viewport_changes() {
     let mut state =
         ResourceV2InteractiveState::new(vec![row("latency", ResourceV2ReviewAction::Update)]);

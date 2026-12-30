@@ -81,7 +81,7 @@ pub(super) fn render_browser_frame(
     detail_scroll: u16,
     pane_focus: BrowserPane,
     search: &BrowserSearchController,
-) {
+) -> tui_shell::PageStep {
     let mut runtime_summary_lines = summary_lines.to_vec();
     runtime_summary_lines.push(search.summary_line(&kind_filters[active_filter]));
     let outer = Layout::default()
@@ -243,4 +243,5 @@ pub(super) fn render_browser_frame(
             &prompt.query,
         );
     }
+    tui_shell::PageStep::bordered(panes[1])
 }

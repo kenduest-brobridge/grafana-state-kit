@@ -1057,6 +1057,7 @@ dependencies = [
  "serde_yaml",
  "sha2",
  "similar",
+ "syn",
  "tempfile",
  "thiserror 1.0.69",
  "tower",

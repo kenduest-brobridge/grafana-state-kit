@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 
 use crate::common::{message, string_field, Result};
-use crate::dashboard::{build_auth_context, build_http_client_for_org, DEFAULT_ORG_ID};
+use crate::connection::{build_auth_context, build_http_client_for_org, DEFAULT_ORG_ID};
 use crate::http::JsonHttpClient;
 use crate::interactive_browser::{browser_detail_fact, browser_detail_fallback_fact};
 

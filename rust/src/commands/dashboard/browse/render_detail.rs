@@ -8,7 +8,11 @@ use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 use super::super::browse_state::{BrowserState, PaneFocus};
 use super::super::browse_support::DashboardBrowseNodeKind;
 
-pub(crate) fn render_detail_panel(frame: &mut ratatui::Frame, area: Rect, state: &BrowserState) {
+pub(crate) fn render_detail_panel(
+    frame: &mut ratatui::Frame,
+    area: Rect,
+    state: &mut BrowserState,
+) {
     let focused = state.focus == PaneFocus::Facts;
     let title = match state.selected_node() {
         Some(_) => format!("Facts · {}", state.selected_kind_summary()),
@@ -45,7 +49,11 @@ pub(crate) fn render_detail_panel(frame: &mut ratatui::Frame, area: Rect, state:
         }
     }
     let width = usize::from(inner.width.saturating_sub(if focused { 2 } else { 0 }));
-    let items = state.selected_details().map(|line| fact_item(line, width));
+    let items: Vec<_> = state
+        .selected_details()
+        .map(|line| fact_item(line, width))
+        .collect();
+    state.page = tui_shell::PageStep::items(inner.height, state.detail_scroll.into(), &items);
     let list = List::new(items);
     if focused {
         let mut cursor = ListState::default().with_selected(Some(state.detail_scroll.into()));

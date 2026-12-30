@@ -208,9 +208,9 @@ pub(crate) fn render_project_status_frame(
         })
         .unwrap_or_else(|| "Domain Detail".to_string());
     frame.render_widget(
-        Paragraph::new(detail_lines)
-            .wrap(Wrap { trim: false })
-            .scroll((state.detail_scroll(), 0))
+        state
+            .viewport
+            .paragraph(detail_lines, body[1], &mut state.detail_scroll)
             .block(pane_block(
                 &detail_title,
                 state.focus() == ProjectStatusPane::Details,

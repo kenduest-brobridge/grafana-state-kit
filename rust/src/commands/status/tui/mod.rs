@@ -85,6 +85,7 @@ pub(crate) struct ProjectStatusTuiState {
     action_state: ListState,
     focus: ProjectStatusPane,
     detail_scroll: u16,
+    viewport: crate::tui_shell::DetailViewport,
     pending_search: Option<SearchPromptState>,
     last_search: Option<SearchState>,
     search_status: String,
@@ -102,6 +103,7 @@ impl ProjectStatusTuiState {
             action_state,
             focus: ProjectStatusPane::Home,
             detail_scroll: 0,
+            viewport: Default::default(),
             pending_search: None,
             last_search: None,
             search_status: "Search idle. Use / or ? in Domains or Actions.".to_string(),
@@ -116,10 +118,6 @@ impl ProjectStatusTuiState {
 
     pub(crate) fn focus(&self) -> ProjectStatusPane {
         self.focus
-    }
-
-    pub(crate) fn detail_scroll(&self) -> u16 {
-        self.detail_scroll
     }
 
     pub(crate) fn pending_search(&self) -> Option<&SearchPromptState> {
@@ -635,15 +633,7 @@ impl ProjectStatusTuiState {
     }
 
     pub(crate) fn move_detail_scroll(&mut self, delta: isize) {
-        let max_scroll = self.current_domain_lines().len().saturating_sub(1) as u16;
-        if delta.is_negative() {
-            self.detail_scroll = self
-                .detail_scroll
-                .saturating_sub(delta.unsigned_abs() as u16);
-        } else {
-            self.detail_scroll = self.detail_scroll.saturating_add(delta as u16);
-        }
-        self.detail_scroll = self.detail_scroll.min(max_scroll);
+        self.detail_scroll = self.viewport.advance(self.detail_scroll, delta);
     }
 
     fn select_domain(&mut self, index: usize) {

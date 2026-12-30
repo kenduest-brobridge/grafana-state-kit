@@ -15,7 +15,7 @@ use ratatui::style::{Color, Modifier, Style};
 #[cfg(feature = "tui")]
 use ratatui::text::Line;
 #[cfg(feature = "tui")]
-use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph};
 #[cfg(feature = "tui")]
 use std::io::{self, IsTerminal};
 #[cfg(feature = "tui")]
@@ -309,6 +309,17 @@ impl ResourceV2InteractiveState {
         self.clamp_detail_scroll();
     }
 
+    #[cfg(feature = "tui")]
+    pub(crate) fn detail_paragraph(&mut self, area: ratatui::layout::Rect) -> Paragraph<'static> {
+        let lines = self
+            .focused_item()
+            .map(ResourceV2InteractiveItem::detail_lines)
+            .unwrap_or_default();
+        let (paragraph, rows) = crate::tui_shell::wrapped_detail(lines.join("\n"), area.width);
+        self.set_detail_layout(rows, usize::from(area.height.max(1)));
+        paragraph.scroll((self.detail_scroll() as u16, 0))
+    }
+
     pub(crate) fn scroll_detail(&mut self, delta: isize) {
         let next = self.detail_scroll.saturating_add_signed(delta);
         self.detail_scroll = next;
@@ -323,7 +334,10 @@ impl ResourceV2InteractiveState {
         let max_scroll = self
             .detail_line_count
             .saturating_sub(self.detail_viewport_height);
-        self.detail_scroll = self.detail_scroll.min(max_scroll);
+        self.detail_scroll = self
+            .detail_scroll
+            .min(max_scroll)
+            .min(usize::from(u16::MAX));
     }
 
     pub(crate) fn footer_hints(&self) -> &'static str {
@@ -487,21 +501,7 @@ pub(crate) fn run_resource_v2_interactive_review(
             list_state.select(state.focused);
             frame.render_stateful_widget(List::new(items), body[0], &mut list_state);
 
-            let detail_lines = state
-                .focused_item()
-                .map(ResourceV2InteractiveItem::detail_lines)
-                .unwrap_or_default();
-            let viewport_height = body[1].height.saturating_sub(2) as usize;
-            state.set_detail_layout(detail_lines.len(), viewport_height);
-            let detail = Paragraph::new(
-                detail_lines
-                    .into_iter()
-                    .skip(state.detail_scroll())
-                    .map(Line::from)
-                    .collect::<Vec<_>>(),
-            )
-            .wrap(Wrap { trim: false });
-            frame.render_widget(detail, body[1]);
+            frame.render_widget(state.detail_paragraph(body[1]), body[1]);
 
             let prompt = search_input
                 .as_ref()

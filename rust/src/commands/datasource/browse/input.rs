@@ -76,8 +76,8 @@ pub(crate) fn handle_browser_key(
                 state.scroll_detail_to_end();
             }
         }
-        KeyCode::PageUp => state.move_detail_scroll(-10),
-        KeyCode::PageDown => state.move_detail_scroll(10),
+        KeyCode::PageUp => state.move_detail_scroll(state.page.up),
+        KeyCode::PageDown => state.move_detail_scroll(state.page.down),
         KeyCode::Char('l') => refresh_browser_document(client, args, state)?,
         KeyCode::Char('/') => state.start_search(SearchDirection::Forward),
         KeyCode::Char('?') => state.start_search(SearchDirection::Backward),
@@ -305,7 +305,7 @@ mod tests {
     };
     use super::*;
     use crate::common::CliColorChoice;
-    use crate::dashboard::CommonCliArgs;
+    use crate::connection::CommonCliArgs;
     use crate::http::{JsonHttpClient, JsonHttpClientConfig};
     use serde_json::Map;
 
@@ -434,13 +434,32 @@ mod tests {
     }
 
     #[test]
-    fn detail_page_keys_are_clamped_in_facts_pane() {
+    fn paging_follows_resized_facts_pane_and_clamps_to_last_line() {
+        use super::super::datasource_browse_render::render_datasource_browser_frame;
+        use ratatui::{backend::TestBackend, Terminal};
+
         let client = test_client();
         let args = browse_args();
         let mut state = sample_state();
         state.select_index(1);
         state.focus_next_pane();
-        state.detail_scroll = 0;
+        let render = |state: &mut BrowserState, height| {
+            Terminal::new(TestBackend::new(120, height))
+                .unwrap()
+                .draw(|frame| render_datasource_browser_frame(frame, state))
+                .unwrap();
+        };
+        // Three chrome rows, four rows for Facts (including borders), then Review.
+        render(&mut state, 10);
+        handle_browser_key(
+            &client,
+            &args,
+            &mut state,
+            &KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE),
+        )
+        .unwrap();
+        assert_eq!(state.detail_scroll, 2);
+        render(&mut state, 40);
 
         let mut action = handle_browser_key(
             &client,

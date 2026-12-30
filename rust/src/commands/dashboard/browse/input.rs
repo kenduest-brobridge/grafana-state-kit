@@ -155,11 +155,11 @@ where
             Ok(BrowserLoopAction::Continue)
         }
         KeyCode::PageUp => {
-            state.move_detail_scroll(-8);
+            state.move_detail_scroll(state.page.up);
             Ok(BrowserLoopAction::Continue)
         }
         KeyCode::PageDown => {
-            state.move_detail_scroll(8);
+            state.move_detail_scroll(state.page.down);
             Ok(BrowserLoopAction::Continue)
         }
         KeyCode::Char('l') => {

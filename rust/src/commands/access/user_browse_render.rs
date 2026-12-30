@@ -38,6 +38,7 @@ pub(super) fn render_frame(
         ])
         .split(frame.area());
     let [list_area, detail_area] = tui_shell::browser_panes(outer[1], list_focused, 42);
+    state.page = tui_shell::PageStep::bordered(detail_area);
     let source = args
         .input_dir
         .as_ref()

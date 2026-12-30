@@ -61,7 +61,6 @@ pub(crate) fn run_project_status_interactive(document: ProjectStatus) -> Result<
             continue;
         }
 
-        let detail_lines_len = state.current_domain_lines().len();
         match key.code {
             KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
             KeyCode::Tab => state.focus_next(),
@@ -86,10 +85,10 @@ pub(crate) fn run_project_status_interactive(document: ProjectStatus) -> Result<
                 ProjectStatusPane::Actions => state.move_action_selection(1),
             },
             KeyCode::PageUp if state.focus() == ProjectStatusPane::Details => {
-                state.move_detail_scroll(-10);
+                state.move_detail_scroll(state.viewport.page.up);
             }
             KeyCode::PageDown if state.focus() == ProjectStatusPane::Details => {
-                state.move_detail_scroll(10);
+                state.move_detail_scroll(state.viewport.page.down);
             }
             KeyCode::Home => match state.focus() {
                 ProjectStatusPane::Home => {}
@@ -113,7 +112,7 @@ pub(crate) fn run_project_status_interactive(document: ProjectStatus) -> Result<
                     }
                 }
                 ProjectStatusPane::Details => {
-                    state.detail_scroll = detail_lines_len.saturating_sub(1) as u16;
+                    state.detail_scroll = state.viewport.max_scroll;
                 }
                 ProjectStatusPane::Actions => {
                     let len = state.document().next_actions.len();

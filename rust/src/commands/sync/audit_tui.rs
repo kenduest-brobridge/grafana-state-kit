@@ -299,6 +299,7 @@ pub(crate) fn run_sync_audit_interactive(audit: &Value) -> Result<()> {
     let mut session = TerminalSession::enter()?;
 
     loop {
+        let mut viewport = tui_shell::DetailViewport::default();
         session.terminal.draw(|frame| {
             let outer = Layout::default()
                 .direction(Direction::Vertical)
@@ -417,9 +418,7 @@ pub(crate) fn run_sync_audit_interactive(audit: &Value) -> Result<()> {
             let detail_text = selected_row
                 .map(|row| row.details.join("\n"))
                 .unwrap_or_else(|| "No drift rows in this triage group.".to_string());
-            let detail_total_lines = selected_row
-                .map(|row| row.details.len().max(1))
-                .unwrap_or(1);
+            let paragraph = viewport.paragraph(detail_text, panes[2], &mut detail_scroll);
             let detail_title = selected_row
                 .map(|row| {
                     format!(
@@ -427,14 +426,12 @@ pub(crate) fn run_sync_audit_interactive(audit: &Value) -> Result<()> {
                         row_state.selected().map(|index| index + 1).unwrap_or(0),
                         rows.len(),
                         row.title,
-                        (detail_scroll as usize + 1).min(detail_total_lines),
-                        detail_total_lines
+                        (detail_scroll as usize + 1).min(viewport.rows),
+                        viewport.rows
                     )
                 })
                 .unwrap_or_else(|| "Detail".to_string());
-            let detail_widget = Paragraph::new(detail_text)
-                .scroll((detail_scroll, 0))
-                .wrap(Wrap { trim: false })
+            let detail_widget = paragraph
                 .block(pane_block(&detail_title, active_pane == AuditPane::Detail));
             frame.render_widget(detail_widget, panes[2]);
 
@@ -541,13 +538,13 @@ pub(crate) fn run_sync_audit_interactive(audit: &Value) -> Result<()> {
                         row_state.select((!rows.is_empty()).then_some(selected));
                         detail_scroll = 0;
                     }
-                    AuditPane::Detail => detail_scroll = detail_scroll.saturating_add(1),
+                    AuditPane::Detail => detail_scroll = viewport.advance(detail_scroll, 1),
                 },
                 KeyCode::PageUp if active_pane == AuditPane::Detail => {
-                    detail_scroll = detail_scroll.saturating_sub(10);
+                    detail_scroll = viewport.page.scroll_up(detail_scroll);
                 }
                 KeyCode::PageDown if active_pane == AuditPane::Detail => {
-                    detail_scroll = detail_scroll.saturating_add(10);
+                    detail_scroll = viewport.advance(detail_scroll, viewport.page.down);
                 }
                 KeyCode::Home => match active_pane {
                     AuditPane::Groups => {
@@ -584,11 +581,7 @@ pub(crate) fn run_sync_audit_interactive(audit: &Value) -> Result<()> {
                         detail_scroll = 0;
                     }
                     AuditPane::Detail => {
-                        detail_scroll = row_state
-                            .selected()
-                            .and_then(|index| rows.get(index))
-                            .map(|row| row.details.len().saturating_sub(1) as u16)
-                            .unwrap_or(0);
+                        detail_scroll = viewport.max_scroll;
                     }
                 },
                 KeyCode::Enter => detail_scroll = 0,

@@ -130,7 +130,7 @@ fn render_pane(
             let index = usize::from(state.detail_scroll).min(lines.len().saturating_sub(1));
             let title = format!("Details  line {}/{}{context}", index + 1, lines.len());
             let width = usize::from(area.width.saturating_sub(4));
-            let rows = lines
+            let rows: Vec<_> = lines
                 .into_iter()
                 .map(|(label, value)| {
                     let prefix = if label.is_empty() {
@@ -141,6 +141,7 @@ fn render_pane(
                     ListItem::new(tui_shell::wrap_value(prefix, value, width))
                 })
                 .collect();
+            state.page = tui_shell::PageStep::items(area.height.saturating_sub(2), index, &rows);
             let mut selection = ListState::default().with_selected(Some(index));
             frame.render_stateful_widget(pane_list(&title, focused, rows), area, &mut selection);
         }

@@ -55,8 +55,9 @@ pub(crate) fn run_interactive_browser(
     let mut search = BrowserSearchController::default();
 
     loop {
+        let mut page = crate::tui_shell::PageStep::default();
         session.terminal.draw(|frame| {
-            render_browser_frame(
+            page = render_browser_frame(
                 frame,
                 title,
                 summary_lines,
@@ -143,12 +144,10 @@ pub(crate) fn run_interactive_browser(
                     }
                 },
                 KeyCode::PageUp => {
-                    detail_scroll = detail_scroll.saturating_sub(10);
+                    detail_scroll = page.scroll_up(detail_scroll);
                 }
                 KeyCode::PageDown => {
-                    detail_scroll = detail_scroll
-                        .saturating_add(10)
-                        .min(total_detail_lines.saturating_sub(1) as u16);
+                    detail_scroll = page.scroll_down(detail_scroll, total_detail_lines);
                 }
                 KeyCode::Home => match pane_focus {
                     BrowserPane::Items => {
