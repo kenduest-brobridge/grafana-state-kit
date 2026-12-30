@@ -83,12 +83,7 @@ where
     session.terminal.hide_cursor()?;
     let mut state = InteractiveImportState::new(
         items,
-        describe_dashboard_import_mode(
-            args.replace_existing,
-            args.update_existing_only,
-            args.missing_only,
-        )
-        .to_string(),
+        describe_dashboard_import_mode(args.policy()).to_string(),
         args.dry_run,
     );
     state.require_selected_review = args.backup_dir.is_some() || !args.map_datasource.is_empty();
@@ -194,6 +189,11 @@ where
                     })
                     .collect()
             };
+            state.page = tui_shell::PageStep::items(
+                body[0].height.saturating_sub(2),
+                state.list_state.selected().unwrap_or(0),
+                &list_items,
+            );
             let list = List::new(list_items)
                 .block(tui_shell::pane_block(
                     "Dashboards",
@@ -273,12 +273,7 @@ pub(crate) fn run_import_selector_with_client(
     session.terminal.hide_cursor()?;
     let mut state = InteractiveImportState::new(
         items,
-        describe_dashboard_import_mode(
-            args.replace_existing,
-            args.update_existing_only,
-            args.missing_only,
-        )
-        .to_string(),
+        describe_dashboard_import_mode(args.policy()).to_string(),
         args.dry_run,
     );
     state.require_selected_review = args.backup_dir.is_some() || !args.map_datasource.is_empty();
@@ -384,6 +379,11 @@ pub(crate) fn run_import_selector_with_client(
                     })
                     .collect()
             };
+            state.page = tui_shell::PageStep::items(
+                body[0].height.saturating_sub(2),
+                state.list_state.selected().unwrap_or(0),
+                &list_items,
+            );
             let list = List::new(list_items)
                 .block(tui_shell::pane_block(
                     "Dashboards",
@@ -618,6 +618,37 @@ mod tests {
         InteractiveImportState,
     };
     use crate::review_diff::{ReviewDiffLine, ReviewDiffModel};
+
+    #[test]
+    fn paging_import_moves_focus_without_changing_selected_files() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use ratatui::widgets::ListItem;
+
+        let items = (0..5)
+            .map(|index| InteractiveImportItem {
+                path: PathBuf::from(format!("{index}.json")),
+                uid: index.to_string(),
+                title: index.to_string(),
+                folder_path: "Infra".into(),
+                file_label: format!("{index}.json"),
+                review: InteractiveImportReviewState::Pending,
+            })
+            .collect();
+        let mut state = InteractiveImportState::new(items, "create-only".into(), false);
+        state.toggle_selected();
+        let selected = state.selected_files();
+        state.mark_focus_reviewed();
+        let rows = ["a\nb", "c", "d\ne", "f", "g"].map(ListItem::new);
+        state.page = crate::tui_shell::PageStep::items(3, 0, &rows);
+        state.handle_key(KeyEvent::new(KeyCode::PageDown, KeyModifiers::NONE));
+        assert_eq!(state.list_state.selected(), Some(2));
+        assert!(state.focus_needs_review());
+        assert_eq!(state.selected_files(), selected);
+        state.page = crate::tui_shell::PageStep::items(3, 2, &rows);
+        state.handle_key(KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE));
+        assert_eq!(state.list_state.selected(), Some(0));
+        assert_eq!(state.selected_files(), selected);
+    }
 
     #[test]
     fn mapped_header_exposes_uids_even_with_long_import_path() {

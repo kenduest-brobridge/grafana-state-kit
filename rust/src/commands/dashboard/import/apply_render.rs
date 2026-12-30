@@ -7,13 +7,24 @@ use super::super::render::{
     ImportDryRunReport,
 };
 
+pub(super) fn routing(resolved: &super::super::auto::ResolvedAutoImport) {
+    eprintln!(
+        "{}",
+        super::super::auto::selection_stderr_line(resolved, "import")
+    );
+}
+
 pub(in crate::dashboard::import) fn render_dry_run_report(
     mut report: ImportDryRunReport,
-    args: &ImportArgs,
-    source: Option<&std::path::Path>,
-    original: &ImportArgs,
+    context: super::ImportContext<'_>,
     token: Option<String>,
 ) -> Result<usize> {
+    let super::ImportContext {
+        args,
+        source,
+        original,
+        ..
+    } = context;
     if let Some(path) = source {
         report.input_dir = path.to_path_buf();
         for row in &mut report.dashboard_records {

@@ -138,12 +138,7 @@ fn cancelled_preview(args: &ImportArgs) -> (ImportDryRunReport, Option<String>) 
     eprintln!("Interactive dry-run cancelled.");
     (
         ImportDryRunReport {
-            mode: describe_dashboard_import_mode(
-                args.replace_existing,
-                args.update_existing_only,
-                args.missing_only,
-            )
-            .to_string(),
+            mode: describe_dashboard_import_mode(args.policy()).to_string(),
             input_dir: args.input_dir.clone(),
             folder_statuses: Vec::new(),
             dashboard_records: Vec::new(),
@@ -235,7 +230,7 @@ where
         }
     };
     let mut checks = PreviewChecks::default();
-    let effective_replace_existing = args.replace_existing || args.update_existing_only;
+    let effective_replace_existing = args.policy().can_update();
     let indexed =
         super::lookup::indexed_folders(args, resolved_import.metadata_dir(), &folders_by_uid)?;
     let advisory_index =
@@ -431,12 +426,7 @@ where
     };
     Ok((
         ImportDryRunReport {
-            mode: describe_dashboard_import_mode(
-                args.replace_existing,
-                args.update_existing_only,
-                args.missing_only,
-            )
-            .to_string(),
+            mode: describe_dashboard_import_mode(args.policy()).to_string(),
             input_dir: args.input_dir.clone(),
             folder_statuses,
             skipped_missing_count: if args.update_existing_only {
@@ -526,7 +516,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         }
     };
     let mut checks = PreviewChecks::default();
-    let effective_replace_existing = args.replace_existing || args.update_existing_only;
+    let effective_replace_existing = args.policy().can_update();
     let indexed =
         super::lookup::indexed_folders(args, resolved_import.metadata_dir(), &folders_by_uid)?;
     let advisory_index =
@@ -718,12 +708,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
     let token = review.finish(args)?;
     Ok((
         ImportDryRunReport {
-            mode: describe_dashboard_import_mode(
-                args.replace_existing,
-                args.update_existing_only,
-                args.missing_only,
-            )
-            .to_string(),
+            mode: describe_dashboard_import_mode(args.policy()).to_string(),
             input_dir: args.input_dir.clone(),
             folder_statuses,
             skipped_missing_count: if args.update_existing_only {

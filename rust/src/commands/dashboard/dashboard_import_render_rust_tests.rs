@@ -279,19 +279,21 @@ fn render_import_dry_run_json_returns_structured_document() {
 #[test]
 fn describe_dashboard_import_mode_uses_expected_labels() {
     assert_eq!(
-        test_support::describe_dashboard_import_mode(false, false, false),
+        test_support::describe_dashboard_import_mode(crate::dashboard::ImportPolicy::CreateOnly),
         "create-only"
     );
     assert_eq!(
-        test_support::describe_dashboard_import_mode(true, false, false),
+        test_support::describe_dashboard_import_mode(crate::dashboard::ImportPolicy::Overwrite),
         "create-or-update"
     );
     assert_eq!(
-        test_support::describe_dashboard_import_mode(false, true, false),
+        test_support::describe_dashboard_import_mode(
+            crate::dashboard::ImportPolicy::UpdateExistingOnly
+        ),
         "update-or-skip-missing"
     );
     assert_eq!(
-        test_support::describe_dashboard_import_mode(false, false, true),
+        test_support::describe_dashboard_import_mode(crate::dashboard::ImportPolicy::MissingOnly),
         "create-or-skip-existing"
     );
 }

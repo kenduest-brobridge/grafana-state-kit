@@ -3,7 +3,9 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use super::super::render::ImportDryRunReport;
 use super::datasource_mapping::MappedDashboards;
+use super::PreparedImportRun;
 use crate::common::Result;
 use crate::dashboard::{
     import_dashboard_request_with_request, ExportMetadata, FolderInventoryItem, ImportArgs,
@@ -23,6 +25,22 @@ use super::super::validation::{
 };
 
 pub(super) trait LiveImportBackend {
+    fn request_json(
+        &mut self,
+        method: Method,
+        path: &str,
+        params: &[(String, String)],
+        payload: Option<&Value>,
+    ) -> Result<Option<Value>>;
+
+    fn preview(&mut self, args: &ImportArgs) -> Result<(ImportDryRunReport, Option<String>)>;
+
+    fn prepare(
+        &mut self,
+        args: &ImportArgs,
+        cache: &mut ImportLookupCache,
+    ) -> Result<PreparedImportRun>;
+
     fn validate_export_org(
         &mut self,
         cache: &mut ImportLookupCache,
@@ -102,6 +120,28 @@ impl<F> LiveImportBackend for RequestImportBackend<'_, F>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    fn request_json(
+        &mut self,
+        method: Method,
+        path: &str,
+        params: &[(String, String)],
+        payload: Option<&Value>,
+    ) -> Result<Option<Value>> {
+        (self.request_json)(method, path, params, payload)
+    }
+
+    fn preview(&mut self, args: &ImportArgs) -> Result<(ImportDryRunReport, Option<String>)> {
+        super::super::dry_run::preview_with_request(&mut *self.request_json, args, false)
+    }
+
+    fn prepare(
+        &mut self,
+        args: &ImportArgs,
+        cache: &mut ImportLookupCache,
+    ) -> Result<PreparedImportRun> {
+        super::prepare_request_import_run(self.request_json, args, cache)
+    }
+
     fn validate_export_org(
         &mut self,
         cache: &mut ImportLookupCache,
@@ -211,18 +251,42 @@ where
 }
 
 pub(super) struct ClientImportBackend<'a> {
+    client: &'a JsonHttpClient,
     pub(super) dashboard: DashboardResourceClient<'a>,
 }
 
 impl<'a> ClientImportBackend<'a> {
     pub(super) fn new(client: &'a JsonHttpClient) -> Self {
         Self {
+            client,
             dashboard: DashboardResourceClient::new(client),
         }
     }
 }
 
 impl LiveImportBackend for ClientImportBackend<'_> {
+    fn request_json(
+        &mut self,
+        method: Method,
+        path: &str,
+        params: &[(String, String)],
+        payload: Option<&Value>,
+    ) -> Result<Option<Value>> {
+        self.client.request_json(method, path, params, payload)
+    }
+
+    fn preview(&mut self, args: &ImportArgs) -> Result<(ImportDryRunReport, Option<String>)> {
+        super::super::dry_run::collect_import_dry_run_report_with_client(self.client, args)
+    }
+
+    fn prepare(
+        &mut self,
+        args: &ImportArgs,
+        cache: &mut ImportLookupCache,
+    ) -> Result<PreparedImportRun> {
+        super::prepare_client_import_run(self, args, cache)
+    }
+
     fn validate_export_org(
         &mut self,
         _cache: &mut ImportLookupCache,

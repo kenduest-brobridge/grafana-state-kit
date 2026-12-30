@@ -5,6 +5,13 @@ use crate::dashboard::dashboard_rust_tests::make_import_args;
 use reqwest::Method;
 use serde_json::{json, Value};
 
+fn live_context(args: &crate::dashboard::ImportArgs) -> super::super::LiveImport<'_> {
+    super::super::ImportContext::validated(args, args, None)
+        .unwrap()
+        .into_live()
+        .unwrap()
+}
+
 #[test]
 fn dashboard_review_binds_the_resolved_client_url_when_cli_url_is_empty() {
     use crate::dashboard::import::fingerprint::Fingerprint;
@@ -130,10 +137,9 @@ fn direct_classic_overwrite_rejects_drift_without_a_preview_token() {
     };
     let error = run_live_import(
         &mut RequestImportBackend::new(&mut request),
-        &args,
+        live_context(&args),
         &prepared,
         &mut ImportLookupCache::default(),
-        &args,
         &mut OverwriteWarning::new(&args),
     )
     .unwrap_err();
@@ -193,10 +199,9 @@ fn interactive_classic_rechecks_preview_before_overwrite() {
             };
         let result = run_live_import(
             &mut RequestImportBackend::new(&mut request),
-            &args,
+            live_context(&args),
             &prepared,
             &mut cache,
-            &args,
             &mut OverwriteWarning::new(&args),
         );
         assert_eq!(writes, usize::from(scenario == "stable"), "{scenario}");
@@ -278,10 +283,9 @@ fn interactive_classic_backup_contains_only_selected_reviewed_targets_before_wri
         };
     run_live_import(
         &mut RequestImportBackend::new(&mut request),
-        &args,
+        live_context(&args),
         &prepared,
         &mut cache,
-        &args,
         &mut OverwriteWarning::new(&args),
     )
     .unwrap();
@@ -316,10 +320,9 @@ fn interactive_classic_cancel_does_not_create_backup_or_write() {
     assert_eq!(
         run_live_import(
             &mut RequestImportBackend::new(&mut request),
-            &args,
+            live_context(&args),
             &prepared,
             &mut cache,
-            &args,
             &mut OverwriteWarning::new(&args),
         )
         .unwrap(),
@@ -359,10 +362,9 @@ fn interactive_backup_rejects_changed_source_before_backup_and_write() {
     };
     let error = run_live_import(
         &mut RequestImportBackend::new(&mut request),
-        &args,
+        live_context(&args),
         &prepared,
         &mut cache,
-        &args,
         &mut OverwriteWarning::new(&args),
     )
     .unwrap_err();

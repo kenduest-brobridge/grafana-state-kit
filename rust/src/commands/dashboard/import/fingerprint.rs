@@ -6,9 +6,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub(super) fn supported(args: &ImportArgs) -> bool {
-    !args.interactive
-        && !args.create_missing_orgs
-        && (args.replace_existing || args.update_existing_only)
+    !args.interactive && !args.create_missing_orgs && args.policy().can_update()
 }
 
 pub(super) struct Fingerprint(Option<Sha256>);
@@ -30,8 +28,9 @@ pub(super) fn classic_snapshot(value: &Value) -> [&Value; 9] {
 
 impl Fingerprint {
     pub(super) fn new(args: &ImportArgs) -> Result<Self> {
-        let mut result =
-            Self((supported(args) && (args.dry_run || args.if_match.is_some())).then(Sha256::new));
+        let mut result = Self(
+            (supported(args) && (args.is_preview() || args.if_match.is_some())).then(Sha256::new),
+        );
         result.add(&(
             "dashboard-import-v1",
             &args.common.url,
@@ -100,7 +99,7 @@ impl Fingerprint {
             {
                 return Err(message("Dashboard input, options or target changed after preview. Run --dry-run again before importing."));
             }
-            if args.dry_run {
+            if args.is_preview() {
                 return Ok(Some(token));
             }
         }

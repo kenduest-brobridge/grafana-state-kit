@@ -125,7 +125,9 @@ fn preview(
             if !args.json && (!args.table || args.missing_only) {
                 print_scope(target_plan);
                 checked += super::apply::apply_render::render_dry_run_report(
-                    report, &scoped, None, &scoped, None,
+                    report,
+                    super::apply::ImportContext::validated(&scoped, &scoped, None)?,
+                    None,
                 )?;
                 continue;
             }
@@ -152,7 +154,7 @@ fn preview(
             build_import_dry_run_json_value(&report)
         } else {
             serde_json::json!({
-                "mode": describe_dashboard_import_mode(args.replace_existing, args.update_existing_only, args.missing_only),
+                "mode": describe_dashboard_import_mode(args.policy()),
                 "folders": [],
                 "dashboards": [],
                 "summary": {

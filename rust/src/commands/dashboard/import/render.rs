@@ -109,18 +109,14 @@ pub(crate) fn target_review_counts(records: &[[String; 8]]) -> (usize, usize) {
 }
 
 pub(crate) fn describe_dashboard_import_mode(
-    replace_existing: bool,
-    update_existing_only: bool,
-    missing_only: bool,
+    policy: crate::dashboard::ImportPolicy,
 ) -> &'static str {
-    if missing_only {
-        "create-or-skip-existing"
-    } else if update_existing_only {
-        "update-or-skip-missing"
-    } else if replace_existing {
-        "create-or-update"
-    } else {
-        "create-only"
+    use crate::dashboard::ImportPolicy;
+    match policy {
+        ImportPolicy::MissingOnly => "create-or-skip-existing",
+        ImportPolicy::UpdateExistingOnly => "update-or-skip-missing",
+        ImportPolicy::Overwrite => "create-or-update",
+        ImportPolicy::CreateOnly => "create-only",
     }
 }
 

@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 use crate::common::{message, Result};
+use crate::dashboard::ImportPolicy;
 use crate::dashboard::{
     build_import_payload, extract_dashboard_object, validate, ImportArgs, DEFAULT_UNKNOWN_UID,
 };
@@ -8,7 +9,7 @@ use crate::dashboard::{
 use super::super::lookup::{
     apply_folder_path_guard_to_action, build_folder_path_match_result, ImportLookupCache,
 };
-use super::super::render::{format_import_progress_line, format_import_verbose_line, ImportCounts};
+use super::super::render::ImportCounts;
 use super::super::target::{
     build_dashboard_target_review, build_dashboard_target_review_reason,
     dashboard_target_review_is_blocked, dashboard_target_review_is_warning,
@@ -16,7 +17,7 @@ use super::super::target::{
 };
 use super::apply_backend::LiveImportBackend;
 use super::apply_prepare::PreparedImportRun;
-use super::OverwriteWarning;
+use super::{output, OverwriteWarning};
 
 fn review_overwrite(
     live: &Value,
@@ -105,26 +106,26 @@ pub(super) fn review_targets<B: LiveImportBackend>(
 
 pub(super) fn run_live_import<B: LiveImportBackend>(
     backend: &mut B,
-    args: &ImportArgs,
+    live: super::LiveImport<'_>,
     prepared: &PreparedImportRun,
     lookup_cache: &mut ImportLookupCache,
-    original: &ImportArgs,
     warning: &mut OverwriteWarning,
 ) -> Result<usize> {
+    let context = live.context();
+    let args = context.args;
     prepared.mapped.verify_review(args, lookup_cache)?;
     let mut progress = crate::common::ImportProgress::new(prepared.dashboard_files.len());
     import_batch(
         backend,
-        args,
+        live,
         prepared,
         lookup_cache,
         &mut progress,
-        original,
         warning,
     )
     .inspect_err(|_| {
         if progress.report("Dashboard") {
-            super::super::replay::suggest_after_stop(original, args, None);
+            super::super::replay::suggest_after_stop(context.original, args, context.source);
         }
     })
 }
@@ -148,27 +149,28 @@ fn recheck_target<B: LiveImportBackend>(
 
 fn import_batch<B: LiveImportBackend>(
     backend: &mut B,
-    args: &ImportArgs,
+    live: super::LiveImport<'_>,
     prepared: &PreparedImportRun,
     lookup_cache: &mut ImportLookupCache,
     progress: &mut crate::common::ImportProgress,
-    original: &ImportArgs,
     warning: &mut OverwriteWarning,
 ) -> Result<usize> {
+    let context = live.context();
+    let super::ImportContext {
+        args,
+        original,
+        policy,
+        ..
+    } = context;
     let total = prepared.dashboard_files.len();
-    let effective_replace_existing = args.replace_existing || args.update_existing_only;
+    let effective_replace_existing = policy.can_update();
+    let update_existing_only = policy == ImportPolicy::UpdateExistingOnly;
     let mut imported_count = 0usize;
     let mut unchanged_count = 0usize;
     let mut skipped_missing_count = 0usize;
     let mut skipped_folder_mismatch_count = 0usize;
-    let mode = super::super::render::describe_dashboard_import_mode(
-        args.replace_existing,
-        args.update_existing_only,
-        args.missing_only,
-    );
-    if !args.json {
-        println!("Import mode: {}", mode);
-    }
+    let mode = super::super::render::describe_dashboard_import_mode(policy);
+    output::import_mode(args, mode);
     let indexed = super::super::lookup::indexed_folders(
         args,
         prepared.resolved_import.metadata_dir(),
@@ -180,7 +182,7 @@ fn import_batch<B: LiveImportBackend>(
         review.finish(args)?;
         super::super::backup::save(args, backup_documents.iter(), original.org_id)?;
         counts.summary()
-    } else if args.missing_only {
+    } else if policy == ImportPolicy::MissingOnly {
         format!("create={total} update=0 skip={}", prepared.skipped_existing)
     } else {
         format!("selected={total} mode={mode}")
@@ -195,6 +197,12 @@ fn import_batch<B: LiveImportBackend>(
         &counts,
     );
     for (index, dashboard_file) in prepared.dashboard_files.iter().enumerate() {
+        let file_output = output::FileOutput {
+            args,
+            file: context.display_path(dashboard_file),
+            current: index + 1,
+            total,
+        };
         if total > 1 {
             progress.start(index, "");
         }
@@ -214,13 +222,13 @@ fn import_batch<B: LiveImportBackend>(
         if total > 1 {
             progress.start(index, &uid);
         }
-        if args.missing_only {
+        if policy == ImportPolicy::MissingOnly {
             lookup_cache.dashboards_by_uid.remove(&uid);
             if backend
                 .fetch_existing_dashboard(lookup_cache, &uid)?
                 .is_some()
             {
-                println!("Skipped import uid={uid} dest=exists action=skip-existing");
+                output::skipped_existing(&uid);
                 continue;
             }
         }
@@ -274,19 +282,17 @@ fn import_batch<B: LiveImportBackend>(
         if let Some(dashboard) = payload["dashboard"].as_object_mut() {
             dashboard.remove("version");
         }
-        let action = if args.update_existing_only
-            || args.ensure_folders
-            || args.require_matching_folder_path
-        {
-            Some(backend.determine_dashboard_import_action(
-                lookup_cache,
-                &payload,
-                args.replace_existing,
-                args.update_existing_only,
-            )?)
-        } else {
-            None
-        };
+        let action =
+            if update_existing_only || args.ensure_folders || args.require_matching_folder_path {
+                Some(backend.determine_dashboard_import_action(
+                    lookup_cache,
+                    &payload,
+                    policy == ImportPolicy::Overwrite,
+                    update_existing_only,
+                )?)
+            } else {
+                None
+            };
         let destination_folder_path = if args.require_matching_folder_path {
             backend.resolve_existing_dashboard_folder_path(lookup_cache, &uid)?
         } else {
@@ -309,7 +315,7 @@ fn import_batch<B: LiveImportBackend>(
         };
         let action =
             action.map(|value| apply_folder_path_guard_to_action(value, folder_paths_match));
-        if args.update_existing_only || args.require_matching_folder_path {
+        if update_existing_only || args.require_matching_folder_path {
             let payload_object = crate::common::value_as_object(
                 &payload,
                 "Dashboard import payload must be a JSON object.",
@@ -321,40 +327,16 @@ fn import_batch<B: LiveImportBackend>(
             let uid = crate::common::string_field(dashboard, "uid", DEFAULT_UNKNOWN_UID);
             if action == Some("would-skip-missing") {
                 skipped_missing_count += 1;
-                if args.verbose {
-                    println!(
-                        "Skipped import uid={} dest=missing action=skip-missing file={}",
-                        uid,
-                        dashboard_file.display()
-                    );
-                } else if args.progress {
-                    println!(
-                        "Skipping dashboard {}/{}: {} dest=missing action=skip-missing",
-                        index + 1,
-                        total,
-                        uid
-                    );
-                }
+                file_output.skipped_missing(&uid);
                 continue;
             }
             if action == Some("would-skip-folder-mismatch") {
                 skipped_folder_mismatch_count += 1;
-                if args.verbose {
-                    println!(
-                        "Skipped import uid={} dest=exists action=skip-folder-mismatch sourceFolderPath={} destinationFolderPath={} file={}",
-                        uid,
-                        normalized_source_folder_path,
-                        normalized_destination_folder_path.as_deref().unwrap_or("-"),
-                        dashboard_file.display()
-                    );
-                } else if args.progress {
-                    println!(
-                        "Skipping dashboard {}/{}: {} dest=exists action=skip-folder-mismatch",
-                        index + 1,
-                        total,
-                        uid
-                    );
-                }
+                file_output.skipped_folder_mismatch(
+                    &uid,
+                    &normalized_source_folder_path,
+                    normalized_destination_folder_path.as_deref(),
+                );
                 continue;
             }
         }
@@ -364,22 +346,14 @@ fn import_batch<B: LiveImportBackend>(
             let version = super::super::target::target_version(target, &uid)?;
             if super::super::compare::import_matches_live(&payload, existing_dashboard)? {
                 unchanged_count += 1;
-                if args.verbose || args.progress {
-                    println!(
-                        "Skipped import uid={uid} dest=exists action=no_change file={}",
-                        dashboard_file.display()
-                    );
-                }
+                file_output.unchanged(&uid);
                 continue;
             }
             if !guarded {
                 recheck_target(backend, lookup_cache, &uid, Some(existing_dashboard))?;
             }
             if dashboard_target_review_is_warning(&review) {
-                eprintln!(
-                    "Warning: overwriting managed dashboard uid={uid}: {}",
-                    build_dashboard_target_review_reason(&review)
-                );
+                output::managed_overwrite(&uid, &build_dashboard_target_review_reason(&review));
             }
             payload["dashboard"]["id"] = target["id"].clone();
             payload["dashboard"]["version"] = version.into();
@@ -424,57 +398,15 @@ fn import_batch<B: LiveImportBackend>(
             super::super::record_creation("dashboard", org, created_uid, response["id"].as_u64())?;
         }
         imported_count += 1;
-        if args.verbose {
-            println!(
-                "{}",
-                format_import_verbose_line(dashboard_file, false, None, None, None)
-            );
-        } else if args.progress {
-            println!(
-                "{}",
-                format_import_progress_line(
-                    index + 1,
-                    total,
-                    &dashboard_file.display().to_string(),
-                    false,
-                    None,
-                    None,
-                )
-            );
-        }
+        file_output.imported();
     }
-    if unchanged_count > 0 {
-        println!("Skipped no_change={unchanged_count}");
-    }
-    if args.update_existing_only && skipped_missing_count > 0 && skipped_folder_mismatch_count > 0 {
-        println!(
-            "Imported {} dashboard files from {}; skipped {} missing dashboards and {} folder-mismatched dashboards",
-            imported_count,
-            args.input_dir.display(),
-            skipped_missing_count,
-            skipped_folder_mismatch_count
-        );
-    } else if args.update_existing_only && skipped_missing_count > 0 {
-        println!(
-            "Imported {} dashboard files from {}; skipped {} missing dashboards",
-            imported_count,
-            args.input_dir.display(),
-            skipped_missing_count
-        );
-    } else if skipped_folder_mismatch_count > 0 {
-        println!(
-            "Imported {} dashboard files from {}; skipped {} folder-mismatched dashboards",
-            imported_count,
-            args.input_dir.display(),
-            skipped_folder_mismatch_count
-        );
-    } else {
-        println!(
-            "Imported {} dashboard files from {}",
-            imported_count,
-            args.input_dir.display()
-        );
-    }
+    output::summary(
+        context,
+        imported_count,
+        unchanged_count,
+        skipped_missing_count,
+        skipped_folder_mismatch_count,
+    );
     super::super::replay::suggest_missing(original, args, skipped_missing_count);
     Ok(imported_count)
 }

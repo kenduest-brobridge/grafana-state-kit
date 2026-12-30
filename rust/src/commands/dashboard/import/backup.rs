@@ -51,8 +51,8 @@ fn recovery_preview(
 }
 
 pub(in crate::dashboard) fn select_destination(args: &mut ImportArgs) -> Result<()> {
-    if !args.dry_run
-        && (args.replace_existing || args.update_existing_only)
+    if !args.is_preview()
+        && args.policy().can_update()
         && args.backup_dir.is_none()
         && !(args.use_export_org && (args.interactive || args.create_missing_orgs))
     {

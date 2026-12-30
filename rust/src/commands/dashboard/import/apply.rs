@@ -10,7 +10,6 @@ use crate::dashboard::{build_http_client_for_org, DiffArgs, ImportArgs};
 use crate::http::{JsonHttpClient, JsonHttpClientConfig};
 
 use super::compare::diff_dashboards_with_request;
-use super::dry_run::collect_import_dry_run_report_with_client;
 use super::lookup::ImportLookupCache;
 use super::overwrite_warning::OverwriteWarning;
 
@@ -27,6 +26,8 @@ pub(super) mod datasource_mapping;
 #[cfg(test)]
 #[path = "datasource_mapping_tests.rs"]
 mod datasource_mapping_tests;
+#[path = "apply_live_render.rs"]
+pub(super) mod output;
 
 use apply_backend::{ClientImportBackend, LiveImportBackend, RequestImportBackend};
 use apply_live::run_live_import;
@@ -35,6 +36,96 @@ use apply_prepare::{prepare_import_run, validate_import_args, PreparedImportRun}
 #[cfg(test)]
 pub(crate) use apply_prepare::{validate_import_output_columns, validate_resource_v2_import_args};
 use apply_render::render_dry_run_report;
+
+// Borrow the selected lane while its temporary single-file directory is alive.
+// Replay uses the caller's input, never the staging path or resolved credentials.
+#[derive(Clone, Copy)]
+pub(super) struct ImportContext<'a> {
+    pub(super) args: &'a ImportArgs,
+    pub(super) original: &'a ImportArgs,
+    pub(super) source: Option<&'a std::path::Path>,
+    pub(super) policy: crate::dashboard::ImportPolicy,
+    mode: crate::dashboard::import_policy::ExecutionMode,
+}
+
+impl<'a> ImportContext<'a> {
+    pub(super) fn validated(
+        args: &'a ImportArgs,
+        original: &'a ImportArgs,
+        source: Option<&'a std::path::Path>,
+    ) -> Result<Self> {
+        validate_import_args(args)?;
+        Ok(Self::from_validated(args, original, source))
+    }
+
+    // The only post-validation change is binding the current org for Classic fingerprints.
+    fn from_validated(
+        args: &'a ImportArgs,
+        original: &'a ImportArgs,
+        source: Option<&'a std::path::Path>,
+    ) -> Self {
+        Self {
+            args,
+            original,
+            source,
+            policy: args.policy(),
+            mode: args.execution_mode(),
+        }
+    }
+
+    pub(super) fn is_preview(self) -> bool {
+        self.mode == crate::dashboard::import_policy::ExecutionMode::Preview
+    }
+
+    fn display_path(self, resolved: &'a std::path::Path) -> &'a std::path::Path {
+        self.source.unwrap_or(resolved)
+    }
+
+    pub(super) fn into_live(self) -> Result<LiveImport<'a>> {
+        if self.is_preview() {
+            return Err(crate::common::message(
+                "Cannot write dashboards during preview.",
+            ));
+        }
+        Ok(LiveImport(self))
+    }
+}
+
+pub(super) struct LiveImport<'a>(ImportContext<'a>);
+
+impl<'a> LiveImport<'a> {
+    pub(super) fn context(&self) -> ImportContext<'a> {
+        self.0
+    }
+}
+
+#[test]
+fn single_file_output_preserves_the_input_path() {
+    let original = crate::dashboard::dashboard_rust_tests::make_import_args("selected.json".into());
+    let mut staged = original.clone();
+    staged.input_dir = "staged".into();
+    let context = ImportContext::validated(&staged, &original, Some(&original.input_dir)).unwrap();
+    assert_eq!(context.display_path(&staged.input_dir), original.input_dir);
+    assert_eq!(
+        context.display_path(std::path::Path::new("staged/item.json")),
+        original.input_dir
+    );
+    let directory = ImportContext::validated(&staged, &staged, None).unwrap();
+    assert_eq!(directory.display_path(&staged.input_dir), staged.input_dir);
+}
+
+#[test]
+fn validated_import_rejects_conflicts_and_preview_writes() {
+    let mut args = crate::dashboard::dashboard_rust_tests::make_import_args("input".into());
+    args.dry_run = true;
+    args.replace_existing = true;
+    assert!(ImportContext::validated(&args, &args, None)
+        .unwrap()
+        .into_live()
+        .is_err());
+    args.update_existing_only = true;
+    assert!(ImportContext::validated(&args, &args, None).is_err());
+}
 
 /// Purpose: implementation note.
 pub fn diff_dashboards_with_client(client: &JsonHttpClient, args: &DiffArgs) -> Result<usize> {
@@ -52,56 +143,61 @@ pub(crate) fn import_dashboards_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let original = args;
+    run_import(
+        &mut RequestImportBackend::new(&mut request_json),
+        args,
+        args,
+        &mut OverwriteWarning::new(args),
+    )
+}
+
+fn run_import<B: LiveImportBackend>(
+    backend: &mut B,
+    args: &ImportArgs,
+    original: &ImportArgs,
+    warning: &mut OverwriteWarning,
+) -> Result<usize> {
     validate_import_common_args(args)?;
     super::backup::check_destination(args)?;
     let single = super::single_file::prepare(args)?;
     let source = single.as_ref().map(|_| args.input_dir.as_path());
     let args = single.as_ref().map_or(args, |(_, scoped)| scoped);
+    let mut request_json =
+        |method, path: &str, params: &[(String, String)], payload: Option<&Value>| {
+            backend.request_json(method, path, params, payload)
+        };
     let mut resolved = super::auto::resolve_auto_import_with_request(&mut request_json, args)?;
-    eprintln!(
-        "{}",
-        super::auto::selection_stderr_line(&resolved, "import")
-    );
-    let args = &resolved.args;
+    apply_render::routing(&resolved);
+    let args = &mut resolved.args;
     validate_import_args(args)?;
     if args.input_format == crate::dashboard::DashboardImportInputFormat::ResourceV2 {
         return super::resource_v2::run_dashboard_v2_import_with_request_preflight(
             &mut request_json,
-            args,
+            ImportContext::from_validated(args, original, source),
             resolved.resource_v2_preflight_complete,
-            source,
-            original,
         );
     }
-    let args = &mut resolved.args;
     if super::fingerprint::supported(args)
-        && (args.dry_run || args.if_match.is_some())
+        && (args.is_preview() || args.if_match.is_some())
         && args.org_id.is_none()
     {
         let org = crate::dashboard::list::fetch_current_org_with_request(&mut request_json)?;
         args.org_id = Some(crate::dashboard::list::org_id_value(&org)?);
     }
-    if args.dry_run {
-        let (report, token) = super::dry_run::preview_with_request(&mut request_json, args, false)?;
-        return render_dry_run_report(report, args, source, original, token);
+    let context = ImportContext::from_validated(args, original, source);
+    if context.is_preview() {
+        let (report, token) = backend.preview(args)?;
+        return render_dry_run_report(report, context, token);
     }
 
+    let live = context.into_live()?;
     let mut lookup_cache = ImportLookupCache::default();
-    let mut prepared = prepare_request_import_run(&mut request_json, args, &mut lookup_cache)?;
+    let mut prepared = backend.prepare(args, &mut lookup_cache)?;
     if prepared.dashboard_files.is_empty() && args.if_match.is_none() {
         return Ok(0);
     }
-    let mut backend = RequestImportBackend::new(&mut request_json);
-    validate_live_import_backend(&mut backend, args, &mut prepared, &mut lookup_cache)?;
-    run_live_import(
-        &mut backend,
-        args,
-        &prepared,
-        &mut lookup_cache,
-        original,
-        &mut OverwriteWarning::new(original),
-    )
+    validate_live_import_backend(backend, args, &mut prepared, &mut lookup_cache)?;
+    run_live_import(backend, live, &prepared, &mut lookup_cache, warning)
 }
 
 fn prepare_request_import_run<F>(
@@ -169,14 +265,12 @@ fn validate_live_import_backend<B: LiveImportBackend>(
             {
                 missing.insert(file.clone(), document);
             } else if args.verbose || args.progress {
-                println!("Skipped import uid={uid} dest=exists action=skip-existing");
+                output::skipped_existing(&uid);
             }
         }
         let skipped = prepared.dashboard_files.len() - missing.len();
         prepared.skipped_existing = skipped;
-        if skipped > 0 {
-            println!("Skipped existing dashboards={skipped}");
-        }
+        output::skipped_existing_count(skipped);
         prepared
             .dashboard_files
             .retain(|file| missing.contains_key(file));
@@ -211,58 +305,10 @@ fn import_with_warning(
     args: &ImportArgs,
     warning: &mut OverwriteWarning,
 ) -> Result<usize> {
-    let original = args;
-    let scoped = args_for_client(client, args);
-    let args = &scoped;
-    validate_import_common_args(args)?;
-    super::backup::check_destination(args)?;
-    let single = super::single_file::prepare(args)?;
-    let source = single.as_ref().map(|_| args.input_dir.as_path());
-    let args = single.as_ref().map_or(args, |(_, scoped)| scoped);
-    let mut resolved = super::auto::resolve_auto_import_with_request(
-        &mut |method, path, params, payload| client.request_json(method, path, params, payload),
+    run_import(
+        &mut ClientImportBackend::new(client),
+        &args_for_client(client, args),
         args,
-    )?;
-    eprintln!(
-        "{}",
-        super::auto::selection_stderr_line(&resolved, "import")
-    );
-    let args = &resolved.args;
-    validate_import_args(args)?;
-    if args.input_format == crate::dashboard::DashboardImportInputFormat::ResourceV2 {
-        return super::resource_v2::run_dashboard_v2_import_with_request_preflight(
-            &mut |method, path, params, payload| client.request_json(method, path, params, payload),
-            args,
-            resolved.resource_v2_preflight_complete,
-            source,
-            original,
-        );
-    }
-    let args = &mut resolved.args;
-    if super::fingerprint::supported(args)
-        && (args.dry_run || args.if_match.is_some())
-        && args.org_id.is_none()
-    {
-        let org = crate::grafana_api::DashboardResourceClient::new(client).fetch_current_org()?;
-        args.org_id = Some(crate::dashboard::list::org_id_value(&org)?);
-    }
-    if args.dry_run {
-        let (report, token) = collect_import_dry_run_report_with_client(client, args)?;
-        return render_dry_run_report(report, args, source, original, token);
-    }
-    let mut backend = ClientImportBackend::new(client);
-    let mut lookup_cache = ImportLookupCache::default();
-    let mut prepared = prepare_client_import_run(&mut backend, args, &mut lookup_cache)?;
-    if prepared.dashboard_files.is_empty() && args.if_match.is_none() {
-        return Ok(0);
-    }
-    validate_live_import_backend(&mut backend, args, &mut prepared, &mut lookup_cache)?;
-    run_live_import(
-        &mut backend,
-        args,
-        &prepared,
-        &mut lookup_cache,
-        original,
         warning,
     )
 }
@@ -368,12 +414,9 @@ pub(crate) fn import_dashboards_with_org_clients(args: &ImportArgs) -> Result<us
         &mut |method, path, params, payload| client.request_json(method, path, params, payload),
         args,
     )?;
-    eprintln!(
-        "{}",
-        super::auto::selection_stderr_line(&resolved, "import")
-    );
+    apply_render::routing(&resolved);
     let args = &resolved.args;
-    validate_import_args(args)?;
+    let execution = ImportContext::validated(args, args, None)?;
     let mut warning = OverwriteWarning::new(args);
     super::routed::run(
         |method, path, params, payload| client.request_json(method, path, params, payload),
@@ -381,9 +424,9 @@ pub(crate) fn import_dashboards_with_org_clients(args: &ImportArgs) -> Result<us
             let scoped_client = build_http_client_for_org(&args.common, target_org_id)?;
             verify_org(&scoped_client, target_org_id)?;
             // These modes only establish the selected targets inside each org.
-            if !args.dry_run
+            if !execution.is_preview()
                 && (args.interactive || args.create_missing_orgs)
-                && (args.replace_existing || args.update_existing_only)
+                && execution.policy.can_update()
             {
                 let mut scoped = scoped_args.clone();
                 scoped.backup_dir = Some(crate::common::automatic_backup_dir(source_root)?);

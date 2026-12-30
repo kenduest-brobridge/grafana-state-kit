@@ -137,14 +137,8 @@ fn command(args: &ImportArgs, next: NextStep<'_>) -> Option<String> {
         }
     }
     if matches!(next, NextStep::Write(_) | NextStep::OrgPreview) {
-        if args.replace_existing {
-            words.push("--overwrite".into());
-        }
-        if args.update_existing_only {
-            words.push("--update-existing-only".into());
-        }
-        if args.missing_only {
-            words.push("--missing-only".into());
+        if let Some(flag) = args.policy().flag() {
+            words.push(flag.into());
         }
     }
     for (enabled, flag) in [
@@ -168,7 +162,7 @@ fn command(args: &ImportArgs, next: NextStep<'_>) -> Option<String> {
     }
     match next {
         NextStep::Write(token) => {
-            if !args.replace_existing {
+            if args.policy() != crate::dashboard::ImportPolicy::Overwrite {
                 words.push("--yes".into());
             }
             words.push(format!("--if-match {token}"));

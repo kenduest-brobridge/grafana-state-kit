@@ -168,27 +168,7 @@ pub(crate) fn validate_resource_v2_import_args(args: &ImportArgs) -> Result<()> 
     if args.input_format != crate::dashboard::DashboardImportInputFormat::ResourceV2 {
         return Ok(());
     }
-    let incompatible = [
-        (args.org_id.is_some(), "--org-id"),
-        (!args.only_org_id.is_empty(), "--only-org-id"),
-        (args.create_missing_orgs, "--create-missing-orgs"),
-        (args.use_export_org, "--use-export-org"),
-        (
-            args.require_matching_export_org,
-            "--require-matching-export-org",
-        ),
-        (
-            args.require_matching_folder_path,
-            "--require-matching-folder-path",
-        ),
-        (args.ensure_folders, "--ensure-folders"),
-        (
-            args.target_schema_version.is_some(),
-            "--target-schema-version",
-        ),
-        (args.strict_schema, "--strict-schema"),
-    ];
-    if let Some((_, flag)) = incompatible.into_iter().find(|(enabled, _)| *enabled) {
+    if let Some(flag) = super::super::auto::first_classic_only_option(args) {
         return Err(message(format!(
             "{flag} is not supported with --input-format resource-v2; resource-v2 import is single-namespace and uses native schema validation."
         )));
@@ -227,14 +207,7 @@ where
         match select_dashboard_files(&resolved_import, discovered_dashboard_files.clone())? {
             Some(selected) => selected,
             None if args.interactive => {
-                println!(
-                    "{} cancelled.",
-                    if args.dry_run {
-                        "Interactive dry-run"
-                    } else {
-                        "Import"
-                    }
-                );
+                super::output::cancelled(args.dry_run);
                 return Ok(PreparedImportRun {
                     mapped: Default::default(),
                     resolved_import,
