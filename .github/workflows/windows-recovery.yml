@@ -1,0 +1,28 @@
+name: Windows recovery commands
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check PowerShell quoting and recovery previews
+        working-directory: rust
+        shell: pwsh
+        run: >-
+          cargo test --locked --lib -- --include-ignored
+          common::recovery::tests::
+          backup_inherits_restricted_windows_parent
+          recovery_preview_quotes_path
+          routed_recovery_preserves_profile
+          missing_preview_keeps_target
+          replay_quotes_options
+          missing_alert_preview_keeps_linkage

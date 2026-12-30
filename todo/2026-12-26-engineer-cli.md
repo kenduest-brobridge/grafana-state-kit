@@ -1,5 +1,94 @@
 # 工程師日常操作簡化 S1–S7
 
+## 2026-12-29 · 目錄自動辨識與補回提示
+
+- [x] dashboard diff 預設與 import 共用格式辨識。混合備份可能由 raw 改選 v2，仍可明示 --input-format raw。模擬測試確認只有集合 404 可改用獨立 Classic 副本，401／403／500 均停止。
+- [x] Dashboard 與 Alert 還原略過缺少資源時，在 stderr 提供 import 預覽，不自動補回。提示省略 URL 和憑證，保留目標範圍。Dashboard import --update-existing-only 同樣適用。
+
+隔離 Grafana 12.0.0、12.4.18、13.4.1 實測 Classic 與 Alert rule 預覽、寫入、過期拒絕、自動備份及復原。刪除測試資源後，實際執行預覽與寫入兩種情況印出的補回預覽，確認不改目標。13.4.1 另驗 v2、混合備份、指定 raw、跨組織補回提示及組織 ID。362 項 Rust 針對測試、5 項 CLI 整合測試、build、fmt、Clippy、雙語文件契約和產物檢查通過。短效紀錄在 /tmp/codex/grafana-utils/review/20261229T101451Z-detect/。
+
+依 8 份公開 Help 與去識別驗收摘要複評，功能／易用／安全分別為 AGY 8.5／8／8.5、Claude 9／8.6／9.2。按 40%／35%／25% 加權平均 8.62。後續可評估將 --update-existing-only 移至完整說明，以及在 alert diff 短版標明退出碼。維持 Dashboard 指紋選用。
+
+## 2026-12-29 · 統一輸出參數與範例順序
+
+- [x] Dashboard、Alert 的 diff、import、restore 都能用 --json 或 --output-format json，兩種寫法互斥，預覽格式不能與 --yes 混用。匯出仍用 --output-dir。修正 Dashboard diff 新捷徑初版誤用布林旗標預設值，未指定格式時仍輸出文字。
+- [x] 8 個日常指令的短版範例緊接 Usage。匯入和還原先預覽、再核對、最後寫入。Dashboard 指紋選用、Alert 覆寫必填，保留自動備份。
+
+233 項 Rust 測試、build、fmt、Clippy、文件契約與 man／HTML 產物檢查通過。實際 CLI 核對 8 組短版及完整版。隔離 Grafana 12.0.0、12.4.18、13.4.1 的 Classic Dashboard 與 Alert rule 兩種寫法輸出相同，有差異時退出碼均為 1。另驗參數衝突、過期拒絕、備份與復原。13.4.1 原生 v2 目錄第一次按預設 raw 拒絕，補 --input-format resource-v2 後單獨重測通過。短效紀錄在 /tmp/codex/grafana-utils/review/20261229T085815Z-output/。
+
+複評依公開 Help 與驗收摘要。功能／易用／安全分別為 AGY 8.5／8／8.8、Claude 9／8.5／9。按 40%／35%／25% 加權平均 8.61，易用性維持 8.25。兩者都建議 diff 目錄自動辨識。混合備份可能切換比對來源，這輪保留 raw 預設。後續可優先評估僅有 v2 的目錄，以及 restore 略過缺少項目時如何提示 import。
+
+## 2026-12-29 · 日常 Help 與覆寫提示
+
+- [x] Dashboard、Alert 的 export、diff、import、restore 短版 Help 共 453 → 282 行。進階參數移至 --help-full，補上 alert export 完整說明。同步雙語 README、契約及測試。
+- [x] Dashboard 指紋維持選用，Alert 覆寫仍須提供指紋。預設預覽，--yes 才寫入。省略 Dashboard 指紋時，自動備份可供復原，但無法阻止覆蓋預覽後的新變更。
+
+實際 CLI 核對 8 個短版與完整版。229 項 Rust 針對測試、build、fmt、Clippy、文件契約與 AI workflow 通過。隔離 Grafana 12.0.0、12.4.18、13.4.1 均完成 Classic 匯入與還原，省略指紋會提醒一次並建立備份，過期指紋遭拒。Alert rule 缺指紋覆寫及還原遭拒，核對後可完成。13.4.1 另驗 v2。最後僅調整 Help 排版與重複提示，重驗 CLI。短效紀錄在 /tmp/codex/grafana-utils/review/20261229T063518Z-help/。
+
+依 8 份短版 Help 與去識別驗收摘要複評，功能／易用／安全依序為 AGY 8.5／8／8.5、Claude 9／8.5／9。按 40%／35%／25% 加權，兩者平均 8.58。後續可統一輸出選項與範例順序。保留明確預覽與只更新既有項目的參數，備份自訂位置留在完整版。單組織 Dashboard 有待寫入變更時已有帶指紋的寫入指令。
+
+## 2026-12-29 · 簡化還原與備份
+
+- [x] alert restore 預覽並只復原現有項目，寫入使用 --yes 和已核對的指紋。還原與匯入指紋不可混用。
+- [x] Dashboard 與 Alert 匯入及還原支援 --if-match @preview.json，保留直接指定 SHA-256。拒絕無效或已過期的預覽。
+- [x] 覆寫時自動建立不覆蓋舊檔的私有 before-* 備份，保留 --backup-dir 自訂位置。預覽不建立備份，失敗時停止寫入。備份後顯示 restore 預覽指令。已同步中英文文件和產物。
+
+隔離 Grafana 12.0.0、12.4.18、13.4.1 實測 Classic Dashboard 和 Alert rule 搬移、過期拒絕、備份權限、還原、缺少規則略過、Dashboard 重跑不多建備份、跨組織檢查。13.4.1 另測 v2。Rust 全套 2,392 通過、1 忽略，文件契約與產物通過。複評後簡化備份完成提示，再跑 5 項針對測試、build、fmt、Clippy 和三版實機 CLI，包括執行輸出的 restore 預覽。短效紀錄在 /tmp/codex/grafana-utils/review/20261229T062520Z-auto/。
+
+依 CLI Help 與驗收摘要複評，功能／日常易用／安全依序為 AGY 8／7.5／8.5、Claude 8.8／8.4／9，加權平均 8.33。共同建議精簡短版 help，並評估 Dashboard 非互動覆寫強制指紋。後者會改變日常寫入方式，這輪維持選用。
+
+## 2026-12-29 · 原生選取與跨組織保護
+
+- [x] 原生 v2 勾選子集，僅備份及寫入已選項，取消不寫入。選取範圍須涵蓋每組資料來源映射。
+- [x] 跨組織 Classic import／restore 預覽提供整批 ifMatch。限非互動、既有目的組織，不可同時建組織。寫入前檢查全部目標，再逐組核對。開始寫入後若中斷，先前已完成的更新仍會保留。
+- [x] 更新 help、中英覆寫與 Alert 回復範例。沿用 Unix 私有備份權限，新增逐檔讀回比對，涵蓋索引。
+- [x] 三個隔離版本均驗證兩個組織匯入及還原。第二組織變更時，舊指紋阻止整批寫入及備份發布。重新預覽後可備份及回復。12.0.0 匯出 Classic 在 12.0.0、12.4.18、13.4.1 驗證選取、取消、映射與回復。13.4.1 另以 PTY 驗證 v2 二選一，只有一份備份，未選取面板不變。兩個 12.x Lab 無穩定 v2 匯出。
+
+Rust 全套 2,383 通過、1 忽略。整理非 TUI 建置的變數宣告後，針對性測試 41 通過。build、fmt、Clippy、文件產物及契約檢查通過。無預設功能 check 成功並有 16 個未使用程式碼警告。暫存紀錄在 /tmp/codex/grafana-utils/review/20261229T061653Z-subset/。
+
+依 Help 節錄與驗收摘要複評，功能／易用／安全依序為 AGY 8／7.5／8.5、Claude 9／7.5／8.6。按 40%／35%／25% 加權平均 8.16。兩者建議評估 alert restore 與減少手動輸入指紋、備份路徑。單組織預覽已有可核對的寫入建議。自動建立備份涉及儲存位置與保留策略，這輪維持明確指定路徑。
+
+## 2026-12-29 · Dashboard 覆寫與互動搬移
+
+- [x] 單一組織非互動更新的 import／restore 預覽 JSON 加入 ifMatch，與 stderr 一致。無可用指紋時不輸出該欄位。
+- [x] 實際覆寫前只提醒缺少的指紋或備份，不增加確認步驟，略過預覽、新增與未變更項目。跨組織和互動時不提示無法使用的 --if-match。
+- [x] 互動選取允許 --map-datasource。Classic 核對所選映射內容與已檢視資料，v2 維持整批確認。取消無寫入，映射限單一組織。
+
+### 實機與回歸
+
+以 12.0.0 Classic 匯出檔在隔離 Grafana 12.0.0、12.4.18、13.4.1 跑實際 CLI。用 PTY 操作預覽、取消及選取一張寫入，讀回確認資料來源 UID、查詢文字、另一張面板及原檔。首次測試發現標題框裁掉映射提示，已調整並驗證可見。三版皆核對 JSON 指紋、過期拒絕、無變更不警告及缺少一項或兩項保護的提醒。13.4.1 另測原生 v2 互動映射、指紋和還原，兩個 12.x Lab 未提供穩定 v2 匯出。
+
+完整 Rust 測試 2,377 通過、1 忽略。build、fmt、預設 Clippy -D warnings、文件和產物檢查通過。無預設功能的 cargo check 成功，有未使用的 TUI 程式碼等警告。Lab 及測試資料已移除，短效紀錄在 /tmp/codex/grafana-utils/review/20261229T022950Z-dashboard/。
+
+### 本輪複評
+
+依去識別化 help 和實測摘要，依序為功能、易用、安全。AGY 8.0／8.0／8.5，Claude 9.0／8.3／9.0。按 40%／35%／25% 計算，兩者平均 8.44。易用性平均從 7.50 升至 8.15。建議後續評估 v2 子集選取、多組織指紋與短版覆寫範例。對備份權限的意見來自說明文字，尚未確定是程式缺陷。
+
+## 2026-12-29 · 匯入與還原一致性
+
+Rust CLI 匯入與還原預設只預覽，寫入需 --yes。允許開發中變更，保留 Grafana 12／13。既有自動化和範例同步調整。
+
+- [x] P0 Alert 覆寫前建立私有索引備份並讀回驗證。用 --if-match 比對預覽的輸入、URL、組織與可見目標內容。
+- [x] P0 憑證說明優先引導 prompt 及環境變數。Basic auth 環境變數須成對設定。
+- [x] P1 說明 Alert 可還原匯出、完整原生物件和遮蔽快照差異。
+- [x] P1 dashboard restore、alert import/diff 精簡與完整 help。
+- [x] P1 範例使用位置參數、profile、預覽再 --yes。保留各命令專用的輸入方式。workspace import-resource 用 --yes 取代 --apply。
+- [x] P2 還原提供 text、table、json，--json 為捷徑。Alert 預覽 JSON 的 ifMatch 與 stderr 建議分開輸出。
+
+### 驗收與限制
+
+真實隔離 Grafana 12.0.0 → 12.4.18 → 13.4.1，用 grafana-util 匯出及跨版搬移 Classic Dashboard、Alert rule、Datasource、Team。三版均確認預覽無變更、Dashboard 與 Alert 拒絕舊指紋、備份及回復、面板歷史還原、告警備份失敗阻止寫入、通知包重匯與 diff。User、Org、Service account 僅驗證匯出與預覽。原生 Variable 在 13.4.1 驗證預覽、建立、再預覽 unchanged。未測 Grafana 14、Python 或真實客戶環境。
+
+實機修正兩例。Team 建立後先查成員，避免重複加入建立者。12.0 內建聯絡點 UID 為空時只略過唯一且可見內容相同的項目，歧義或不一致即停止。備份無法復原 Grafana 遮蔽的秘密，檢查與寫入間仍可能有並行編輯。Dashboard 保留選用指紋和備份。
+
+驗證通過 cargo test --locked -j2 --no-fail-fast --quiet（2,372 通過，1 忽略）、fmt、build、Clippy -D warnings、quality-docs-surface、quality-ai-workflow、man-check、html-check。後續補充 Alert PATH 說明並重跑聚焦 help 測試。短效紀錄位於 /tmp/codex/grafana-utils/review/20261229T020633Z-preview/，容器與合成資料已移除。
+
+### 複評
+
+AGY 和 Claude 依去識別化 help 與實測摘要獨立評分，功能、易用、安全的權重為 40／35／25。AGY 8.5／7.5／9.0，加權 8.28。Claude 8.5／7.5／8.5，加權 8.15。AGY 起初將指紋誤認成憑證，釐清後撤回，另用 loopback fixture 確認 stderr 的指紋與 JSON ifMatch 一致且兩個輸出均無隨機 Bearer 憑證。只有 Alert 的 --replace-existing 寫入強制要求指紋及備份目錄。
+
+此輪複評提出的三項 Dashboard 改善已於上方「Dashboard 覆寫與互動搬移」完成。
+
 ## 2026-12-28 · 提交前審查與 P2
 
 開發中調整 dashboard diff 退出碼，一致 0、差異或缺面板 1、失敗 2。Classic 互動選取發生在 UID 對應之前，保留互斥限制，改在讀取憑證前提示使用非互動預覽。審查另重現忽略組織標頭時可能寫錯組織，已於指定組織及分流存取前核對 /api/org。僅列組織計畫的表格不讀取面板。

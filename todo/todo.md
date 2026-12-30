@@ -2,6 +2,8 @@
 
 ## Active
 
+最新優先順序見 [2026-12-29 工程師 CLI 改善總表](2026-12-29-cli-priorities.md)。先處理補回缺項、比對結果與還原回歸測試。下方舊規劃保留作歷史依據。
+
 - [x] [2026-10-12 development follow-through](2026-10-12-development-follow-through.md) -
   Reconcile all 51 dormant Dashboard tests, implement the ranked roadmap,
   verify combined behavior and commit locally.
@@ -52,10 +54,10 @@
   and text-output bugs, path encoding, and Python quality/coverage gaps are
   ranked with evidence; fixes remain separate follow-up work.
 
-- [ ] [2026-07-17 dashboard import auto detection and server capability negotiation](2026-07-17-dashboard-import-auto-capability-negotiation.md) -
-  Plan backward-compatible source classification, shared server discovery,
-  explainable endpoint routing, and status reporting across Grafana 12, 13,
-  and later compatible API surfaces.
+- [2026-07-17 dashboard auto detection proposal](2026-07-17-dashboard-import-auto-capability-negotiation.md) —
+  Historical checklist. See the October reconciliation for capability probes
+  and [December acceptance](2026-12-26-engineer-cli.md) for diff and import.
+  Native v1 writes remain out of scope.
 
 - [x] [2026-07-17 dashboard resource-v2 import review and fix](2026-07-17-dashboard-v2-resource-import-review-fix.md) -
   Fixed production dispatch, strict response identity, safe discovery,

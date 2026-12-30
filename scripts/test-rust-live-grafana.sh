@@ -16,6 +16,7 @@ GRAFANA_VERSION=""
 ORG_DELETE_UNAVAILABLE=0
 CONTAINER_NAME="${GRAFANA_CONTAINER_NAME:-grafana-util-live-grafana}"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/grafana-util-rust-live.XXXXXX")"
+export XDG_STATE_HOME="${WORK_DIR}/state"
 CONTAINER_ID_FILE="${WORK_DIR}/grafana-container.cid"
 DASHBOARD_EXPORT_DIR="${WORK_DIR}/dashboards"
 DASHBOARD_DRY_RUN_DIR="${WORK_DIR}/dashboards-dry-run"
@@ -25,7 +26,7 @@ DATASOURCE_MULTI_ORG_EXPORT_DIR="${WORK_DIR}/datasources-all-orgs"
 ALERT_EXPORT_DIR="${WORK_DIR}/alerts"
 MULTI_ORG_EXPORT_DIR="${WORK_DIR}/dashboards-all-orgs"
 ACCESS_ORG_EXPORT_DIR="${WORK_DIR}/access-orgs"
-ACCESS_SERVICE_ACCOUNT_EXPORT_DIR="${WORK_DIR}/access-service-accounts"
+ACCESS_SERVICE_ACCOUNT_EXPORT_DIR="${WORK_DIR}/access-service-accounts/source"
 ACCESS_TEAM_REPLAY_EXPORT_DIR="${WORK_DIR}/access-teams-replay"
 ACCESS_USER_REPLAY_EXPORT_DIR="${WORK_DIR}/access-users-replay"
 ACCESS_USER_ORG_REPLAY_EXPORT_DIR="${WORK_DIR}/access-users-org-replay"
@@ -945,7 +946,44 @@ sync_bin() {
   printf '%s\n' "${RUST_BINARY}"
 }
 
+# Each fixture owns a separate parent, so only its write can create before-*.
+check_recovery_refusals() {
+  local root="$1" preview="$2"
+  shift 2
+  jq -e '.ifMatch | test("^[a-f0-9]{64}$")' "${preview}" >/dev/null || fail "missing import fingerprint"
+  if "$@" --if-match "@${root}/initial.json" --backup-dir "${root}/stale" >"${root}/error" 2>&1; then
+    fail "overwrite accepted a fingerprint from before the source changed"
+  fi
+  grep -Fq 'changed since preview' "${root}/error" || fail "missing stale fingerprint diagnostic"
+  [[ ! -e "${root}/stale" ]] || fail "stale preview published a backup"
+  mkdir "${root}/occupied"
+  if "$@" --if-match "@${preview}" --backup-dir "${root}/occupied" >"${root}/error" 2>&1; then
+    fail "overwrite accepted an occupied backup path"
+  fi
+  grep -Fq -- '--backup-dir' "${root}/error" || fail "missing backup failure diagnostic"
+}
+
+apply_with_recovery() {
+  local root="$1" preview="$2"
+  shift 2
+  "$@" --if-match "@${preview}" >/dev/null 2>"${root}/write.log" \
+    || { cat "${root}/write.log" >&2; fail "guarded overwrite failed"; }
+  grep -F 'Write target: ' "${root}/write.log" | grep -F "server=${GRAFANA_URL} org=" >/dev/null \
+    || fail "missing write target summary"
+  local backups=("${root}"/before-*)
+  [[ "${#backups[@]}" == 1 && -d "${backups[0]}" ]] || fail "expected one automatic recovery directory"
+  printf '%s\n' "${backups[0]}"
+}
+
 run_access_smoke() {
+  local kind
+  for kind in user org service-account; do
+    if "$(access_bin)" access "${kind}" import --url "${GRAFANA_URL}" --yes \
+        --input-dir "${WORK_DIR}" >"${WORK_DIR}/yes-only.log" 2>&1; then
+      fail "access ${kind} import accepted --yes without --overwrite"
+    fi
+    grep -q -- '--overwrite' "${WORK_DIR}/yes-only.log" || fail "missing overwrite hint for ${kind}"
+  done
   local list_json team_json org_json org_replay_json org_list_json service_account_json token_json token_delete_json delete_json user_json
   local user_diff_same_log="${WORK_DIR}/access-user-diff-same.log"
   local user_diff_changed_log="${WORK_DIR}/access-user-diff-changed.log"
@@ -973,6 +1011,9 @@ run_access_smoke() {
   local service_account_import_dry_run_json="${WORK_DIR}/access-service-account-import-dry-run.json"
   local service_account_mutated_bundle="${WORK_DIR}/access-service-account-bundle.mutated.json"
   local service_account_record_count="0"
+  local recovery="${WORK_DIR}/access-service-accounts" backup
+  local account_import=("$(access_bin)" access service-account import --overwrite
+    --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" --input-dir)
 
   "$(access_bin)" access user add \
     --url "${GRAFANA_URL}" \
@@ -1095,7 +1136,7 @@ run_access_smoke() {
     --basic-password "${GRAFANA_PASSWORD}" \
     --scope global \
     --input-dir "${ACCESS_USER_REPLAY_EXPORT_DIR}" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
     --json >"${user_import_dry_run_json}"
   jq -e '
@@ -1113,7 +1154,8 @@ run_access_smoke() {
     --basic-password "${GRAFANA_PASSWORD}" \
     --scope global \
     --input-dir "${ACCESS_USER_REPLAY_EXPORT_DIR}" \
-    --replace-existing >/dev/null
+    --if-match "@${user_import_dry_run_json}" \
+    --overwrite >/dev/null
 
   user_json="$(
     "$(access_bin)" access user list \
@@ -1153,7 +1195,7 @@ run_access_smoke() {
     --basic-password "${GRAFANA_PASSWORD}" \
     --scope global \
     --input-dir "${ACCESS_USER_REPLAY_EXPORT_DIR}" \
-    --replace-existing >/dev/null
+    --overwrite >/dev/null
 
   user_json="$(
     "$(access_bin)" access user list \
@@ -1247,8 +1289,7 @@ run_access_smoke() {
     --basic-password "${GRAFANA_PASSWORD}" \
     --scope org \
     --input-dir "${ACCESS_USER_ORG_REPLAY_EXPORT_DIR}" \
-    --replace-existing \
-    --yes \
+    --overwrite \
     --dry-run \
     --json >"${user_org_import_dry_run_json}"
   jq -e '
@@ -1267,7 +1308,8 @@ run_access_smoke() {
     --basic-password "${GRAFANA_PASSWORD}" \
     --scope org \
     --input-dir "${ACCESS_USER_ORG_REPLAY_EXPORT_DIR}" \
-    --replace-existing \
+    --if-match "@${user_org_import_dry_run_json}" \
+    --overwrite \
     --yes >/dev/null
 
   user_json="$(
@@ -1399,9 +1441,8 @@ run_access_smoke() {
     --basic-user "${GRAFANA_USER}" \
     --basic-password "${GRAFANA_PASSWORD}" \
     --input-dir "${ACCESS_TEAM_REPLAY_EXPORT_DIR}" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
-    --yes \
     --json >"${team_import_dry_run_json}"
   jq -e '
     (.summary.processed == 1)
@@ -1418,7 +1459,8 @@ run_access_smoke() {
     --basic-user "${GRAFANA_USER}" \
     --basic-password "${GRAFANA_PASSWORD}" \
     --input-dir "${ACCESS_TEAM_REPLAY_EXPORT_DIR}" \
-    --replace-existing \
+    --if-match "@${team_import_dry_run_json}" \
+    --overwrite \
     --yes >/dev/null
 
   team_json="$(
@@ -1443,13 +1485,19 @@ run_access_smoke() {
     --name rust-access-team-replay \
     --yes >/dev/null
 
+  "$(access_bin)" access team import --url "${GRAFANA_URL}" \
+    --basic-user "${GRAFANA_USER}" --basic-password "${GRAFANA_PASSWORD}" \
+    --input-dir "${ACCESS_TEAM_REPLAY_EXPORT_DIR}" --json \
+    | jq -e '.summary.created == 1' >/dev/null || fail "team import did not preview creation"
+  api GET '/api/teams/search?query=rust-access-team-replay' | jq -e '.totalCount == 0' >/dev/null \
+    || fail "team preview unexpectedly created a team"
+
   "$(access_bin)" access team import \
     --url "${GRAFANA_URL}" \
     --basic-user "${GRAFANA_USER}" \
     --basic-password "${GRAFANA_PASSWORD}" \
     --input-dir "${ACCESS_TEAM_REPLAY_EXPORT_DIR}" \
-    --replace-existing \
-    --yes >/dev/null
+    --overwrite >/dev/null
 
   team_json="$(
     "$(access_bin)" access team list \
@@ -1571,8 +1619,9 @@ run_access_smoke() {
     --basic-user "${GRAFANA_USER}" \
     --basic-password "${GRAFANA_PASSWORD}" \
     --input-dir "${ACCESS_ORG_EXPORT_DIR}" \
-    --replace-existing \
-    --dry-run >"${org_import_dry_run_log}"
+    --overwrite \
+    --dry-run >"${org_import_dry_run_log}" 2>"${org_import_dry_run_log}.stderr"
+  grep -Eq '[a-f0-9]{64}' "${org_import_dry_run_log}.stderr" || fail "missing org preview fingerprint"
   # Dry-run inspects live org users and should preview role reconciliation,
   # without mutating Grafana before the non-dry-run import below.
   grep -q 'Would update org user role rust-access-org-replay-user -> Editor in org rust-access-org-replay' \
@@ -1586,7 +1635,7 @@ run_access_smoke() {
     --basic-user "${GRAFANA_USER}" \
     --basic-password "${GRAFANA_PASSWORD}" \
     --input-dir "${ACCESS_ORG_EXPORT_DIR}" \
-    --replace-existing >/dev/null
+    --overwrite >/dev/null
 
   org_list_json="$(
     "$(access_bin)" access org list \
@@ -1624,7 +1673,7 @@ run_access_smoke() {
     --basic-user "${GRAFANA_USER}" \
     --basic-password "${GRAFANA_PASSWORD}" \
     --input-dir "${ACCESS_ORG_EXPORT_DIR}" \
-    --replace-existing >/dev/null
+    --overwrite >/dev/null
 
   org_list_json="$(
     "$(access_bin)" access org list \
@@ -1674,6 +1723,7 @@ run_access_smoke() {
   [[ -n "$(printf '%s' "${token_json}" | jq -r '.key')" ]] \
     || fail "rust access service-account token add did not return a token key"
 
+  mkdir "${recovery}"
   "$(access_bin)" access service-account export \
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
@@ -1694,6 +1744,7 @@ run_access_smoke() {
     --diff-dir "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" >"${service_account_diff_same_log}"
   grep -q 'No service-account differences across ' "${service_account_diff_same_log}" \
     || fail "rust access service-account diff did not report same-state after export"
+  "${account_import[@]}" "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" --dry-run --json >"${recovery}/initial.json"
 
   jq '
     .records |= map(
@@ -1712,13 +1763,7 @@ run_access_smoke() {
   grep -q 'Diff different service-account rust-access-service-account fields=disabled,role' "${service_account_diff_changed_log}" \
     || fail "rust access service-account diff did not report the mutated role/disabled drift"
 
-  "$(access_bin)" access service-account import \
-    --url "${GRAFANA_URL}" \
-    --token "${GRAFANA_API_TOKEN}" \
-    --input-dir "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" \
-    --replace-existing \
-    --dry-run \
-    --json >"${service_account_import_dry_run_json}"
+  "${account_import[@]}" "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" --dry-run --json >"${service_account_import_dry_run_json}"
   jq -e '
     (.summary.processed == ($record_count | tonumber))
     and (.summary.created == 0)
@@ -1729,19 +1774,18 @@ run_access_smoke() {
   ' --arg record_count "${service_account_record_count}" "${service_account_import_dry_run_json}" >/dev/null \
     || fail "rust access service-account dry-run import did not predict the expected update"
 
-  "$(access_bin)" access service-account import \
-    --url "${GRAFANA_URL}" \
-    --token "${GRAFANA_API_TOKEN}" \
-    --input-dir "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" \
-    --replace-existing >/dev/null
+  check_recovery_refusals "${recovery}" "${service_account_import_dry_run_json}" \
+    "${account_import[@]}" "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}"
+  local list_account=("$(access_bin)" access service-account list --url "${GRAFANA_URL}"
+    --token "${GRAFANA_API_TOKEN}" --query rust-access-service-account --json)
+  "${list_account[@]}" | jq -e '.[0].role == "Admin" and .[0].disabled == "false"' >/dev/null \
+    || fail "refused service-account import mutated the target"
+  backup="$(apply_with_recovery "${recovery}" "${service_account_import_dry_run_json}" \
+    "${account_import[@]}" "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}")"
+  jq -e '.records | any(.name == "rust-access-service-account" and .role == "Admin" and .disabled == "false")' \
+    "${backup}/service-accounts.json" >/dev/null || fail "incorrect service-account backup"
 
-  service_account_json="$(
-    "$(access_bin)" access service-account list \
-      --url "${GRAFANA_URL}" \
-      --token "${GRAFANA_API_TOKEN}" \
-      --query rust-access-service-account \
-      --json
-  )"
+  service_account_json="$("${list_account[@]}")"
   [[ "$(printf '%s' "${service_account_json}" | jq -r '.[0].role')" == "Viewer" ]] \
     || fail "rust access service-account import did not update the exported role"
   [[ "$(printf '%s' "${service_account_json}" | jq -r '.[0].disabled')" == "true" ]] \
@@ -1753,6 +1797,12 @@ run_access_smoke() {
     --diff-dir "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" >"${service_account_diff_same_log}"
   grep -q 'No service-account differences across ' "${service_account_diff_same_log}" \
     || fail "rust access service-account diff did not return to same-state after import replay"
+
+  "${account_import[@]}" "${backup}" --backup-dir "${recovery}/undo" >/dev/null
+  "${list_account[@]}" | jq -e '.[0].role == "Admin" and .[0].disabled == "false"' >/dev/null \
+    || fail "service-account recovery did not restore the original role and status"
+  jq -e '.records | any(.name == "rust-access-service-account" and .role == "Viewer" and .disabled == "true")' \
+    "${recovery}/undo/service-accounts.json" >/dev/null || fail "incorrect custom service-account backup"
 
   token_delete_json="$(
     "$(access_bin)" access service-account token delete \
@@ -1794,21 +1844,168 @@ run_access_smoke() {
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${ACCESS_SERVICE_ACCOUNT_EXPORT_DIR}" \
-    --replace-existing >/dev/null
+    --overwrite >/dev/null
 
-  service_account_json="$(
-    "$(access_bin)" access service-account list \
-      --url "${GRAFANA_URL}" \
-      --token "${GRAFANA_API_TOKEN}" \
-      --query rust-access-service-account \
-      --json
-  )"
+  service_account_json="$("${list_account[@]}")"
   [[ "$(printf '%s' "${service_account_json}" | jq '[.[] | select(.name == "rust-access-service-account")] | length')" == "1" ]] \
     || fail "rust access service-account import did not recreate the deleted service account"
   [[ "$(printf '%s' "${service_account_json}" | jq -r '.[0].role')" == "Viewer" ]] \
     || fail "rust access service-account recreate import did not preserve the exported role"
   [[ "$(printf '%s' "${service_account_json}" | jq -r '.[0].disabled')" == "true" ]] \
     || fail "rust access service-account recreate import did not preserve the exported disabled flag"
+}
+
+check_live_diff() {
+  local family="$1" source="$2" expected="$3" result=0
+  local report="${WORK_DIR}/${family}-diff-${expected}.json"
+  local errors="${report}.stderr"
+  local comparison=("${RUST_BINARY}" "${family}" diff "${source}" --output-format json)
+  # A Classic restore creates a new revision. Compare content after recovery.
+  if [[ "${family}" == dashboard && "${expected}" == 0 ]]; then
+    comparison+=(--ignore-version)
+  fi
+  "${comparison[@]}" \
+    --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" >"${report}" 2>"${errors}" || result=$?
+  if [[ "${result}" != "${expected}" ]]; then
+    cat "${errors}" >&2
+    jq -c '.rows[]? | {status,changedFields}' "${report}" >&2 || true
+    fail "${family} diff returned ${result}, expected ${expected}"
+  fi
+  if [[ "${expected}" == 2 ]]; then
+    [[ ! -s "${report}" && -s "${errors}" ]] || fail "${family} diff failure emitted a report or lacked diagnostics"
+  else
+    jq -es 'length == 1 and (.[0] | type == "object")' "${report}" >/dev/null \
+      || fail "${family} diff did not emit one JSON report"
+  fi
+}
+
+check_broken_diff() {
+  local family="$1" file="${2:-broken.json}"
+  local broken="${WORK_DIR}/broken-${family}"
+  mkdir "${broken}"
+  printf '{' >"${broken}/${file}"
+  check_live_diff "${family}" "${broken}" 2
+}
+
+check_datasource_diff() {
+  local source="$1" recovery="${WORK_DIR}/datasource-recovery" backup
+  local changed="${recovery}/source" preview="${recovery}/preview.json"
+  local import_cmd=("${RUST_BINARY}" datasource import --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" --overwrite)
+  check_live_diff datasource "${source}" 0
+  mkdir "${recovery}"
+  cp -R "${source}" "${changed}"
+  "${import_cmd[@]}" "${changed}" --dry-run --json >"${recovery}/initial.json"
+  jq -e 'map(if .uid == "smoke-prometheus" then .url = "http://changed.invalid" else . end)' \
+    "${source}/datasources.json" >"${changed}/datasources.json"
+  check_live_diff datasource "${changed}" 1
+  check_broken_diff datasource datasources.json
+  "${import_cmd[@]}" "${changed}" --dry-run --json >"${preview}"
+  jq -e '.summary.wouldUpdate >= 1' "${preview}" >/dev/null \
+    || fail "datasource overwrite preview did not report the URL change"
+  check_recovery_refusals "${recovery}" "${preview}" "${import_cmd[@]}" "${changed}"
+  check_live_diff datasource "${source}" 0
+  backup="$(apply_with_recovery "${recovery}" "${preview}" "${import_cmd[@]}" "${changed}")"
+  jq -e 'any(.uid == "smoke-prometheus" and .url == "http://prometheus.invalid")' \
+    "${backup}/datasources.json" >/dev/null || fail "incorrect automatic datasource backup"
+  check_live_diff datasource "${changed}" 0
+  "${import_cmd[@]}" "${backup}" --backup-dir "${recovery}/undo" >/dev/null
+  jq -e 'any(.uid == "smoke-prometheus" and .url == "http://changed.invalid")' \
+    "${recovery}/undo/datasources.json" >/dev/null || fail "incorrect custom datasource backup"
+  check_live_diff datasource "${source}" 0
+}
+
+# Both fixtures contain one changed target and one missing target. All writes
+# use the container endpoint and a private directory under this run's WORK_DIR.
+check_restore_pair() {
+  local family="$1" source="$2" existing="$3" missing="$4" lane="$5"
+  local root="${WORK_DIR}/${family}-recovery"
+  local preview="${root}/preview.json" errors="${root}/stderr" backup="${root}/before"
+  local before created restored
+  local connection=(--url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}")
+  local restore=("${RUST_BINARY}" "${family}" restore "${source}" "${connection[@]}")
+  local create=("${RUST_BINARY}" "${family}" import "${source}" --missing-only "${connection[@]}")
+  mkdir -p "${root}/occupied"
+  before="$(api GET "${existing}" | jq -cS '.dashboard // .')"
+  check_broken_diff "${family}"
+  check_live_diff "${family}" "${source}" 1
+  "${restore[@]}" --json >"${preview}" 2>"${errors}" || { cat "${errors}" >&2; fail "${family} restore preview failed"; }
+  jq -e '(.ifMatch | length == 64) and
+    ((.summary.skippedMissingDashboards // .summary.wouldSkipMissing // .summary.skip) == 1)' \
+    "${preview}" >/dev/null || fail "${family} restore did not preview one skipped target"
+  grep -Eq "grafana-util ${family} import .*--missing-only" "${errors}" \
+    || fail "${family} restore did not suggest missing-only import"
+  if [[ "${family}" == dashboard ]]; then
+    grep -Fq "selected=${lane}" "${errors}" || fail "dashboard restore did not select ${lane}"
+  fi
+  if "${restore[@]}" --yes --if-match "@${preview}" --backup-dir "${root}/occupied" >"${errors}" 2>&1; then
+    fail "${family} restore accepted an occupied backup directory"
+  fi
+  grep -q -- '--backup-dir' "${errors}" || fail "${family} restore failed for the wrong reason"
+  [[ "$(api GET "${existing}" | jq -cS '.dashboard // .')" == "${before}" ]] \
+    || fail "${family} changed the target before backup"
+
+  # Another writer restores the missing object between preview and apply.
+  "${create[@]}" --dry-run --json >"${root}/create.json"
+  jq -e '[(.dashboards // .rows)[] | .action] | sort |
+    . == ["create", "skip-existing"] or . == ["create", "skip"] or
+    . == ["would-create", "would-skip-existing"]' "${root}/create.json" >/dev/null \
+    || fail "${family} missing-only preview did not preserve one existing and one missing target"
+  "${create[@]}" --yes >/dev/null
+  created="$(api GET "${missing}" | jq -cS '.dashboard // .')"
+  "${create[@]}" --yes >/dev/null
+  if "${restore[@]}" --yes --if-match "@${preview}" --backup-dir "${backup}" >"${errors}" 2>&1; then
+    fail "${family} restore accepted a stale preview"
+  fi
+  grep -Eq 'changed (after|since) preview' "${errors}" || fail "${family} did not report preview drift"
+  [[ ! -e "${backup}" && "$(api GET "${existing}" | jq -cS '.dashboard // .')" == "${before}" &&
+    "$(api GET "${missing}" | jq -cS '.dashboard // .')" == "${created}" ]] \
+    || fail "${family} stale apply or missing-only replay changed existing objects"
+
+  api DELETE "${missing}" >/dev/null
+  "${restore[@]}" --json >"${preview}"
+  "${restore[@]}" --yes --if-match "@${preview}" --backup-dir "${backup}" >/dev/null
+  restored="$(api GET "${existing}" | jq -cS '.dashboard // .')"
+  [[ "${restored}" != "${before}" && -d "${backup}" ]] || fail "${family} did not restore and back up the existing target"
+  "${restore[@]}" --json >"${preview}"
+  jq -e '(.summary.skippedMissingDashboards // .summary.wouldSkipMissing // .summary.skip) == 1' \
+    "${preview}" >/dev/null || fail "${family} restore unexpectedly created a missing target"
+  "${create[@]}" --yes >/dev/null
+  check_live_diff "${family}" "${source}" 0
+  [[ "$(api GET "${existing}" | jq -cS '.dashboard // .')" == "${restored}" ]] \
+    || fail "${family} missing-only import overwrote a restored object"
+  api DELETE "${missing}" >/dev/null
+  "${RUST_BINARY}" "${family}" restore "${backup}" "${connection[@]}" --json >"${preview}"
+  "${RUST_BINARY}" "${family}" restore "${backup}" "${connection[@]}" --yes --if-match "@${preview}" \
+    --backup-dir "${root}/undo" >/dev/null
+  check_live_diff "${family}" "${backup}" 0
+}
+
+run_dashboard_restore_smoke() {
+  local source="${WORK_DIR}/dashboard-pair" lane=raw
+  local format=none
+  if [[ "${GRAFANA_VERSION}" == 13.* ]]; then
+    format=v2
+    lane=resource-v2
+  fi
+  seed_dashboard "Restore Companion" "restore-companion"
+  "${RUST_BINARY}" dashboard export --output-dir "${source}" --resource-format "${format}" \
+    --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" >/dev/null
+  if [[ "${format}" == v2 ]]; then
+    [[ -d "${source}/classic/raw" && -d "${source}/resource-v2/objects" ]] || fail "missing mixed backup"
+  fi
+  api DELETE "/api/dashboards/uid/restore-companion" >/dev/null
+  seed_dashboard "Smoke Dashboard Drifted"
+  check_restore_pair dashboard "${source}" /api/dashboards/uid/smoke-dashboard /api/dashboards/uid/restore-companion "${lane}"
+  seed_dashboard "Smoke Dashboard"
+}
+
+run_alert_restore_smoke() {
+  local source="${WORK_DIR}/alert-pair"
+  mkdir "${source}"
+  jq '(.spec.title, .metadata.title) = "CPU Restored"' "${ALERT_RULE_FILE}" >"${source}/one.json"
+  jq '(.spec, .metadata) |= (.uid = "cpu-companion" | .title = "CPU Companion" | .ruleGroup = "Companion")' \
+    "${ALERT_RULE_FILE}" >"${source}/two.json"
+  check_restore_pair alert "${source}" /api/v1/provisioning/alert-rules/cpu-high /api/v1/provisioning/alert-rules/cpu-companion rules
 }
 
 run_datasource_smoke() {
@@ -1931,12 +2128,13 @@ run_datasource_smoke() {
   [[ -f "${DATASOURCE_EXPORT_DIR}/datasources.json" ]] || fail "datasource export did not write datasources.json"
   [[ -f "${DATASOURCE_EXPORT_DIR}/index.json" ]] || fail "datasource export did not write index.json"
   [[ -f "${DATASOURCE_EXPORT_DIR}/export-metadata.json" ]] || fail "datasource export did not write export-metadata.json"
+  check_datasource_diff "${DATASOURCE_EXPORT_DIR}"
 
   "$(datasource_bin)" datasource import \
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${DATASOURCE_EXPORT_DIR}" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
     --json | tee "${dry_run_log}" >/dev/null
 
@@ -1967,7 +2165,7 @@ run_datasource_smoke() {
     --input-dir "${DATASOURCE_MULTI_ORG_EXPORT_DIR}" \
     --use-export-org \
     --only-org-id "${org_two_id}" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
     --json | tee "${routed_dry_run_log}" >/dev/null
 
@@ -2010,7 +2208,7 @@ run_datasource_smoke() {
     --input-dir "${DATASOURCE_MULTI_ORG_EXPORT_DIR}" \
     --use-export-org \
     --only-org-id "${org_two_id}" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
     --json | tee "${missing_org_dry_run_log}" >/dev/null
 
@@ -2037,7 +2235,7 @@ run_datasource_smoke() {
     --input-dir "${DATASOURCE_MULTI_ORG_EXPORT_DIR}" \
     --use-export-org \
     --only-org-id "${org_two_id}" \
-    --replace-existing \
+    --overwrite \
     --create-missing-orgs \
     --dry-run \
     --json | tee "${recreate_dry_run_log}" >/dev/null
@@ -2067,8 +2265,9 @@ run_datasource_smoke() {
     --input-dir "${DATASOURCE_MULTI_ORG_EXPORT_DIR}" \
     --use-export-org \
     --only-org-id "${org_two_id}" \
-    --replace-existing \
-    --create-missing-orgs >/dev/null
+    --overwrite \
+    --create-missing-orgs \
+    --yes >/dev/null
 
   recreated_org_id="$(find_org_id_by_name "Datasource Org Two")"
   [[ -n "${recreated_org_id}" ]] || fail "datasource routed import did not recreate org two"
@@ -2125,15 +2324,11 @@ run_dashboard_smoke() {
 
   [[ ! -e "${DASHBOARD_DRY_RUN_DIR}" ]] || fail "dashboard dry-run export created output files"
 
-  "$(dashboard_bin)" dashboard import \
-    --url "${GRAFANA_URL}" \
-    --token "${GRAFANA_API_TOKEN}" \
-    --input-dir "${DASHBOARD_EXPORT_DIR}/raw" \
-    --replace-existing \
-    --dry-run | tee "${dry_run_log}" >/dev/null
-  grep -Eq 'Dry-run checked 1 dashboard\(s\)' "${dry_run_log}" || fail "dashboard dry-run import summary was not printed"
-
   seed_dashboard "Smoke Dashboard Drifted"
+  local import_cmd=("$(dashboard_bin)" dashboard import "${DASHBOARD_EXPORT_DIR}/raw"
+    --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}")
+  "${import_cmd[@]}" --overwrite --dry-run | tee "${dry_run_log}" >/dev/null
+  grep -Eq 'Dry-run checked 1 dashboard\(s\)' "${dry_run_log}" || fail "dashboard dry-run import summary was not printed"
   if "$(dashboard_bin)" dashboard diff \
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
@@ -2142,15 +2337,14 @@ run_dashboard_smoke() {
   fi
   grep -q 'Dashboard diff found 1 differing item(s).' "${diff_log}" || fail "dashboard diff drift summary was not printed"
 
+  "${import_cmd[@]}" --overwrite >/dev/null
+  api GET "/api/dashboards/uid/smoke-dashboard" | jq -e '.dashboard.title == "Smoke Dashboard"' >/dev/null \
+    || fail "dashboard --overwrite did not update the existing dashboard"
   api DELETE "/api/dashboards/uid/smoke-dashboard" >/dev/null
-
-  "$(dashboard_bin)" dashboard import \
-    --url "${GRAFANA_URL}" \
-    --token "${GRAFANA_API_TOKEN}" \
-    --input-dir "${DASHBOARD_EXPORT_DIR}/raw" \
-    --replace-existing >/dev/null
-
-  api GET "/api/dashboards/uid/smoke-dashboard" | grep -q '"uid":"smoke-dashboard"' \
+  "${import_cmd[@]}" --json | jq -e '.dashboards[0].action == "create"' >/dev/null \
+    || fail "dashboard import did not default to a create preview"
+  "${import_cmd[@]}" --yes >/dev/null
+  api GET "/api/dashboards/uid/smoke-dashboard" | jq -e '.dashboard.uid == "smoke-dashboard"' >/dev/null \
     || fail "dashboard import did not recreate the exported dashboard"
 
   multi_org_org_two_id="$(create_org "Org Two")"
@@ -2270,7 +2464,8 @@ run_dashboard_smoke() {
     --input-dir "${MULTI_ORG_EXPORT_DIR}" \
     --use-export-org \
     --only-org-id "${multi_org_org_two_id}" \
-    --create-missing-orgs >/dev/null
+    --create-missing-orgs \
+    --yes >/dev/null
 
   recreated_org_id="$(find_org_id_by_name "Org Two")"
   [[ -n "${recreated_org_id}" ]] || fail "routed dashboard import did not recreate Org Two"
@@ -2342,7 +2537,7 @@ run_dashboard_authoring_smoke() {
         --url "${GRAFANA_URL}" \
         --token "${GRAFANA_API_TOKEN}" \
         --input - \
-        --replace-existing >"${stdin_publish_log}"
+        --overwrite >"${stdin_publish_log}"
   grep -q 'Import mode: create-or-update' "${stdin_publish_log}" \
     || fail "dashboard publish --input - did not run through the import pipeline"
   api GET "/api/dashboards/uid/${stdin_publish_uid}" | jq -e --arg uid "${stdin_publish_uid}" --arg title "${stdin_publish_title}" '
@@ -2497,6 +2692,7 @@ run_alert_replay_smoke() {
   if [[ -z "${ALERT_CONTACT_FILE:-}" || -z "${ALERT_CONTACT_UID:-}" ]]; then
     run_alert_artifact_smoke
   fi
+  run_alert_restore_smoke
 
   "$(alert_bin)" \
     alert diff \
@@ -2525,7 +2721,7 @@ run_alert_replay_smoke() {
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${ALERT_EXPORT_DIR}/raw" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
     --json >"${dry_run_json}"
   jq -e '
@@ -2543,7 +2739,9 @@ run_alert_replay_smoke() {
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${ALERT_EXPORT_DIR}/raw" \
-    --replace-existing >/dev/null
+    --overwrite \
+    --backup-dir "${WORK_DIR}/alert-update-backup" \
+    --if-match "@${dry_run_json}" >/dev/null
 
   "$(alert_bin)" \
     alert diff \
@@ -2570,7 +2768,7 @@ run_alert_replay_smoke() {
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${ALERT_EXPORT_DIR}/raw" \
-    --replace-existing \
+    --overwrite \
     --dry-run \
     --json >"${recreate_dry_run_json}"
   jq -e '
@@ -2585,7 +2783,9 @@ run_alert_replay_smoke() {
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${ALERT_EXPORT_DIR}/raw" \
-    --replace-existing >/dev/null
+    --overwrite \
+    --backup-dir "${WORK_DIR}/alert-recreate-backup" \
+    --if-match "@${recreate_dry_run_json}" >/dev/null
 
   api GET "/api/v1/provisioning/contact-points" | jq -e 'any(.uid == "smoke-webhook")' >/dev/null \
     || fail "alert import did not recreate the deleted contact point"
@@ -2835,6 +3035,12 @@ main() {
   seed_contact_point
   create_api_token
 
+  if [[ "${RUST_LIVE_SCOPE}" == "access" ]]; then
+    run_access_smoke
+    printf 'Rust access live smoke passed on %s\n' "${GRAFANA_VERSION}"
+    return
+  fi
+
   if [[ "${RUST_LIVE_SCOPE}" == "alert-artifact" ]]; then
     run_alert_artifact_smoke
     printf 'Rust alert artifact live Grafana smoke test passed against %s using %s\n' "${GRAFANA_URL}" "${GRAFANA_IMAGE}"
@@ -2861,6 +3067,16 @@ main() {
 
   seed_datasource
   seed_dashboard "Smoke Dashboard"
+  run_dashboard_restore_smoke
+  if [[ "${RUST_LIVE_SCOPE}" == "restore" ]]; then
+    run_alert_artifact_smoke
+    run_alert_restore_smoke
+    "${RUST_BINARY}" datasource export --output-dir "${DATASOURCE_EXPORT_DIR}" \
+      --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" >/dev/null
+    check_datasource_diff "${DATASOURCE_EXPORT_DIR}"
+    printf 'Rust restore and diff smoke passed against %s (health version %s)\n' "${GRAFANA_URL}" "${GRAFANA_VERSION}"
+    return
+  fi
   run_dashboard_smoke
   run_dashboard_authoring_smoke
   run_dashboard_inspection_smoke
