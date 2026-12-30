@@ -39,7 +39,7 @@ After: one namespace handles inventory, membership updates, export/import, and d
 \-\-output\-dir or \-\-diff\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-overwrite, \-\-dry\-run, \-\-with\-members
 .TP
 .B import
-\-\-input\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-replace\-existing, \-\-dry\-run, \-\-table, \-\-json, \-\-output\-format, \-\-yes
+\-\-input\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-overwrite, \-\-backup\-dir, \-\-if\-match, \-\-dry\-run, \-\-table, \-\-json, \-\-output\-format, \-\-yes
 .TP
 .B delete
 \-\-team\-id, \-\-name, \-\-prompt, \-\-yes, \-\-json
@@ -59,6 +59,11 @@ if membership looks incomplete, recheck the exact member names and whether \-\-w
 if import reports a blocked membership update, check whether the target team is provisioned or whether each member identity resolves to a live org user with an email address
 .IP \(bu 2
 if an import behaves unexpectedly, verify the workspace package and the target environment before retrying
+.SH IMPORT RECOVERY
+Reimport the team backup in the original organization. Compare the proposed membership with the live roster. Include \-\-yes only after checking removals. The optional fingerprint detects changes since preview. If a team identity is missing or different, stop and investigate. Recovery leaves new teams in place.
+.EX
+grafana-util access team diff --profile admin --diff-dir ./before
+.EE
 .SH EXAMPLES
 .PP
 List or browse live and local Grafana teams, create, modify, export, import, diff, or delete Grafana teams.

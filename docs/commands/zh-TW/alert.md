@@ -65,7 +65,7 @@ grafana-util alert init --desired-dir ./alerts/desired
 
 ```bash
 # 先把現況匯出，再拿去做 diff 或 review。
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --overwrite
+grafana-util alert export --profile dev --output-dir ./alerts --overwrite
 ```
 
 ```bash
@@ -78,6 +78,6 @@ grafana-util alert plan --desired-dir ./alerts/desired --output-format json
 | 工作流 | 入口頁 | 常見延伸頁 |
 | --- | --- | --- |
 | 盤點 | [alert list-rules](./alert-list-rules.md) | [alert list-contact-points](./alert-list-contact-points.md)、[alert list-mute-timings](./alert-list-mute-timings.md)、[alert list-templates](./alert-list-templates.md) |
-| 搬移 | [alert export](./alert-export.md) | [alert import](./alert-import.md)、[alert diff](./alert-diff.md) |
+| 搬移 | [alert export](./alert-export.md) | [alert import](./alert-import.md)、[alert restore](./alert-restore.md)、[alert diff](./alert-diff.md) |
 | 變更前檢查 | [alert plan](./alert-plan.md) | [alert apply](./alert-apply.md) |
 | 規則與路由撰寫 | [alert new-rule](./alert-new-rule.md) | [alert add-rule](./alert-add-rule.md)、[alert clone-rule](./alert-clone-rule.md)、[alert preview-route](./alert-preview-route.md)、[alert set-route](./alert-set-route.md) |

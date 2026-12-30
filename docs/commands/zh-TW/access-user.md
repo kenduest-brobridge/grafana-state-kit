@@ -1,5 +1,7 @@
 # `grafana-util access user`
 
+匯入預設只預覽。請用 `--overwrite --dry-run` 核對變更，移除 `--dry-run` 就會直接寫入。只加 `--yes` 會報錯並停止。若會移除團隊成員，須用 `--overwrite --yes` 確認。
+
 ## 目的
 
 列出或瀏覽 live 與本機的 Grafana 使用者，以及建立、修改、匯出、匯入、比對或刪除 Grafana 使用者。
@@ -34,8 +36,40 @@
 ## 匯入注意事項
 
 - User import 會把 `id`、`userId`、`uid`、`authLabels` 與 external/provisioned 旗標視為目標 evidence，不把它們當成跨環境 desired identity。
-- `--dry-run --output-format table` 或 `--dry-run --json` 會在寫入前標出 Grafana 判定為外部管理的 profile、org role 或 Grafana admin blocked update。
+- `--overwrite --dry-run --output-format table` 或 `--overwrite --dry-run --json` 會在寫入前標出 Grafana 判定為外部管理的 profile、org role 或 Grafana admin blocked update。
 - `modify` 也會在任何寫入前套用相同的 Grafana-source guardrails：external 或 provisioned user 會阻擋 profile/password 變更，externally synced user 會阻擋 org-role 變更，externally synced Grafana-admin 狀態會阻擋 admin 變更。
+
+## 覆寫與備份
+
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 `before-*`，檔名為 `users.json`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+若要在輸入或目標變動時停止寫入，請將 JSON 預覽存到輸入目錄外。核對後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`，保留 `--overwrite` 寫入。
+
+```bash
+grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite --dry-run --json > preview.json
+```
+
+若已確認要直接寫入，可省略預覽檔和指紋檢查。
+
+```bash
+grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite
+```
+
+## 復原使用者存取變更
+
+在原目標重新匯入備份，沿用原本的 `--scope org` 或 `--scope global`。組織使用者備份記錄團隊成員關係，未保存 Team Admin 角色。要保留該角色，請事先用 `access team export --with-members` 備份。若會移除成員，請核對名單才加 `--yes`。識別資料缺漏或不符會中止復原，新增的使用者會保留。備份不含密碼。
+
+請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。若備份中的成員關係清單全空，`diff` 會略過成員比對。請另看匯入預覽，確認是否會移除成員。
+
+```bash
+grafana-util access user diff --profile admin --diff-dir ./before --scope org
+```
+
+```bash
+grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --dry-run --json > recovery.json
+# 先核對預覽再寫入。
+grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --if-match @recovery.json --yes
+```
 
 ## 主要旗標
 
@@ -44,7 +78,7 @@
 - `add`: `--login`, `--email`, `--name`, `--password` 或 `--password-file` 或 `--prompt-user-password`, `--org-role`, `--grafana-admin`, `--json`
 - `modify`: `--user-id`, `--login`, `--email`, `--set-login`, `--set-email`, `--set-name`, `--set-password` 或 `--set-password-file` 或 `--prompt-set-password`, `--set-org-role`, `--set-grafana-admin`, `--json`
 - `export` 與 `diff`: `--output-dir` 或 `--diff-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--dry-run`, `--scope`, `--with-teams`
-- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--scope`, `--replace-existing`, `--dry-run`, `--table`, `--json`, `--output-format`, `--yes`
+- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--scope`, `--overwrite`, `--backup-dir`, `--if-match`, `--dry-run`, `--table`, `--json`, `--output-format`, `--yes`
 - `delete`: `--user-id`, `--login`, `--email`, 可選的 `--scope`, `--prompt`, `--yes`, `--json`
 
 ## 範例
@@ -73,7 +107,7 @@ grafana-util access user export --profile prod --run timestamp --scope org --ove
 
 ```bash
 # 從最新的 profile artifact workspace user run 做 dry-run import。
-grafana-util access user import --profile prod --local --dry-run --output-format table
+grafana-util access user import --profile prod --local --overwrite --dry-run --output-format table
 ```
 
 ```bash

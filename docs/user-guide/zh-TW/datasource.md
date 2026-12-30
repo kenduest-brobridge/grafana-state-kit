@@ -1,5 +1,7 @@
 # Data source 維運手冊
 
+匯入預設只預覽。使用 `--yes` 寫入時會保護既有項目。`--overwrite` 會直接寫入，包含更新既有項目。若只想預覽覆寫結果，請用 `--overwrite --dry-run`。
+
 這一章整理 data source 的盤點、備份、回放與受控變更。重點是讓你知道哪些資料適合進 Git，哪些資料只適合在恢復時補回，也能先看 live Grafana 或本地 bundle 的 inventory。
 
 Data source 看起來像設定表，實際上是 dashboard、alert 與查詢路徑共同依賴的入口。改一個 UID、type、URL 或 default datasource，影響可能會穿過很多 dashboard 與告警。更麻煩的是，真正能連線的 secret 通常不能被直接寫進 Git，所以備份、回放與 provisioning 不能被混成同一件事。
@@ -88,7 +90,15 @@ Data source 變更要先從 inventory 開始。`datasource types` 讓你確認�
 
 `datasource export` 的主產物是 `datasources.json`。它保留足夠的結構讓你 diff、dry-run import 或做災難恢復，同時避免把 secret 明文放進 Git。`provisioning/datasources.yaml` 則是部署投影，適合交給 Grafana provisioning lane，但不應該變成 review 的唯一來源。
 
-匯入前一定先跑 dry-run。dry-run 裡的 create / update 才是這次回放真正會造成的變化；檔案存在不代表 live 一定會照你想像更新。如果 dry-run 顯示的 UID、name 或 type 對不上，先修 bundle 或 mapping，不要靠 import 去猜。
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新前，CLI 會自動將符合的既有資料來源設定存到輸入目錄旁的私人備份目錄 `before-*`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+```bash
+grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json > preview.json
+```
+
+請逐筆核對 UID、名稱、類型和組織。若要檢查預覽後是否有變動，請保留 `--overwrite`，將 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`。這項選用檢查不涵蓋機密值。一般匯出檔若有機密占位符，請另行提供必要的值。
+
+回復時，請在同一目標改用備份目錄作為輸入，沿用原本的組織選擇。若備份依匯出組織分別保存，請保留 `--use-export-org`。先用 `--overwrite --dry-run` 預覽，再用 `--overwrite` 匯入。回復不會刪除新增的資料來源，也無法還原密碼或 token。用備份更新時會保留目前的機密值。完整範例見 [datasource import](../../commands/zh-TW/datasource-import.md)。
 
 ## Diff：先看漂移，再決定要修誰
 
@@ -154,7 +164,7 @@ dehk4kxat5la8b  Prometheus  prometheus  http://prometheus:9090  true            
 | :--- | :--- |
 | **盤點 (List)** | `grafana-util datasource list --all-orgs --table` 或 `grafana-util datasource list --input-dir ./datasources --table` |
 | **匯出 (Export)** | `grafana-util datasource export --output-dir ./datasources --overwrite` |
-| **匯入 (Import)** | `grafana-util datasource import --input-dir ./datasources --replace-existing --dry-run --output-format interactive` |
+| **匯入 (Import)** | `grafana-util datasource import --input-dir ./datasources --overwrite --dry-run --output-format interactive` |
 | **比對 (Diff)** | `grafana-util datasource diff --diff-dir ./datasources` |
 | **新增 (Add)** | `grafana-util datasource add --uid <UID> --name <NAME> --type prometheus --datasource-url <URL> --dry-run --table` |
 
@@ -177,7 +187,7 @@ Datasource export completed: 3 item(s)
 ### 2. Dry-Run 匯入預覽
 ```bash
 # 匯入前先預覽會 create 還是 update。
-grafana-util datasource import --input-dir ./datasources --replace-existing --dry-run --table
+grafana-util datasource import --input-dir ./datasources --overwrite --dry-run --table
 ```
 
 ```bash

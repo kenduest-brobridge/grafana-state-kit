@@ -966,16 +966,18 @@ grafana-util alert list-mute-timings --profile prod --output-format table</code>
 <p>盤點完的下一步取決於你看到什麼：如果只是要保留現況，接 <code>alert export</code>；如果要從既有 rule 衍生新規則，接 <code>clone-rule</code>；如果 receiver 或 route 名稱對不上，接 <code>list-contact-points</code> 與 <code>preview-route</code>；如果盤點是 apply 後驗證，應該再跑一次 <code>plan</code> 或至少保存 apply 前後的 inventory。</p>
 <h2 id="搬移raw-bundle-是現況快照">搬移：raw bundle 是現況快照</h2>
 <p><code>alert export</code> 會把 live Grafana 的 alert 資源匯出成 <code>raw/</code> JSON。這條路徑適合備份、搬移、比對與災難恢復，不等同於 desired-state authoring。</p>
+<p><code>alert export</code> 產生的 Classic <code>raw/</code> JSON 可用於 <code>alert diff</code> 和 <code>alert import</code>。<code>status resource export</code> 匯出的原生規則快照已遮蔽部分欄位，只供盤點比對。若要匯入單一原生規則，請準備完整的 <code>metadata</code> 和 <code>spec</code>，用 <code>workspace import-resource</code> 預覽。</p>
 <pre><code># 匯出 live alert state，建立可保存的 raw bundle。
 grafana-util alert export --profile prod --output-dir ./alerts --overwrite</code></pre>
 <pre><code># 匯入前先比對 raw bundle 與目標 Grafana。
-grafana-util alert diff --profile prod --diff-dir ./alerts/raw --output-format json</code></pre>
+grafana-util alert diff ./alerts --profile prod --output-format json</code></pre>
 <pre><code># 先 dry-run，確認會匯入或更新哪些資源。
-grafana-util alert import \
+grafana-util alert import ./alerts \
   --profile prod \
-  --input-dir ./alerts/raw \
-  --replace-existing \
-  --dry-run --json</code></pre>
+  --overwrite \
+  --dry-run \
+  --json &gt; preview.json</code></pre>
+<p>將預覽檔存到輸入目錄外。核對 <code>preview.json</code> 後，把 <code>--dry-run --json &gt; preview.json</code> 換成 <code>--if-match @preview.json</code>，保留 <code>--overwrite</code> 即可寫入，不必另加 <code>--yes</code>。CLI 會讀取頂層的 <code>ifMatch</code>，並在覆寫前自動備份既有資源。可用 <code>--backup-dir ./alerts-before</code> 自訂位置。若要復原現有資源，可用 <a href="../../commands/zh-TW/alert-restore.html">alert restore</a> 指定該備份預覽。備份無法復原已遮蔽的值，請另行保管機密。</p>
 <p>如果 alert rule 有 dashboard / panel 關聯，而且來源與目標環境的 UID 或 panel id 不同，先準備 <code>--dashboard-uid-map</code> 與 <code>--panel-id-map</code>。這類 mapping 應該在 diff / import / plan 前就決定，不要等 apply 後才補救。</p>
 <h2 id="編寫desired-state-是變更意圖">編寫：desired state 是變更意圖</h2>
 <p>Authoring 路徑的重點是：你先在本地建立想要的 alert state，等 review 完再讓 live Grafana 改變。</p>
@@ -1034,7 +1036,7 @@ grafana-util alert apply \
 <p><code>apply</code> 不應該直接吃剛產生但沒 review 的臨時輸出。實務上，plan file 應該進 PR、變更單或至少被保存成一個可追溯 artifact。live apply 路徑刻意保持窄範圍：只套用 <code>ready</code> 的 alert-rule update，且只限受控的 rule fields。Create、delete、contact point、mute timing、policy、template，以及語意較不明確的 rule field 變更會留在 staged/review 狀態並 fail closed。</p>
 <h2 id="什麼時候切到指令參考">什麼時候切到指令參考</h2>
 <p>這一章負責流程判斷。當你已經知道要用哪個 subcommand，再打開指令參考確認 flags：</p>
-<ul><li><a href="../../commands/zh-TW/alert.html">alert 指令總覽</a></li><li><a href="../../commands/zh-TW/alert-list-rules.html">alert list-rules</a></li><li><a href="../../commands/zh-TW/alert-list-contact-points.html">alert list-contact-points</a></li><li><a href="../../commands/zh-TW/alert-list-mute-timings.html">alert list-mute-timings</a></li><li><a href="../../commands/zh-TW/alert-list-templates.html">alert list-templates</a></li><li><a href="../../commands/zh-TW/alert-export.html">alert export</a></li><li><a href="../../commands/zh-TW/alert-import.html">alert import</a></li><li><a href="../../commands/zh-TW/alert-diff.html">alert diff</a></li><li><a href="../../commands/zh-TW/alert-new-rule.html">alert new-rule</a></li><li><a href="../../commands/zh-TW/alert-add-rule.html">alert add-rule</a></li><li><a href="../../commands/zh-TW/alert-clone-rule.html">alert clone-rule</a></li><li><a href="../../commands/zh-TW/alert-new-contact-point.html">alert new-contact-point</a></li><li><a href="../../commands/zh-TW/alert-add-contact-point.html">alert add-contact-point</a></li><li><a href="../../commands/zh-TW/alert-new-template.html">alert new-template</a></li><li><a href="../../commands/zh-TW/alert-preview-route.html">alert preview-route</a></li><li><a href="../../commands/zh-TW/alert-set-route.html">alert set-route</a></li><li><a href="../../commands/zh-TW/alert-plan.html">alert plan</a></li><li><a href="../../commands/zh-TW/alert-apply.html">alert apply</a></li><li><a href="../../commands/zh-TW/alert-delete.html">alert delete</a></li></ul>
+<ul><li><a href="../../commands/zh-TW/alert.html">alert 指令總覽</a></li><li><a href="../../commands/zh-TW/alert-list-rules.html">alert list-rules</a></li><li><a href="../../commands/zh-TW/alert-list-contact-points.html">alert list-contact-points</a></li><li><a href="../../commands/zh-TW/alert-list-mute-timings.html">alert list-mute-timings</a></li><li><a href="../../commands/zh-TW/alert-list-templates.html">alert list-templates</a></li><li><a href="../../commands/zh-TW/alert-export.html">alert export</a></li><li><a href="../../commands/zh-TW/alert-import.html">alert import</a></li><li><a href="../../commands/zh-TW/alert-restore.html">alert restore</a></li><li><a href="../../commands/zh-TW/alert-diff.html">alert diff</a></li><li><a href="../../commands/zh-TW/alert-new-rule.html">alert new-rule</a></li><li><a href="../../commands/zh-TW/alert-add-rule.html">alert add-rule</a></li><li><a href="../../commands/zh-TW/alert-clone-rule.html">alert clone-rule</a></li><li><a href="../../commands/zh-TW/alert-new-contact-point.html">alert new-contact-point</a></li><li><a href="../../commands/zh-TW/alert-add-contact-point.html">alert add-contact-point</a></li><li><a href="../../commands/zh-TW/alert-new-template.html">alert new-template</a></li><li><a href="../../commands/zh-TW/alert-preview-route.html">alert preview-route</a></li><li><a href="../../commands/zh-TW/alert-set-route.html">alert set-route</a></li><li><a href="../../commands/zh-TW/alert-plan.html">alert plan</a></li><li><a href="../../commands/zh-TW/alert-apply.html">alert apply</a></li><li><a href="../../commands/zh-TW/alert-delete.html">alert delete</a></li></ul>
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
 <ul><li>如果 inventory 看不到預期資源，先確認 profile、token 權限、org scope 與 folder 權限。</li><li>如果 export / import 少了 dashboard-linked rule，先確認 dashboard UID 與 panel id mapping。</li><li>如果 plan 比預期多出 delete，先移除 <code>--prune</code> 對照一次。</li><li>如果 preview-route 結果空白，先確認 label key/value 與 receiver 名稱，不要直接 apply。</li><li>如果 apply 結果和 plan 不一致，先確認 reviewed plan 是否仍對應目前 live Grafana；中間若有人改過 UI，應重新 plan。</li></ul>
 <p><a href="datasource.html">⬅️ 上一章：Data source 管理</a> | <a href="index.html">🏠 回首頁</a> | <a href="access.html">➡️ 下一章：Access 管理</a></p>

@@ -12,9 +12,8 @@ Use this when a local draft is ready to go live and you want the command to stag
 .TP
 .B \-\-input
 dashboard JSON file to publish. Use \- to read one wrapped or bare dashboard JSON document from standard input.
-.TP
-.B \-\-replace\-existing
-update an existing dashboard when the UID already exists.
+.IP \(bu 2
+\-\-overwrite allows immediate updates to existing UIDs. Use \-\-overwrite \-\-dry\-run for a preview.
 .TP
 .B \-\-folder\-uid
 override the destination folder UID. The built\-in General folder is normalized back to the default root publish path instead of sending a literal general folder UID.

@@ -1,5 +1,10 @@
 # Access Management (Identity & Access)
 
+Imports preview by default. Use `--overwrite --dry-run` to preview creates and updates. Removing `--dry-run` writes immediately.
+
+- Only `team import --yes` creates missing teams and skips existing teams. User, organization and service-account imports reject `--yes` alone.
+- For user and team imports, add `--yes` to `--overwrite` only after reviewing membership removals. Organization and service-account imports need only `--overwrite` to write.
+
 Use this chapter when identity and access are the task: org boundaries, users, teams, service accounts, and the tokens that let automation act safely.
 Inventory reads can come from live Grafana or from a local export bundle; the workflow is the same either way.
 
@@ -51,6 +56,34 @@ Classify access subcommands by who or what they affect, not by which token you h
 
 The key decision is scope. A global user, an org role, team membership, service-account permissions, and token lifecycle are different layers. Do not infer that a token able to call one API should be used for every access workflow.
 
+## Recover an access import
+
+On export, `--overwrite` replaces local files. On import, it writes to Grafana. Before updating matched users, teams, organizations or service accounts, the CLI automatically saves their current records in a private `before-*` directory beside the input. Use `--backup-dir NEW` to choose an unused directory outside the input.
+
+For example, preview a team import and save the report outside the bundle.
+
+```bash
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
+```
+
+Check the target and membership changes. The optional `--if-match @preview.json` checks for changes since review. User, organization and service-account imports support the same JSON preview workflow.
+
+```bash
+# Write reviewed team changes and save the previous records.
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --if-match @preview.json --backup-dir ./before
+```
+
+To recover, compare the backup against the original organization using the same profile. Use the matching resource command and keep the original `--scope` for users. Replace `./before` with the backup directory from the write.
+
+```bash
+grafana-util access team diff --profile admin --diff-dir ./before
+grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run
+```
+
+Check changed fields for later edits. Investigate missing or renamed identities before writing. The backup covers only matched records, so `extra-live` may include unrelated teams. If all saved rosters are empty, `diff` skips membership comparisons. Check the import preview for removals even if the diff shows no changes.
+
+Remove `--dry-run` to reimport. If you use a fingerprint, take it from the recovery preview. Removing team memberships still requires `--yes`. Recovery cannot delete newly created resources, undo added organization memberships or restore passwords and tokens.
+
 ## org Management
 
 Use `access org` when you need Basic-auth-backed inventory, export, or replay for orgs, especially when you need to verify which orgs exist before a cross-org workspace. The same `list` command can also read a saved bundle with `--input-dir`.
@@ -73,7 +106,7 @@ grafana-util export access org --output-dir ./access-orgs
 
 ```bash
 # Dry-run the import before creating or updating orgs.
-grafana-util access org import --input-dir ./access-orgs --dry-run
+grafana-util access org import --input-dir ./access-orgs --overwrite --dry-run
 ```
 **Expected Output:**
 ```text
@@ -144,7 +177,7 @@ grafana-util export access team --output-dir ./access-teams --with-members
 
 ```bash
 # Preview team replay actions before replacing existing state.
-grafana-util access team import --input-dir ./access-teams --replace-existing --dry-run --table
+grafana-util access team import --input-dir ./access-teams --overwrite --dry-run --table
 ```
 **Expected Output:**
 ```text
@@ -158,7 +191,7 @@ LOGIN       ROLE    ACTION   STATUS
 dev-admin   Admin   update   existing
 ops-user    Viewer  create   missing
 ```
-Use `--with-members` when the export must preserve membership state, and use `--dry-run --table` before a destructive import.
+Use `--with-members` when the export must preserve membership state, and use `--overwrite --dry-run --table` before a destructive import.
 
 ---
 

@@ -1,16 +1,39 @@
 # datasource import
 
-`--replace-existing` can increment the Grafana datasource version even when `datasource diff` shows no visible changes. Skip the update if the settings match and you have no secrets to rotate. Exported settings cannot verify secret values.
+Imports preview by default. Use `--yes` to write without replacing existing items. `--overwrite` writes immediately, including updates to existing items. To preview those changes, use `--overwrite --dry-run`.
+
+`--overwrite` can increment the Grafana datasource version even when `datasource diff` shows no visible changes. Skip the update if the settings match and you have no secrets to rotate. Exported settings cannot verify secret values.
 
 If a batch stops during writes, stderr lists acknowledged writes, the current item and the number of later items not attempted. Read back the current item before retrying.
-To recover selected datasources, copy the old export, keep only the affected records, adjust `datasourceCount`, and preview with `--dry-run`. Supply secrets separately. Counts cover planned writes within one organization.
+Counts cover planned writes within one organization.
 
-Pass the directory directly or use `--input-dir`. Choose one input only. This previews changes. Removing `--dry-run` can write to Grafana.
+Pass the directory directly or use `--input-dir`. Choose one input only.
 
 ```bash
-# Preview datasource changes in dev.
-grafana-util datasource import ./datasources --profile dev --dry-run --output-format json
+# Save a replacement preview outside the input directory.
+grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json > preview.json
 ```
+
+## Overwrite and recovery
+
+On export, `--overwrite` replaces local files. On import, it writes to Grafana. Before updating existing matches, the CLI saves their current settings in a private `before-*` directory beside the input. Use `--backup-dir NEW` to choose an unused directory outside the input.
+
+To check for changes since preview, review `preview.json` and use its top-level `ifMatch` on the write. This check is optional and excludes secrets. It cannot be combined with `--create-missing-orgs`.
+
+```bash
+# Write after review, using a new backup directory.
+grafana-util datasource import ./datasources --profile dev --overwrite --if-match @preview.json --backup-dir ./before
+```
+
+To recover, import the backup root as inventory on the same target. Keep the original organization selection, including `--use-export-org` for a routed backup. Preview with a fresh file before writing.
+
+```bash
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
+```
+
+After review, replace `--dry-run --json > recovery.json` with `--if-match @recovery.json` and keep `--overwrite`. Recovery leaves newly created datasources in place. It stops if a saved target is missing or the original server, organization or datasource identity no longer matches.
+
+The backup excludes passwords and tokens. Updates from it keep current secrets unless you supply replacements. For a regular export with placeholders, supply all required values separately.
 
 ## Purpose
 Import datasource inventory through the Grafana API.
@@ -18,11 +41,21 @@ Import datasource inventory through the Grafana API.
 ## When to use
 Use this when you have a local datasource bundle or provisioning tree and want to push it into Grafana, either live or as a dry run.
 
+## Import recovery
+
+Compare the backup with Grafana, then reimport it on the original target. For a combined export, keep `--use-export-org` on both import commands. The optional `--if-match` cannot be combined with `--create-missing-orgs`. Recovery stops on a target or identity mismatch. It keeps current secrets and leaves newly created datasources intact.
+
+```bash
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
+# Review the preview before writing.
+grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json
+```
+
 ## Key flags
 - `--input-dir`: source path for inventory or provisioning input.
 - `--input-format`: choose `inventory` or `provisioning`.
-- `--org-id`, `--use-export-org`, `--only-org-id`, `--create-missing-orgs`: control cross-org routing.
-- `--replace-existing`, `--update-existing-only`, `--require-matching-export-org`: import safety and reconciliation controls.
+- `--org-id`, `--use-export-org`, `--only-org-id`, `--create-missing-orgs` control cross-org routing. Creating organizations requires `--yes` even with `--overwrite`.
+- `--overwrite`, `--update-existing-only`, `--require-matching-export-org`, `--backup-dir NEW`, `--if-match @preview.json`: import and recovery controls.
 - `--secret-values`: resolve placeholder secrets during import.
 - `--secret-values-file`: resolve placeholder secrets from a JSON file during import.
 - `--dry-run`, `--table`, `--json`, `--output-format`, `--no-header`, `--output-columns`, `--list-columns`, `--progress`, `--verbose`: preview and reporting controls. Use `--output-format interactive` for a read-only terminal review, or `--output-columns all` for the full dry-run table.
@@ -31,17 +64,17 @@ Use this when you have a local datasource bundle or provisioning tree and want t
 ## Examples
 ```bash
 # Import datasource inventory through the Grafana API.
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --dry-run --table
+grafana-util datasource import --profile admin --input-dir ./datasources --table
 ```
 
 ```bash
 # Review datasource import actions interactively before live import.
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --dry-run --output-format interactive
+grafana-util datasource import --profile admin --input-dir ./datasources --output-format interactive
 ```
 
 ```bash
 # Import datasource inventory through the Grafana API.
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --dry-run --json
+grafana-util datasource import --profile admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --json
 ```
 
 ## Before / After

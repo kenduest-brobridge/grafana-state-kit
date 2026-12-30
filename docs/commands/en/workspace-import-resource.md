@@ -2,16 +2,16 @@
 
 ## Purpose
 
-Preview a single native Grafana JSON file. Add `--apply` to create it. To replace an existing spec, also choose an unused backup path.
+Preview a single native Grafana JSON file. Add `--yes` to create it. To replace an existing spec, also choose an unused backup path.
 
 ## Examples
 ```bash
 # Preview the region resource without writing.
 grafana-util workspace import-resource region.json --profile lab
 # Write the region resource to lab.
-grafana-util workspace import-resource region.json --profile lab --apply
+grafana-util workspace import-resource region.json --profile lab --yes
 # Back up the current resource before updating it.
-grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json
+grafana-util workspace import-resource region.json --profile lab --yes --backup-file previous.json
 ```
 
 ## Input
@@ -34,7 +34,7 @@ Use the complete spec. Keep only name, namespace, optional uid and resourceVersi
 
 ## Key flags
 - `--dry-run`: default. Read the target and show changed field names. Grafana performs final admission checks on write.
-- `--apply`: recheck the current target, write once and verify. An unchanged spec skips the write.
+- `--yes`: recheck the current target, write once and verify. An unchanged spec skips the write.
 - `--backup-file`: save the previous spec before updating. Protect this file as sensitive plaintext. Preview it with the same command to restore, then apply with a fresh backup path.
 - `--if-match`: optional. Pass the preview fingerprint to stop if the file, target or live version changed since preview. Without it, apply uses a fresh read and any UID or version constraints supplied in the file.
 
@@ -48,7 +48,7 @@ Use a new file in an existing private directory. If backup creation fails, no up
 # Preview restoration from the backup.
 grafana-util workspace import-resource previous.json --profile lab
 # Restore the backup and keep a copy of the current state.
-grafana-util workspace import-resource previous.json --profile lab --apply --backup-file before-restore.json
+grafana-util workspace import-resource previous.json --profile lab --yes --backup-file before-restore.json
 # Preview restoration from the backup.
 grafana-util workspace import-resource previous.json --profile lab
 ```

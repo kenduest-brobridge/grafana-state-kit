@@ -14,7 +14,7 @@ Render the diff as plain text or structured JSON.
 .IP \(bu 2
 \-\-diff\-dir accepts the complete export or its raw/ directory.
 .IP \(bu 2
-\-\-output\-format json renders the diff as structured JSON.
+\-\-output\-format text is the default. Use \-\-output\-format json for structured JSON.
 .IP \(bu 2
 \-\-json remains available as a compatibility flag equivalent to \-\-output\-format json.
 .IP \(bu 2
@@ -23,7 +23,7 @@ Render the diff as plain text or structured JSON.
 .PP
 Compare local alerting export files against live Grafana resources.
 .EX
-grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw
+grafana-util alert diff ./alerts/raw --profile dev
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

@@ -4,6 +4,8 @@
 
 ## Root
 
+執行 `grafana-util status overview --dashboard-export-dir ./dashboards/raw --output-format interactive` 開啟本機概覽。按 `Tab` 移動焦點，按 `h` 查看完整摘要。視窗不足 90 欄時只顯示目前區域，90 到 139 欄並排兩區，140 欄以上顯示四區。
+
 `status live` 預設檢查 Dashboard、Datasource、Alert 和 Access。指定 `--sync-summary-file` 或 `--package-test-file` 時加入 Sync。指定 `--promotion-summary-file`、`--mapping-file` 或 `--availability-file` 時加入 Promotion。檔案必須是可讀的 JSON 物件。流程資料不完整時仍可能顯示 partial。
 
 CI 升級時請留意，即時報告有四到六個領域。先用 `domains[].id` 確認必要流程都在報告內，再判斷 `overall.status`。ready 只涵蓋本次檢查範圍。staged 報告維持原有範圍。

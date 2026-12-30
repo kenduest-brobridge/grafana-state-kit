@@ -1,6 +1,6 @@
 # datasource diff
 
-With `--output-format json`, stdout contains a single JSON document even when all items match.
+Exit code `0` means all compared items match, `1` means differences (including missing items), and `2` means the comparison failed. In CI, stop on `2` and check stderr before using any output. With `--output-format json`, a completed comparison prints one JSON document.
 
 Pass the directory directly or use `--diff-dir`. Choose one input only.
 

@@ -949,6 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>匯入預設只預覽。請用 <code>--overwrite --dry-run</code> 核對變更，移除 <code>--dry-run</code> 就會直接寫入。只加 <code>--yes</code> 會報錯並停止。</p>
 <h2 id="目的">目的</h2>
 <p>列出 live 或本機的 Grafana org、建立、修改、匯出、匯入、比對或刪除 Grafana org。</p>
 <h2 id="使用時機">使用時機</h2>
@@ -959,8 +960,21 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <ul><li>org 名稱與 id 在 inventory 與變更流程中都保持精確</li><li>匯出與匯入套件可在環境搬移時重複使用</li><li>高權限操作都綁定到明確的 admin-backed profile，而不是臨時 token</li></ul>
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
 <ul><li>如果建立、重新命名、匯出、匯入或刪除失敗，先確認選到的 profile 具備必要的管理員權限</li><li>如果以名稱查詢卻對到錯的 org，先核對精確的 org id 或精確名稱，再重試</li><li>如果套件匯出或匯入看起來不完整，先確認目標環境是否選對</li></ul>
+<h2 id="覆寫與備份">覆寫與備份</h2>
+<p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 <code>before-*</code>，檔名為 <code>orgs.json</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
+<p>用 <code>--overwrite --dry-run --json</code> 儲存預計異動和指紋。文字預覽也會將指紋印在 stderr。</p>
+<pre><code>grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run</code></pre>
+<p>若已確認要直接寫入，可省略預覽檔和指紋檢查。</p>
+<pre><code>grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite</code></pre>
+<h2 id="復原組織狀態">復原組織狀態</h2>
+<p>可用 <code>--if-match @org-preview.json</code> 指定預覽檔。若輸入或目標變動使指紋失效，請核對差異後重新預覽。重新匯入備份時，原目標與識別資料都必須相符。復原不會刪除新增的組織。新增的組織成員也會保留。</p>
+<p>請將 <code>./before</code> 換成實際備份目錄。<code>diff</code> 會列出備份範圍外的線上資料（<code>extra-live</code>），重新匯入會保留這些資料。</p>
+<pre><code>grafana-util access org diff --profile admin --diff-dir ./before</code></pre>
+<pre><code>grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; org-preview.json
+# 先核對預覽再寫入。
+grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json</code></pre>
 <h2 id="主要旗標">主要旗標</h2>
-<ul><li><code>list</code>: <code>--input-dir</code>, <code>--org-id</code>, <code>--name</code>, <code>--query</code>, <code>--with-users</code>, <code>--table</code>, <code>--csv</code>, <code>--json</code>, <code>--yaml</code>, <code>--output-format</code></li><li><code>add</code>: <code>--name</code>, <code>--json</code></li><li><code>modify</code>: <code>--org-id</code>, <code>--name</code>, <code>--set-name</code>, <code>--json</code></li><li><code>export</code> 與 <code>diff</code>: <code>--org-id</code>, <code>--name</code>, <code>--output-dir</code> 或 <code>--diff-dir</code>, <code>--local</code>, <code>--run</code>, <code>--run-id</code>, <code>--overwrite</code>, <code>--dry-run</code>, <code>--with-users</code></li><li><code>import</code>: <code>--input-dir</code>, <code>--local</code>, <code>--run</code>, <code>--run-id</code>, <code>--replace-existing</code>, <code>--dry-run</code>, <code>--yes</code></li><li><code>delete</code>: <code>--org-id</code>, <code>--name</code>, <code>--prompt</code>, <code>--yes</code>, <code>--json</code></li></ul>
+<ul><li><code>list</code>: <code>--input-dir</code>, <code>--org-id</code>, <code>--name</code>, <code>--query</code>, <code>--with-users</code>, <code>--table</code>, <code>--csv</code>, <code>--json</code>, <code>--yaml</code>, <code>--output-format</code></li><li><code>add</code>: <code>--name</code>, <code>--json</code></li><li><code>modify</code>: <code>--org-id</code>, <code>--name</code>, <code>--set-name</code>, <code>--json</code></li><li><code>export</code> 與 <code>diff</code>: <code>--org-id</code>, <code>--name</code>, <code>--output-dir</code> 或 <code>--diff-dir</code>, <code>--local</code>, <code>--run</code>, <code>--run-id</code>, <code>--overwrite</code>, <code>--dry-run</code>, <code>--with-users</code></li><li><code>import</code>: <code>--input-dir</code>, <code>--local</code>, <code>--run</code>, <code>--run-id</code>, <code>--overwrite</code>, <code>--backup-dir</code>, <code>--if-match</code>, <code>--dry-run</code>, <code>--json</code></li><li><code>delete</code>: <code>--org-id</code>, <code>--name</code>, <code>--prompt</code>, <code>--yes</code>, <code>--json</code></li></ul>
 <h2 id="說明">說明</h2>
 <ul><li>只要 profile 具備必要管理員權限，就可優先用 <code>--profile</code> 做可重複的 org inventory。</li><li>org 管理面通常比窄權限 API token 更廣。建立、重新命名、匯出、匯入與刪除流程，較建議使用 Basic auth 或管理員憑證支援的 profile。</li><li>當 org bundle 包含 users 時，import dry-run 會查詢 live org users，讓 role plan 反映目標環境。Externally synced user 的 role 變更會在 apply 前標示為 blocked。</li><li>如果沒有指定 <code>--output-dir</code>，<code>access org export</code> 會寫到 profile artifact workspace 的 <code>access/orgs/</code>。新匯出建議用 <code>--run timestamp</code>，需要固定 run 名稱時用 <code>--run-id &lt;name&gt;</code>。後續本機讀取、匯入與比對都可用 <code>--local</code>、<code>--run latest</code> 或 <code>--run-id &lt;name&gt;</code>。</li></ul>
 <h2 id="範例">範例</h2>
@@ -971,7 +985,7 @@ grafana-util access org list --input-dir ./access-orgs --output-format table</co
 <pre><code># 使用時間戳 run id，將 org inventory 匯出到 profile artifact workspace。
 grafana-util access org export --profile prod --run timestamp --with-users --overwrite</code></pre>
 <pre><code># 從最新的 profile artifact workspace org run 做 dry-run import。
-grafana-util access org import --profile prod --local --dry-run</code></pre>
+grafana-util access org import --profile prod --local --overwrite --dry-run</code></pre>
 <pre><code># 確認目前 org 名稱後，重新命名這個 org。
 grafana-util access org modify --url http://localhost:3000 --basic-user admin --basic-password admin --name platform --set-name platform-core --json</code></pre>
 <pre><code># 在正式刪除前，先看清楚這個 org 的資訊。
@@ -987,7 +1001,7 @@ grafana-util access org delete --url http://localhost:3000 --basic-user admin --
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#目的"><span class="toc-label">目的</span></a></li><li class="toc-level-2"><a href="#使用時機"><span class="toc-label">使用時機</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#主要旗標"><span class="toc-label">主要旗標</span></a></li><li class="toc-level-2"><a href="#說明"><span class="toc-label">說明</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關命令"><span class="toc-label">相關命令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/access.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/access-org.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#目的"><span class="toc-label">目的</span></a></li><li class="toc-level-2"><a href="#使用時機"><span class="toc-label">使用時機</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#覆寫與備份"><span class="toc-label">覆寫與備份</span></a></li><li class="toc-level-2"><a href="#復原組織狀態"><span class="toc-label">復原組織狀態</span></a></li><li class="toc-level-2"><a href="#主要旗標"><span class="toc-label">主要旗標</span></a></li><li class="toc-level-2"><a href="#說明"><span class="toc-label">說明</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#相關命令"><span class="toc-label">相關命令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/access.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/access-org.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

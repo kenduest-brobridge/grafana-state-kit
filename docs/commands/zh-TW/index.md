@@ -10,7 +10,7 @@
 | [權限](./access.md) | user、team、org 下的 list | 依子命令選 export、diff | 使用各子命令的 import 或管理操作 |
 | [新版資源](./resource.md) | kinds、list、get | summary 僅能比對摘要 | 完整原生檔案用 [workspace import-resource](./workspace-import-resource.md) |
 
-前三類可用 `diff PATH` 比對，或用 `import PATH --dry-run` 預覽。移除 `--dry-run` 會嘗試寫入。一般操作可直接使用資源命令，多種資源一起處理才需要 [workspace](./workspace.md)。
+前三類可用 `diff PATH` 比對，或用 `import PATH` 預覽。匯入和還原預設只預覽，核對後可加 `--yes` 寫入。匯入時 `--overwrite` 會直接寫入，預覽覆寫請用 `--overwrite --dry-run`。覆寫告警還須提供 `--if-match`。多種資源一起處理時可用 [workspace](./workspace.md)。
 
 ## 語言
 

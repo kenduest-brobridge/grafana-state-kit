@@ -9,6 +9,8 @@
 | 想先匯出、匯入、比對或產生 plan | [datasource export](./datasource-export.md)、[datasource diff](./datasource-diff.md)、[datasource plan](./datasource-plan.md)、[datasource import](./datasource-import.md) | 先決定搬移或 review 路徑 |
 | 想直接改 live datasource | [datasource add](./datasource-add.md)、[datasource modify](./datasource-modify.md)、[datasource delete](./datasource-delete.md) | 先確認變更面，再動 live |
 
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana 並自動備份符合的既有資料來源。預覽覆寫請用 `--overwrite --dry-run`。指紋核對和備份回復範例見 [datasource import](./datasource-import.md)。
+
 ## 先選哪一條資料路徑
 
 - **live Grafana**：先用 `types`、`list`、`browse` 盤點，再決定要不要 export 或 modify

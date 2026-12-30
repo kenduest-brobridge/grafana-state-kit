@@ -39,7 +39,7 @@ After: one namespace covers inventory, create/update, export/import, and targete
 \-\-output\-dir or \-\-diff\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-overwrite, \-\-dry\-run, \-\-scope, \-\-with\-teams
 .TP
 .B import
-\-\-input\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-scope, \-\-replace\-existing, \-\-dry\-run, \-\-table, \-\-json, \-\-output\-format, \-\-yes
+\-\-input\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-scope, \-\-overwrite, \-\-backup\-dir, \-\-if\-match, \-\-dry\-run, \-\-table, \-\-json, \-\-output\-format, \-\-yes
 .TP
 .B delete
 \-\-user\-id, \-\-login, \-\-email, optional \-\-scope, \-\-prompt, \-\-yes, \-\-json
@@ -61,6 +61,11 @@ if create or modify fails, recheck login or email uniqueness and whether the sel
 if import reports a blocked update, check whether the target user is external, externally synced, or managed by a provisioned identity source
 .IP \(bu 2
 if an import does not behave as expected, verify the bundle source and the target scope before retrying
+.SH IMPORT RECOVERY
+Reimport the backup on the original target with the same \-\-scope org or \-\-scope global. Org user backups track team membership but omit the Team Admin role. Use a team export with \-\-with\-members to preserve that role. Check membership removals before including \-\-yes. Recovery stops on missing or mismatched identities and leaves new users in place. Backups exclude passwords.
+.EX
+grafana-util access user diff --profile admin --diff-dir ./before --scope org
+.EE
 .SH EXAMPLES
 .PP
 List or browse live and local Grafana users, create, modify, export, import, diff, or delete Grafana users.

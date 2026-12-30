@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | 檢查連線 | [config profile](../../commands/zh-TW/profile.md) validate 搭配 `--live` | 呼叫健康檢查端點。資源權限須另行確認。 |
 | 查看 Grafana | [status](../../commands/zh-TW/status.md) live 或 overview live | 讀取目前狀態。`status staged` 則檢查本機檔案。 |
-| 搬移面板 | [dashboard](../../commands/zh-TW/dashboard.md) export、diff、import | 匯出會寫入本機。匯入加上 `--dry-run` 只讀取目標，移除後可能寫入。 |
+| 搬移面板 | [dashboard](../../commands/zh-TW/dashboard.md) export、diff、import | 匯出會寫入本機。匯入預設只預覽。`--yes` 寫入時保護既有 UID，`--overwrite` 可直接覆寫。預覽覆寫請用 `--overwrite --dry-run`。 |
 | 搬移其他資源 | [資料來源](datasource.md)、[告警](alert.md)、[存取管理](access.md) | 依資源選用匯入與預覽參數。獨立告警規則可以不連結面板。 |
 | 批次變更 | [workspace](../../commands/zh-TW/workspace.md) preview 與 apply | 用 `--save-plan` 存下計畫，確定要寫入後才執行 `workspace apply --live PLAN`。 |
 

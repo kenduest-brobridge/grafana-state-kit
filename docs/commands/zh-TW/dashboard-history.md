@@ -35,7 +35,7 @@
 - `--history-source`：live list/export 可選 `classic`（預設）、stable resource `v1` 或 `v2`。
 - `--resource-namespace`：resource history 使用的 App Platform namespace，預設 `default`。
 - `--version`：要還原的歷史版本號。未使用 `--prompt` 時必填。
-- `--prompt`：在終端機中提示最近的歷史版本、預覽還原內容，並確認執行。
+- `--prompt`：在終端機選擇近期版本並預覽。
 - `--message`：新還原 revision 要附帶的版本訊息。
 - `--dry-run`：預覽還原，但不會真的變更 Grafana。
 - `--yes`：確認真的執行還原。
@@ -49,7 +49,7 @@
 - 原本那個歷史版本仍然會保留在 dashboard history 中。
 - `--dry-run` 只會顯示還原意圖，不會真的變更 Grafana。
 - 還原命令會再次核對版本和資料夾。若有人先完成修改，請先確認最新內容再重試。單獨執行預覽不會保留版本鎖。
-- 真正要還原時，必須加上 `--yes`，除非您使用 `--prompt`。
+- 還原預設只預覽。即使使用 `--prompt` 也需要 `--yes` 才能寫入。
 - 由檔案佈建或 Git Sync 管理的 dashboard 會拒絕還原預覽與直接還原；請在其所屬來源還原歷史內容。
 
 ## 給 CI 用的 JSON contract
@@ -74,7 +74,7 @@
 - `dashboard history list --input-dir ./dashboards --output-format json` -> 如果沒有再用 `--dashboard-uid` 縮小，會是 `grafana-util-dashboard-history-inventory`
 - `dashboard history restore --dry-run --output-format json` -> `grafana-util-dashboard-history-restore`
 - `dashboard history diff --output-format json` -> `grafana-util-dashboard-history-diff`
-- `dashboard history restore --output-format json` -> 同一種 contract，但 live 執行仍會建立新的 latest revision
+- `dashboard history restore --yes --output-format json` -> 同一種 contract，但 live 執行仍會建立新的 latest revision
 - `dashboard history export --output ./cpu-main.history.json` -> `grafana-util-dashboard-history-export`
 
 幾個值得先記住的 top-level 欄位：
@@ -107,7 +107,7 @@ grafana-util dashboard history restore --url http://localhost:3000 --basic-user 
 ```
 
 ```bash
-# 在終端機中選擇最近的歷史版本、預覽內容，並確認還原。
+# 選擇近期版本並預覽。
 grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt
 ```
 
@@ -137,7 +137,7 @@ grafana-util dashboard history export --url http://localhost:3000 --token "$GRAF
 ## 失敗時先檢查
 
 - 如果 list 是空的，先確認 dashboard UID 與驗證資訊是否真的看得到那個 dashboard
-- 如果 restore 失敗，先確認目標版本是否存在，並使用 `--prompt` 互動確認或以 `--yes` 確認還原
+- 確認目標版本存在，並檢查寫入指令是否有 `--yes`。
 - 如果 export 寫錯檔案或看起來像舊資料，先確認輸出路徑與 `--overwrite` 是否是您刻意要用的
 
 ## 相關指令

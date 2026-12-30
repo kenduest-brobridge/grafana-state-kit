@@ -75,7 +75,7 @@ grafana-util alert list-rules --profile prod --json
 
 ```bash
 # Export alert resources for review or migration.
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --overwrite
+grafana-util alert export --profile dev --output-dir ./alerts --overwrite
 ```
 
 ```bash
@@ -102,6 +102,7 @@ grafana-util alert plan --desired-dir ./alerts/desired --output-format json
 
 - [alert export](./alert-export.md)
 - [alert import](./alert-import.md)
+- [alert restore](./alert-restore.md)
 - [alert diff](./alert-diff.md)
 
 ### Author Desired State

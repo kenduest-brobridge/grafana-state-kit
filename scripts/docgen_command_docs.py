@@ -129,6 +129,8 @@ class CommandDocPage:
     examples: tuple[str, ...]
     success_lines: tuple[str, ...]
     failure_lines: tuple[str, ...]
+    recovery: str = ""
+    recovery_examples: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -309,6 +311,8 @@ def parse_command_page(path: Path, cli_path: str) -> CommandDocPage:
         examples=tuple(extract_codeblock(purpose_source.get("Examples", []))),
         success_lines=tuple(extract_text_lines(sections.get("What success looks like", []))),
         failure_lines=tuple(extract_text_lines(sections.get("Failure checks", []))),
+        recovery=extract_paragraph(sections.get("Import recovery", [])),
+        recovery_examples=tuple(extract_codeblock(sections.get("Import recovery", []))),
     )
 
 

@@ -4,17 +4,17 @@ Exit status `0` means the dashboards match. Status `1` means the comparison comp
 
 Check `selected=` on stderr for the format used. With a mixed export, `--input-format auto` prefers a supported v2 API and can use the independent Classic copy on a collection 404. Authentication failures and server errors stop the comparison.
 
-Pass one JSON file or directory directly or use `--input-dir`. A single file is detected automatically and neighboring files are ignored. Directories keep the Classic `raw` default. For mixed backups, use `--input-format auto` on both commands against the same target and namespace. If importing with Classic options such as `--ensure-folders`, use `--input-format raw` on both.
+Pass one JSON file or directory directly or use `--input-dir`. A single file is detected automatically and neighboring files are ignored. Directories now default to `auto`, just like import. Compare and import against the same target and namespace. If importing with Classic options such as `--ensure-folders`, use `--input-format raw` on both.
 
 For raw dashboards without embedded folder metadata, diff uses the exported index and folder inventory to compare the source folder against Grafana. By default a revision change counts as a difference. Add `--ignore-version` to ignore only the dashboard's top-level version. Folder changes and nested fields such as panel plugin versions still count.
 
 ```bash
 # Compare the backup with dev, including revisions.
-grafana-util dashboard diff ./dashboards --profile dev --output-format json
+grafana-util dashboard diff ./dashboards --profile dev --json
 # Compare just one dashboard.
 grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
 # Compare an automatically selected format with a mapped datasource.
-grafana-util dashboard diff ./native --profile stage --input-format auto --map-datasource prom-dev=prom-stage
+grafana-util dashboard diff ./native --profile stage --map-datasource prom-dev=prom-stage
 # Ignore only the top-level dashboard version.
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version
 # Check the Classic import after remapping and show only changed lines.
@@ -38,12 +38,12 @@ Use this when you want to see what would change before importing or publishing a
 - `--import-folder-uid`: override the destination folder UID for the comparison.
 - `--map-datasource OLD=NEW` applies the same fixed UID mapping as Classic or v2 import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.
 - `--context-lines` shows three unchanged lines on each side by default. Set it to `0` for changes only in text and JSON `diffText`.
-- `--output-format`: choose `text` or `json`.
+- `--json` is short for `--output-format json`. Use one or the other. The default is text.
 
 ## Examples
 ```bash
 # Compare local dashboard files against live Grafana dashboards.
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw
+grafana-util dashboard diff ./dashboards/raw --profile dev
 ```
 
 ```bash

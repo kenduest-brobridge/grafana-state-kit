@@ -1,5 +1,7 @@
 # `grafana-util access service-account`
 
+Imports preview by default. Review changes with `--overwrite --dry-run`. Removing `--dry-run` writes immediately. Using `--yes` alone is an error.
+
 ## Purpose
 
 List live or local Grafana service accounts, create, export, import, diff, or delete Grafana service accounts, and manage their tokens.
@@ -32,15 +34,47 @@ List live or local Grafana service accounts, create, export, import, diff, or de
 ## Import notes
 
 - Service-account import validates roles before writing. Supported roles are `None`, `Viewer`, `Editor`, and `Admin`.
-- `--dry-run --output-format table` or `--dry-run --json` reports `status`, blocked invalid roles, and target service-account evidence before live writes.
+- `--overwrite --dry-run --output-format table` or `--overwrite --dry-run --json` reports `status`, blocked invalid roles, and target service-account evidence before live writes.
 - `Admin` role plans include an operator warning because Grafana still enforces the caller's org role and RBAC permissions at apply time.
+
+## Overwrite and backup
+
+On export, `--overwrite` replaces local files. On import, it writes to Grafana. Before updating matching records, the CLI saves their current values in `service-accounts.json` in a private `before-*` directory beside the input. Use `--backup-dir NEW` to choose an unused directory outside the input.
+
+To stop the write if the input or target changes, save a JSON preview outside the input. Review it, then replace `--dry-run --json > preview.json` with `--if-match @preview.json` and keep `--overwrite` to write.
+
+```bash
+grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite --dry-run --json > preview.json
+```
+
+To write directly without checking a saved preview, use the following command.
+
+```bash
+grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite
+```
+
+## Import recovery
+
+Reimport the backup in the original organization. Check the role and disabled state before writing. Recovery stops on missing or mismatched identities and leaves newly created accounts in place. Tokens cannot be restored from this backup. If the fingerprint no longer matches, inspect both the input and the live account before previewing again.
+
+Replace `./before` with the actual backup directory. `diff` lists live records outside the backup as `extra-live`. Reimport leaves those records in place.
+
+```bash
+grafana-util access service-account diff --profile admin --diff-dir ./before
+```
+
+```bash
+grafana-util access service-account import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
+# Review the preview before writing.
+grafana-util access service-account import --input-dir ./before --profile admin --overwrite --if-match @recovery.json
+```
 
 ## Key flags
 
 - `list`: `--input-dir`, `--query`, `--output-columns`, `--list-columns`, `--page`, `--per-page`, `--table`, `--csv`, `--json`, `--yaml`, `--output-format`
 - `add`: `--name`, `--role`, `--disabled`, `--json`
 - `export` and `diff`: `--output-dir` or `--diff-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--dry-run`
-- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--replace-existing`, `--dry-run`, `--table`, `--json`, `--output-format`, `--yes`
+- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--backup-dir`, `--if-match`, `--dry-run`, `--table`, `--json`, `--output-format`
 - `delete`: `--name`, `--service-account-id`, `--prompt`, `--yes`, `--json`
 - `token add`: `--service-account-id` or `--name`, `--token-name`, `--seconds-to-live`, `--json`
 - `token delete`: `--service-account-id` or `--name`, `--token-id` or `--token-name`, `--prompt`, `--yes`, `--json`
@@ -66,7 +100,7 @@ grafana-util access service-account export --profile prod --run timestamp --over
 
 ```bash
 # Dry-run import from the latest profile artifact workspace service-account run.
-grafana-util access service-account import --profile prod --local --dry-run --output-format table
+grafana-util access service-account import --profile prod --local --overwrite --dry-run --output-format table
 ```
 
 ```bash

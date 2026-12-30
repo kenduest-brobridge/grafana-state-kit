@@ -111,7 +111,7 @@ grafana-util datasource export --url http://localhost:3000 --basic-user admin --
 .PP
 import: Import datasource inventory through the Grafana API.
 .EX
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --dry-run --table
+grafana-util datasource import --profile admin --input-dir ./datasources --table
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

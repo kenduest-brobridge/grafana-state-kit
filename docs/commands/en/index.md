@@ -10,7 +10,7 @@
 | [Access](./access.md) | list under user, team or org | export and diff by subcommand | import or manage individual entries |
 | [App Platform](./resource.md) | kinds, list, get | summary for inventory comparisons only | [workspace import-resource](./workspace-import-resource.md) with a complete native file |
 
-For the first three rows use `diff PATH` to compare or `import PATH --dry-run` to preview. Removing `--dry-run` can write to Grafana. Use [workspace](./workspace.md) for batches across resource types.
+Use `diff PATH` to compare or `import PATH` to preview the first three resource types. Imports and restores preview by default. Add `--yes` to write after review. On import, `--overwrite` writes immediately. Use `--overwrite --dry-run` to preview replacements. Alert overwrites also require `--if-match`. Use [workspace](./workspace.md) for batches across resource types.
 
 ## Language
 
@@ -106,6 +106,7 @@ The public first-run CLI is organized around a small task-first surface:
 - [alert](./alert.md)
 - [alert export](./alert-export.md)
 - [alert import](./alert-import.md)
+- [alert restore](./alert-restore.md)
 - [access](./access.md)
 - [access browse](./access-browse.md)
 - [access user](./access-user.md)

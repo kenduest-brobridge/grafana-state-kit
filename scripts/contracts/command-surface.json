@@ -14,6 +14,11 @@
     "dashboard summary",
     "dashboard export",
     "dashboard import",
+    "dashboard restore",
+    "alert export",
+    "alert import",
+    "alert restore",
+    "alert diff",
     "dashboard diff",
     "dashboard history restore",
     "alert",
@@ -22,6 +27,32 @@
     "workspace"
   ],
   "public_flags": {
+    "datasource import": {
+      "--overwrite": [],
+      "--backup-dir": [],
+      "--if-match": []
+    },
+    "access org import": {
+      "--json": [],
+      "--overwrite": [],
+      "--backup-dir": [],
+      "--if-match": []
+    },
+    "access team import": {
+      "--overwrite": [],
+      "--backup-dir": [],
+      "--if-match": []
+    },
+    "access user import": {
+      "--overwrite": [],
+      "--backup-dir": [],
+      "--if-match": []
+    },
+    "access service-account import": {
+      "--overwrite": [],
+      "--backup-dir": [],
+      "--if-match": []
+    },
     "dashboard get": {
       "--ownership": ["management source"],
       "--dashboard-uid": ["<uid>"],
@@ -30,7 +61,25 @@
     "alert plan": {
       "--save-plan": ["json"]
     },
+    "alert diff": {
+      "--json": [],
+      "--output-format": ["text", "json"]
+    },
+    "alert restore": {
+      "--json": [],
+      "--yes": [],
+      "--if-match": ["@file"],
+      "--backup-dir": [],
+      "--output-format": ["text", "json"]
+    },
     "alert import": {
+      "--overwrite": [],
+      "--dry-run": [],
+      "--missing-only": [],
+      "--json": [],
+      "--yes": [],
+      "--if-match": [],
+      "--backup-dir": [],
       "--output-format": ["text", "json"]
     },
     "workspace preview": {
@@ -40,22 +89,32 @@
       "--live": ["<plan>"]
     },
     "workspace import-resource": {
-      "--apply": ["write once"],
+      "--yes": ["write once"],
       "--backup-file": ["recovery"],
       "--if-match": ["fingerprint"]
     },
     "dashboard diff": {
+      "--json": [],
+      "--output-format": ["text", "json"],
       "--resource-namespace": ["target namespace"],
       "--input-format": ["auto", "resource-v2"],
       "--map-datasource": ["<old=new>"],
       "--ignore-version": ["top-level version"]
     },
     "dashboard restore": {
+      "--json": [],
+      "--output-format": ["text", "table", "json"],
       "--yes": ["existing dashboards"],
       "--if-match": ["fingerprint"],
       "--backup-dir": ["<dir>"]
     },
     "dashboard import": {
+      "--overwrite": [],
+      "--dry-run": [],
+      "--missing-only": [],
+      "--json": [],
+      "--output-format": ["text", "table", "json"],
+      "--yes": [],
       "--if-match": ["fingerprint"],
       "--backup-dir": ["<dir>"],
       "--map-datasource": ["<old=new>"],
@@ -90,6 +149,7 @@
       ]
     },
     "dashboard history restore": {
+      "--yes": [],
       "--if-current-version": ["revision"]
     },
     "dashboard history list": {
@@ -139,6 +199,7 @@
       ]
     },
     "dashboard clone-folder": {
+      "--overwrite": [],
       "--source-folder-uid": ["<uid>"],
       "--target-folder-uid": ["<uid>"],
       "--dry-run": [],
@@ -210,6 +271,7 @@
   "doc_pages": {
     "dashboard restore": "dashboard-restore.md",
     "alert": "alert.md",
+    "alert restore": "alert-restore.md",
     "alert list": "alert-list-rules.md",
     "status resource summary": "resource-export.md",
     "completion": "completion.md",

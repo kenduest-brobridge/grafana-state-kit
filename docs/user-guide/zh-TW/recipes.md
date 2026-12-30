@@ -35,6 +35,78 @@
 
 ---
 
+## 處理中斷的匯入與復原
+
+### 何時需要 --yes
+
+一般匯入預設預覽。加上 `--overwrite` 直接新增或更新，加上 `--overwrite --dry-run` 只看覆寫計畫。告警覆寫仍須提供 `--if-match`。
+
+| 操作 | 何時加 `--yes` |
+| --- | --- |
+| Dashboard、Alert、Datasource 匯入 | 只新增時使用。Dashboard 和 Datasource 跨組織建立新組織時也需要 |
+| Dashboard、Alert 還原 | 確認要寫入。只還原仍存在的項目 |
+| Access team | 單用只建缺少的團隊。需移除成員時用 `--overwrite --yes` |
+| Access user | 只有移除團隊成員時才搭配 `--overwrite` 使用 |
+| Access org、service-account | 直接用 `--overwrite`。不可單用 `--yes` |
+
+### 中斷後核對新增紀錄
+
+第一次新增前，stderr 會列出私有紀錄檔 `grafana-created-*.jsonl`。它位於 `$XDG_STATE_HOME/grafana-util/imports/`，未設定時使用 `~/.local/state/grafana-util/imports/`。成功後只會清除本次紀錄。若無法安全寫入意圖，就不送出該筆新增。
+
+按 `op` 配對同一筆操作。只有 `intent` 表示結果未知，可能尚未送出，也可能已經生效。看到 `confirmed` 表示已收到成功回應。先用原設定檔和組織查詢線上資源，依 UID 或 `row:2` 等序號對照原匯入資料，再決定是否重試或清理。保留原始輸入順序。寫入前重查不能鎖住其他操作者。
+
+若出現 `(path omitted) route=…`，請比對同一站點過去的寫入摘要和紀錄檔。短碼可區分同主機的子路徑，不含帳密或查詢參數，不能代替核對完整設定檔。
+
+### 檢查狀態並比對備份
+
+匯入中斷後不會自動回滾。覆寫匯入在修改已比對的既有紀錄前，會先把先前狀態備份到私有的 `before-*` 同層目錄或新的 `--backup-dir ./before` 路徑。請先將該備份與線上 Grafana 比對。面板、告警與資料來源的 `diff` 在相符時回傳結束代碼 `0`，有變更時回傳 `1`，發生錯誤時回傳 `2`。Access 的 user、team、org 與 service-account 都有 `diff`。比對完成即回傳 `0`，即使有差異也一樣，錯誤回傳 `1`。請讀取差異內容，再用匯入預覽確認會寫入哪些項目。以下按備份類型選一行執行。
+
+```bash
+grafana-util dashboard diff ./before --profile dev --ignore-version
+grafana-util alert diff ./before --profile dev
+grafana-util datasource diff ./before --profile dev
+```
+
+### 決定重試或復原
+
+所有匯入預設皆為預覽，加上 `--overwrite` 才會直接寫入。先重新預覽原始匯入，確認不會覆蓋其他人的修改再重試。若線上紀錄出現非預期變更而需回到先前狀態，請改以 `./before` 進行復原。面板與告警使用 `restore` 復原既有紀錄，支援的遺失資源則先以 `import --missing-only` 預覽後再確認重建。資料來源與存取資源沒有 `restore` 指令，建議先以 `--overwrite --dry-run` 預覽再執行 `--overwrite` 重新匯入 `./before`。
+
+### 解決漂移衝突
+
+每次預覽都應輸出到輸入目錄之外的新檔案，再核對設定檔、組織與預計變更。寫入時 stderr 的目的地摘要只顯示站點，不含 URL 路徑。告警的覆寫匯入與還原必須提供 `--if-match`，面板、資料來源與存取資源則為選填。若 `--if-match` 拒絕過期摘要，或復原因目標不相符與識別不存在而中止，請重新比對並檢視線上變更，產生新的預覽後再寫入。
+
+```bash
+grafana-util dashboard restore ./before --profile dev --json > dashboard-recovery.json
+# 先核對面板預覽再寫入。
+grafana-util dashboard restore ./before --profile dev --yes --if-match @dashboard-recovery.json
+
+# 告警備份另用以下流程。
+grafana-util alert restore ./before --profile dev --json > recovery.json
+# 先核對預覽再寫入。
+grafana-util alert restore ./before --profile dev --yes --if-match @recovery.json
+
+# 資料來源備份另用以下流程。
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > ds-recovery.json
+# 先核對預覽再寫入。
+grafana-util datasource import ./before --profile dev --overwrite --if-match @ds-recovery.json
+```
+
+### 復原團隊成員
+
+請在原組織匯入 Access 團隊備份，並比對預覽與線上名單。寫入摘要若出現 `(path omitted)`，表示網址路徑已隱藏。同一主機有多套 Grafana 時，請先核對設定檔的完整路徑。多人操作或自動化時建議使用指紋。
+
+```bash
+grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
+# 確認要移除的成員後才加 --yes。
+grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes
+```
+
+沒有移除成員時可省略 `--yes`。其他備份請參閱[使用者](../../commands/zh-TW/access-user.md)、[組織](../../commands/zh-TW/access-org.md)和[服務帳戶](../../commands/zh-TW/access-service-account.md)。
+
+### 驗證結果與機密資料
+
+復原不會移除新建立的紀錄，也不會還原資料來源機密或服務帳戶權杖。資料來源復原會保留現有機密，組織範圍的使用者復原不含 Team Admin 角色，且移除團隊成員須先核對受影響成員再加 `--yes`。請讀取 `diff` 內容核對殘留差異，尤其是 Access。
+
 ## 錦囊 1：跨環境搬移面板
 
 CLI 搬移請使用 Classic 匯出目錄，`prompt/` 檔案供 Grafana 網頁匯入。以下假設已設定 `dev` 和 `stage` 兩個 profile。切換環境時，請明確指定目的端。
@@ -44,7 +116,7 @@ grafana-util dashboard export --profile dev --output-dir ./dev-assets
 grafana-util dashboard import ./dev-assets --profile stage --dry-run
 ```
 
-核對目的端、面板 UID 和資料夾後，移除 `--dry-run` 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 `--output-dir`，匯入則指定 `./dashboards`。若要保留每次備份，請使用不同目錄。
+核對目的端、面板 UID 和資料夾後，將 `--dry-run` 換成 `--yes` 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 `--output-dir`，匯入則指定 `./dashboards`。若要保留每次備份，請使用不同目錄。
 
 ### 資料夾或資料來源 UID 不同時
 
@@ -60,7 +132,7 @@ grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --ma
 
 備份後印出的復原預覽指令會保留原本指定的目的端 `--profile`。執行前請核對目標，沿用同一份設定檔和連線覆寫參數。指令會省略網址和憑證。
 
-預覽時加上 `--replace-existing --backup-dir ./before --dry-run`。核對預覽列出的 `--if-match` 指令後再執行。要復原覆寫，先用 `grafana-util dashboard restore ./before --profile stage` 預覽，確認目的端及後續編輯後再加上 `--yes`。還原會跳過已不存在的面板。要重建已刪除的面板，請從原始備份選取該面板，先做匯入預覽。
+預覽時加上 `--overwrite --backup-dir ./before --dry-run`。核對預覽列出的 `--if-match` 指令後再執行。要復原覆寫，先用 `grafana-util dashboard restore ./before --profile stage` 預覽，確認目的端及後續編輯後再加上 `--yes`。還原會跳過已不存在的面板。要重建已刪除的面板，請從原始備份選取該面板，先做匯入預覽。
 
 ---
 
@@ -114,7 +186,7 @@ for file in ./dashboards/raw/*.json; do
 done
 
 # replay 前先 dry-run，確認不會直接改 live dashboard。
-grafana-util dashboard import --input-dir ./dashboards/raw --replace-existing --dry-run --table
+grafana-util dashboard import ./dashboards/raw --profile dev --overwrite --dry-run --table
 ```
 
 **適合什麼時候用**：修改是本機、機械式，而且可以清楚 review 的結構調整時。

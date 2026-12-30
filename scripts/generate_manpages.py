@@ -89,6 +89,7 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
         sub_docs=(
             "alert-export.md",
             "alert-import.md",
+            "alert-restore.md",
             "alert-diff.md",
             "alert-plan.md",
             "alert-apply.md",
@@ -481,6 +482,10 @@ def generate_command_doc_manpage(
     emit_common_options(lines, page.key_flags)
     emit_line_section(lines, "SUCCESS CRITERIA", page.success_lines)
     emit_line_section(lines, "FAILURE CHECKS", page.failure_lines)
+    if page.recovery:
+        lines.extend([".SH IMPORT RECOVERY", roff_text(page.recovery)])
+        if page.recovery_examples:
+            lines.extend([".EX", *page.recovery_examples, ".EE"])
     emit_example_entries(lines, [(page.purpose, example) for example in page.examples])
     emit_see_also(lines, see_also)
     return f"{stem}.1", "\n".join(lines) + "\n"

@@ -4,6 +4,8 @@ For `status live`, check each domain's status and next actions even when the com
 
 ## Root
 
+For a local interactive overview, run `grafana-util status overview --dashboard-export-dir ./dashboards/raw --output-format interactive`. Use `Tab` to move between panes and `h` for the full summary. The overview shows one pane below 90 columns, two at 90–139 and four from 140.
+
 `status live` checks dashboards, datasources, alerts and access by default. Sync joins the report with `--sync-summary-file` or `--package-test-file`. Promotion joins with `--promotion-summary-file`, `--mapping-file` or `--availability-file`. Each file must be a readable JSON object. Incomplete workflow data can still make the result partial.
 
 CI migration: live reports now have four to six domains. Check `domains[].id` for every required workflow before using `overall.status`. A ready result covers only the included checks. Staged reports keep their existing scope.

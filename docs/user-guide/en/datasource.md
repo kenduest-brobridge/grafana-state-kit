@@ -1,5 +1,7 @@
 # Datasource Operator Handbook
 
+Imports preview by default. Use `--yes` to write without replacing existing items. `--overwrite` writes immediately, including updates to existing items. To preview those changes, use `--overwrite --dry-run`.
+
 This guide is for operators who need to inventory Grafana data sources from live Grafana or local bundles, export a masked recovery bundle, replay, diff, or plan that bundle, and make controlled live changes with reviewable dry-runs.
 
 A datasource can look like a simple settings record, but it is the entry point that dashboards, alerts, and queries depend on. Changing a UID, type, URL, or default datasource can move through many dashboards and alert rules. The hard part is that the secrets that make the connection work usually cannot be committed to Git, so backup, replay, and provisioning must not be treated as the same artifact.
@@ -89,7 +91,15 @@ UID and type are the fields to treat carefully. UID is what dashboards, alert ru
 
 The main product of `datasource export` is `datasources.json`. It keeps enough structure for diff, dry-run import, and recovery without committing secrets in cleartext. `provisioning/datasources.yaml` is a deployment projection for Grafana's provisioning lane, not the only review source.
 
-Always dry-run before import. The create / update rows in dry-run output describe the real replay impact. A file existing on disk does not mean live Grafana will update the way you expect. If dry-run output shows the wrong UID, name, or type, fix the bundle or mapping before import.
+On export, `--overwrite` replaces local files. On import, it writes to Grafana. Before updating matched datasources, the CLI saves their current settings in a private `before-*` directory beside the input. Use `--backup-dir NEW` to choose an unused directory outside the input.
+
+```bash
+grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json > preview.json
+```
+
+Verify each UID, name, type and organization. To check for changes since review, keep `--overwrite` and replace `--dry-run --json > preview.json` with `--if-match @preview.json`. This optional check excludes secret values. Supply any required placeholder values separately.
+
+To recover, use the backup directory as the input on the same target. Keep the original organization selection, including `--use-export-org` for routed backups. Preview with `--overwrite --dry-run`, then reimport with `--overwrite`. Recovery leaves creations in place and cannot restore passwords or tokens. Updates from the backup preserve current secrets. See [datasource import](../../commands/en/datasource-import.md) for a complete example.
 
 ## Diff: Find Drift Before You Decide Who Wins
 
@@ -163,7 +173,7 @@ dehk4kxat5la8b  Prometheus  prometheus  http://prometheus:9090  true            
 | :--- | :--- |
 | **List** | `grafana-util datasource list --all-orgs --table` or `grafana-util datasource list --input-dir ./datasources --table` |
 | **Export** | `grafana-util datasource export --output-dir ./datasources --overwrite` |
-| **Import** | `grafana-util datasource import --input-dir ./datasources --replace-existing --dry-run --output-format interactive` |
+| **Import** | `grafana-util datasource import --input-dir ./datasources --overwrite --dry-run --output-format interactive` |
 | **Diff** | `grafana-util datasource diff --diff-dir ./datasources` |
 | **Plan** | `grafana-util datasource plan --input-dir ./datasources --output-format interactive` |
 | **Add** | `grafana-util datasource add --uid <UID> --name <NAME> --type prometheus --datasource-url <URL> --dry-run --table` |
@@ -187,7 +197,7 @@ Datasource export completed: 3 item(s)
 ### 2. Dry-Run Import Preview
 ```bash
 # Preview whether import would create or update records.
-grafana-util datasource import --input-dir ./datasources --replace-existing --dry-run --table
+grafana-util datasource import --input-dir ./datasources --overwrite --dry-run --table
 ```
 
 ```bash

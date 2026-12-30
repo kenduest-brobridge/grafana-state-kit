@@ -1024,7 +1024,7 @@ grafana-util config profile validate --profile prod --live --output-format json<
 <p>說明：不用手改 <code>grafana-util.yaml</code>，直接建立或覆蓋一個命名 profile。</p>
 <p>適用時機：當你想更快建立可重用的連線設定，尤其是需要把驗證資訊一起記住時。</p>
 <p>主要旗標：</p>
-<ul><li><code>--url</code></li><li>驗證輸入：<code>--token</code>、<code>--token-env</code>、<code>--prompt-token</code>、<code>--basic-user</code>、<code>--basic-password</code>、<code>--password-env</code>、<code>--prompt-password</code></li><li>秘密保存模式：<code>--store-secret file|os|encrypted-file</code></li><li><code>encrypted-file</code> 相關：<code>--secret-file</code>、<code>--prompt-secret-passphrase</code>、<code>--secret-passphrase-env</code></li><li>行為控制：<code>--replace-existing</code>、<code>--set-default</code></li></ul>
+<ul><li><code>--url</code></li><li>驗證輸入：<code>--token</code>、<code>--token-env</code>、<code>--prompt-token</code>、<code>--basic-user</code>、<code>--basic-password</code>、<code>--password-env</code>、<code>--prompt-password</code></li><li>秘密保存模式：<code>--store-secret file|os|encrypted-file</code></li><li><code>encrypted-file</code> 相關：<code>--secret-file</code>、<code>--prompt-secret-passphrase</code>、<code>--secret-passphrase-env</code></li><li><code>--overwrite</code> 會取代同名 profile。<code>--set-default</code> 會將它設為預設 profile。</li></ul>
 <p>範例：</p>
 <pre><code># add。
 grafana-util config profile add dev --url http://127.0.0.1:3000 --basic-user admin --password-env GRAFANA_DEV_PASSWORD</code></pre>

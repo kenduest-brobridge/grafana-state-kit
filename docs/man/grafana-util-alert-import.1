@@ -9,7 +9,7 @@ Import alerting resource JSON files through the Grafana API.
 .IP \(bu 2
 Recreate an exported alert bundle in Grafana.
 .IP \(bu 2
-Update existing alert resources with \-\-replace\-existing.
+Update existing alert resources with \-\-overwrite.
 .IP \(bu 2
 Preview import actions before making changes.
 .SH BEFORE / AFTER
@@ -21,11 +21,19 @@ After: import one export bundle and let the command handle the resource set as a
 .IP \(bu 2
 \-\-input\-dir accepts the complete export or its raw/ directory.
 .IP \(bu 2
-\-\-replace\-existing updates resources with matching identities.
+\-\-overwrite updates resources with matching identities.
+.IP \(bu 2
+\-\-missing\-only can create rules and contact points with stable UIDs and named mute timings. It cannot create templates or the policy tree. Select a supported resource directory if needed. Omit \-\-overwrite, \-\-backup\-dir and \-\-if\-match.
 .IP \(bu 2
 \-\-dry\-run previews the import.
 .IP \(bu 2
-\-\-json renders dry\-run output as structured JSON.
+\-\-output\-format text is the default preview. With \-\-overwrite \-\-dry\-run, use \-\-output\-format json or \-\-json to read ifMatch. Remove \-\-dry\-run and preview format flags when writing.
+.IP \(bu 2
+Overwrites, including the policy tree, require \-\-if\-match @preview.json (the top\-level ifMatch field) or the raw SHA\-256 fingerprint.
+.IP \(bu 2
+Before overwriting, the CLI creates a unique before\-* backup (owner\-only on Unix) beside the input or its enclosing indexed export (export\-metadata.json or index.json). Use \-\-backup\-dir "$HOME/alerts\-before" to choose a new directory outside the project and input. Keep it until recovery is verified. Preview creates no backup. Save the preview outside the input.
+.IP \(bu 2
+The backup contains only resources as they were before updates. Protect the directory and keep secrets separately. Reimporting it cannot remove new resources or recover secrets withheld by Grafana.
 .IP \(bu 2
 \-\-dashboard\-uid\-map and \-\-panel\-id\-map repair linked alert rules during import.
 .SH SUCCESS CRITERIA
@@ -36,17 +44,26 @@ Live import restores the expected rules, contact points, mute timings, templates
 .IP \(bu 2
 Dashboard\-linked alert rules still point at the right dashboards or panels after mapping.
 .SH FAILURE CHECKS
-.IP \(bu 2
-You can run diff or import from another working directory. Keep the original export path intact. If you rename or relocate the export, verify the index against raw/ before proceeding.
-.IP \(bu 2
-If dashboard\-linked rules move, supply the dashboard and panel mapping flags before importing.
-.IP \(bu 2
-Use \-\-replace\-existing only when you expect to overwrite matching live resources.
+.PP
+Grafana 12.0 can export a built\-in contact point with an empty UID. Import skips it only when exactly one matching contact point has the same visible settings. Otherwise, import stops before writing. You can still import the raw/rules directory separately.
+.PP
+\- You can run diff or import from another working directory. Keep the original export path intact. If you rename or relocate the export, verify the index against raw/ before proceeding.
+.PP
+\- If dashboard\-linked rules move, supply the dashboard and panel mapping flags before importing.
+.PP
+\- Use \-\-overwrite only when you expect to overwrite matching live resources.
+.SH IMPORT RECOVERY
+Alert overwrite and restore each require their own preview fingerprint. If the input or live state changes, inspect the differences and preview again. The example saves existing resources in a new directory. To undo this overwrite, preview alert restore ./before on the same target. Restore skips missing resources. Preview import \-\-missing\-only separately for supported creations.
+.EX
+grafana-util alert import ./alerts --profile dev --overwrite --dry-run --backup-dir ./before --json > preview.json
+# Review the preview before writing.
+grafana-util alert import ./alerts --profile dev --overwrite --backup-dir ./before --if-match @preview.json
+.EE
 .SH EXAMPLES
 .PP
 Import alerting resource JSON files through the Grafana API.
 .EX
-grafana-util alert import --url http://localhost:3000 --input-dir ./alerts/raw --replace-existing
+grafana-util alert import ./alerts --profile dev --overwrite --dry-run --json > preview.json
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

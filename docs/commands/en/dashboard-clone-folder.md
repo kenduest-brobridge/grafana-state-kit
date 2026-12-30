@@ -14,9 +14,9 @@ Use this when you need staging, review, or promotion copies of every dashboard i
 - `--create-target-folder`: create missing destination folders.
 - `--recursive`: include child folders and their dashboards.
 - `--uid-prefix` / `--uid-suffix`: deterministic cloned dashboard UID rule.
-- `--replace-existing`: update existing target dashboard UIDs instead of blocking.
+- `--overwrite` writes immediately and allows updates to existing target UIDs. Use `--overwrite --dry-run` for a preview.
 - `--dry-run`: preview without changing Grafana.
-- `--yes`: acknowledge live writes.
+- `--yes` confirms creation without overwriting existing dashboards.
 
 ## Examples
 ```bash

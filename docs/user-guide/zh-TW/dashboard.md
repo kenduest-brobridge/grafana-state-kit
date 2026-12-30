@@ -66,7 +66,7 @@ jsonnet dashboards/cpu.jsonnet | grafana-util dashboard review --input - --outpu
 
 ```bash
 # 從標準輸入釋出一份生成儀表板。
-jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --replace-existing
+jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --overwrite
 ```
 
 如果你是在本地反覆編修同一份草稿，請改用檔案路徑搭配 `dashboard publish --watch`，不要用 `--input -`。watch 模式會在每次儲存穩定後重跑 publish 或 dry-run，而且就算其中一次驗證或 API 呼叫失敗，也會繼續監看後續變更。
@@ -97,6 +97,7 @@ grafana-util dashboard edit-live --profile prod --dashboard-uid cpu-main --outpu
 - [dashboard history](../../commands/zh-TW/dashboard-history.md)
 - `dashboard history list`：列出單一 dashboard UID 的最近版本歷史。
 - `grafana-util dashboard restore ./before --profile dev` 會預覽本地備份的更新。核對後續編輯後再加 `--yes`。目標缺少的面板會略過。
+- 匯入和還原會在覆寫前自動備份面板，可用 `--backup-dir ./before` 指定新位置。匯入時用 `--overwrite --dry-run --json > preview.json` 將預覽存到輸入目錄外，核對後換成 `--overwrite --if-match @preview.json` 寫入。還原時用 `--json > preview.json` 預覽，核對後換成 `--yes --if-match @preview.json`。
 - `dashboard history restore` 會將歷史版本複製成新的最新版本。完整連線選項請看 `grafana-util dashboard history restore --help-full`。
 - `dashboard history export`：把版本歷史匯出成可重用的成品，方便審查或 CI。
 
@@ -111,7 +112,7 @@ Dashboard 相關功能主要是為了處理大規模維運而設計：
 - **結構化匯出**：用分開的資料路徑在環境間遷移 Dashboard。
 - **深度檢視**：離線分析查詢 (Queries) 與 data source 依賴。
 - **差異審查 (Drift Review)**：在套用變更前，比對本地暫存檔案與 live Grafana。
-- **受控變更**：用強制性的 Dry-run 執行匯入或刪除。
+- **變更前預覽**：匯入時用 `--overwrite --dry-run` 預覽覆寫結果。移除 `--dry-run` 就會直接寫入。
 
 ---
 
@@ -142,11 +143,11 @@ grafana-util dashboard export --profile dev --output-dir ./dashboards
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
 ```
 
-搬移到不同組織時，可在單一目標組織的非互動匯入中指定固定 UID 對應。下例以 Classic 匯入，依索引還原資料夾。檢查結果後才移除 `--dry-run`。若目標由佈建檔或 Git Sync 管理，請修改原始來源。
+搬移到不同組織時，可在單一目標組織的匯入中指定固定 UID 對應，加上 `--interactive` 即可在終端機檢視映射後的面板。下例以 Classic 匯入，依索引還原資料夾。確認結果後，保留 `--overwrite` 並移除 `--dry-run` 即可寫入。若目標由佈建檔或 Git Sync 管理，請修改原始來源。
 
 ```bash
 # 取代面板前預覽資料夾位置與 UID 對應。
-grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
+grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --overwrite --dry-run
 ```
 
 重跑相同預覽可確認 `no_change`。Classic 和原生 v2 面板可在 `dashboard diff` 帶入相同的 `--map-datasource OLD=NEW` 比對記憶體中的副本。單檔會自動辨識，混合格式目錄請在比對與匯入都加上 `--input-format auto`。若匯入使用 `--ensure-folders` 等 Classic 專用選項，兩者都改用 `--input-format raw`。Classic 的 `--ignore-version` 只略過頂層版本，仍會顯示資料夾與查詢差異。
@@ -283,8 +284,8 @@ Dashboard 工作常常從一個模糊線索開始：某個畫面、某個 folder
 | **匯出 (Export)** | `grafana-util dashboard export --output-dir ./dashboards --overwrite --progress` |
 | **匯出 + 歷史** | `grafana-util dashboard export --output-dir ./dashboards --include-history --overwrite --progress` |
 | **Raw 轉 Prompt** | `grafana-util dashboard convert raw-to-prompt --input-dir ./dashboards/raw --output-dir ./dashboards/prompt --overwrite --progress` |
-| **匯入 (Import)** | `grafana-util dashboard import --input-dir ./dashboards/raw --replace-existing --dry-run --table` |
-| **比對 (Diff)** | `grafana-util dashboard diff --input-dir ./dashboards/raw --input-format raw` |
+| **匯入 (Import)** | `grafana-util dashboard import ./dashboards/raw --profile dev --overwrite --dry-run --table` |
+| **比對 (Diff)** | `grafana-util dashboard diff ./dashboards/raw --profile dev --input-format raw` |
 | **相依性 (Dependencies)** | `grafana-util dashboard dependencies --input-dir ./dashboards/raw --input-format raw --output-format text` |
 | **刪除 (Delete)** | `grafana-util dashboard delete --uid <UID> --url <URL> --basic-user admin --basic-password admin` |
 | **變數檢視 (Variables)** | `grafana-util dashboard variables --dashboard-uid cpu --profile dev --output-format table` |
@@ -315,7 +316,7 @@ Exporting dashboard 7/7: two-prom-query-smoke
 在變更前務必確認目標動作。
 ```bash
 # 在變更前務必確認目標動作。
-grafana-util dashboard import --input-dir ./dashboards/raw --dry-run --table
+grafana-util dashboard import ./dashboards/raw --profile dev --dry-run --table
 ```
 **範例輸出：**
 ```text
@@ -333,7 +334,7 @@ subfolder-chain-smoke  missing      create  Platform / Team / Apps / Prod  ./das
 比對本地配置檔案與實例現況。
 ```bash
 # 比對本地配置檔案與實例現況。
-grafana-util dashboard diff --input-dir ./dashboards/provisioning --input-format provisioning
+grafana-util dashboard diff ./dashboards/provisioning --profile dev --input-format provisioning
 ```
 **範例輸出：**
 ```text

@@ -4,6 +4,8 @@
 Open the live dashboard tree or a local export tree in an interactive terminal UI.
 
 ## When to use
+
+Below 90 columns the browser shows the focused pane. Press `Tab` to switch between the tree and facts. The triangle marks focus. A local export is marked `READ-ONLY`. Search with `/` or `?`, press `Esc` to cancel a search, and use `q` to exit browsing.
 Use this when you want to explore folders, select a dashboard, inspect the live tree before fetching, diffing, importing, or deleting, review raw JSON edits inside the live TUI flow, or review a local export tree without calling Grafana.
 
 ## Key flags

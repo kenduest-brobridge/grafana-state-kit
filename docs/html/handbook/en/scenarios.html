@@ -1007,9 +1007,9 @@ Exported service account inventory -&gt; access-service-accounts/service-account
 <p><strong>Before</strong>: Restore means hoping the export is complete and finding out too late whether the import will overwrite something important.</p>
 <p><strong>After</strong>: You preview the replay with dry-run tables first, then decide whether the import is safe enough to continue.</p>
 <pre><code># Replay a backup into a live Grafana instance.
-grafana-util dashboard import --input-dir ./backups/raw --replace-existing --dry-run --table</code></pre>
+grafana-util dashboard import ./backups/raw --profile dev --overwrite --dry-run --table</code></pre>
 <pre><code># Replay a backup into a live Grafana instance.
-grafana-util access team import --input-dir ./access-teams --replace-existing --dry-run --table</code></pre>
+grafana-util access team import --input-dir ./access-teams --overwrite --dry-run --table</code></pre>
 <p><strong>Expected Output:</strong></p>
 <pre><code>UID        TITLE          ACTION   DESTINATION
 cpu-view   CPU Metrics    update   exists
@@ -1044,7 +1044,7 @@ WORKSPACE TEST:
 <h2 id="6-identity-replay-access-management">6. Identity Replay (Access Management)</h2>
 <p>Manage users, teams, and service accounts through snapshots.</p>
 <pre><code># Manage users, teams, and service accounts through snapshots.
-grafana-util access user import --input-dir ./access-users --dry-run --table</code></pre>
+grafana-util access user import --input-dir ./access-users --overwrite --dry-run --table</code></pre>
 <pre><code># Manage users, teams, and service accounts through snapshots.
 grafana-util access service-account token add --service-account-id 15 --token-name nightly --seconds-to-live 3600 --json</code></pre>
 <pre><code># Manage users, teams, and service accounts through snapshots.

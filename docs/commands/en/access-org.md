@@ -1,5 +1,7 @@
 # `grafana-util access org`
 
+Imports preview by default. Review changes with `--overwrite --dry-run`. Removing `--dry-run` writes immediately. Using `--yes` alone is an error.
+
 ## Purpose
 
 List live or local Grafana organizations, create, modify, export, import, diff, or delete Grafana organizations.
@@ -29,13 +31,45 @@ List live or local Grafana organizations, create, modify, export, import, diff, 
 - if a name-based lookup returns the wrong org, recheck the exact org id or exact name before retrying
 - if bundle import or export looks incomplete, confirm you are targeting the expected environment
 
+## Overwrite and backup
+
+On export, `--overwrite` replaces local files. On import, it writes to Grafana. Before updating matching records, the CLI saves their current values in `orgs.json` in a private `before-*` directory beside the input. Use `--backup-dir NEW` to choose an unused directory outside the input.
+
+Use `--overwrite --dry-run --json` to save the proposed changes and fingerprint. A text preview also prints the fingerprint on stderr.
+
+```bash
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run
+```
+
+To write directly without checking a saved preview, use the following command.
+
+```bash
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite
+```
+
+## Import recovery
+
+Pass the saved preview with `--if-match @org-preview.json`. If it expires because the input or target changed, review the changes and preview again. Reimporting the backup requires the original target and matching identities. It does not delete new organizations. Added organization memberships remain in place.
+
+Replace `./before` with the actual backup directory. `diff` lists live records outside the backup as `extra-live`. Reimport leaves those records in place.
+
+```bash
+grafana-util access org diff --profile admin --diff-dir ./before
+```
+
+```bash
+grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json > org-preview.json
+# Review the preview before writing.
+grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json
+```
+
 ## Key flags
 
 - `list`: `--input-dir`, `--org-id`, `--name`, `--query`, `--with-users`, `--table`, `--csv`, `--json`, `--yaml`, `--output-format`
 - `add`: `--name`, `--json`
 - `modify`: `--org-id`, `--name`, `--set-name`, `--json`
 - `export` and `diff`: `--org-id`, `--name`, `--output-dir` or `--diff-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--dry-run`, `--with-users`
-- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--replace-existing`, `--dry-run`, `--yes`
+- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--backup-dir`, `--if-match`, `--dry-run`, `--json`
 - `delete`: `--org-id`, `--name`, `--prompt`, `--yes`, `--json`
 
 ## Notes
@@ -64,7 +98,7 @@ grafana-util access org export --profile prod --run timestamp --with-users --ove
 
 ```bash
 # Dry-run import from the latest profile artifact workspace org run.
-grafana-util access org import --profile prod --local --dry-run
+grafana-util access org import --profile prod --local --overwrite --dry-run
 ```
 
 ```bash

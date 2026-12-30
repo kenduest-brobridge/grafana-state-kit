@@ -134,6 +134,9 @@ Export alerting resources into raw/ JSON files.
 .B grafana\-util\-alert\-import(1)
 Import alerting resource JSON files through the Grafana API.
 .TP
+.B grafana\-util\-alert\-restore(1)
+grafana\-util alert restore ./alerts\-before \-\-profile dev previews recovery from a Classic backup. It updates matching resources only and skips missing resources.
+.TP
 .B grafana\-util\-alert\-diff(1)
 Compare local alerting export files against live Grafana resources.
 .TP
@@ -292,7 +295,7 @@ package dashboards, alerts, datasources, and metadata into one local handoff art
 run optional automation checks for packages, drift and promotion. Use workspace preview and apply for everyday batches.
 .TP
 .B grafana\-util\-workspace\-import\-resource(1)
-Preview a single native Grafana JSON file. Add \-\-apply to create it. To replace an existing spec, also choose an unused backup path.
+Preview a single native Grafana JSON file. Add \-\-yes to create it. To replace an existing spec, also choose an unused backup path.
 .SS status snapshot
 .TP
 .B grafana\-util\-status\-snapshot\-export(1)

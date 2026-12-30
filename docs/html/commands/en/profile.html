@@ -1032,7 +1032,7 @@ grafana-util config profile validate --profile prod --live --output-format json<
 <p>Purpose: create or replace one named profile without hand-editing <code>grafana-util.yaml</code>.</p>
 <p>When to use: when you want a friendlier path than editing YAML directly, especially for storing reusable auth defaults.</p>
 <p>Key flags:</p>
-<ul><li><code>--url</code></li><li>auth inputs: <code>--token</code>, <code>--token-env</code>, <code>--prompt-token</code>, <code>--basic-user</code>, <code>--basic-password</code>, <code>--password-env</code>, <code>--prompt-password</code></li><li>storage mode: <code>--store-secret file|os|encrypted-file</code></li><li>encrypted-file options: <code>--secret-file</code>, <code>--prompt-secret-passphrase</code>, <code>--secret-passphrase-env</code></li><li>behavior: <code>--replace-existing</code>, <code>--set-default</code></li></ul>
+<ul><li><code>--url</code></li><li>auth inputs: <code>--token</code>, <code>--token-env</code>, <code>--prompt-token</code>, <code>--basic-user</code>, <code>--basic-password</code>, <code>--password-env</code>, <code>--prompt-password</code></li><li>storage mode: <code>--store-secret file|os|encrypted-file</code></li><li>encrypted-file options: <code>--secret-file</code>, <code>--prompt-secret-passphrase</code>, <code>--secret-passphrase-env</code></li><li><code>--overwrite</code> replaces a profile with the same name. <code>--set-default</code> makes it the default profile.</li></ul>
 <p>Examples:</p>
 <pre><code># add.
 grafana-util config profile add dev --url http://127.0.0.1:3000 --basic-user admin --password-env GRAFANA_DEV_PASSWORD</code></pre>

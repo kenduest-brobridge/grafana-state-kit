@@ -149,12 +149,12 @@ Exported service account inventory -> access-service-accounts/service-accounts.j
 
 ```bash
 # 把備份回放到 live Grafana 實例。
-grafana-util dashboard import --input-dir ./backups/raw --replace-existing --dry-run --table
+grafana-util dashboard import ./backups/raw --profile dev --overwrite --dry-run --table
 ```
 
 ```bash
 # 把備份回放到 live Grafana 實例。
-grafana-util access team import --input-dir ./access-teams --replace-existing --dry-run --table
+grafana-util access team import --input-dir ./access-teams --overwrite --dry-run --table
 ```
 **預期輸出：**
 ```text
@@ -213,7 +213,7 @@ PREFLIGHT CHECK:
 
 ```bash
 # 用快照管理使用者、team 與 service account。
-grafana-util access user import --input-dir ./access-users --dry-run --table
+grafana-util access user import --input-dir ./access-users --overwrite --dry-run --table
 ```
 
 ```bash

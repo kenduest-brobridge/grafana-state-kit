@@ -956,6 +956,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="description">Description</h2>
 <p>Open this page when your task is about the full data source lifecycle rather than one single mutation. The <code>datasource</code> namespace groups the work operators usually do together: checking supported types, reading inventory from live Grafana or local export bundles, exporting and diffing bundles, and repairing or updating live Grafana data source objects.</p>
 <p>This page is especially useful when you need to decide whether the next step is inventory, export/import, diff, plan, or a live add/modify/delete action.</p>
+<p>On export, <code>--overwrite</code> replaces local files. On import, it writes to Grafana and automatically backs up existing matches. Use <code>--overwrite --dry-run</code> to preview. See <a href="datasource-import.html">datasource import</a> for fingerprint checks and recovery.</p>
 <h2 id="workflow-lanes">Workflow lanes</h2>
 <ul><li><strong>Inspect</strong>: types, browse, and list paths for live or local inventory.</li><li><strong>Move</strong>: export, import, diff, and plan paths when you are carrying datasource state between environments.</li><li><strong>Review Before Mutate</strong>: add, modify, and delete flows before a live datasource changes.</li></ul>
 <p>Choose this page when the work might turn into inventory, migration, or a reviewed datasource workspace and you want to decide the lane first.</p>

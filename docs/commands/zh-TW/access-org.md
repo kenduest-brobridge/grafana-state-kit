@@ -1,5 +1,7 @@
 # `grafana-util access org`
 
+匯入預設只預覽。請用 `--overwrite --dry-run` 核對變更，移除 `--dry-run` 就會直接寫入。只加 `--yes` 會報錯並停止。
+
 ## 目的
 
 列出 live 或本機的 Grafana org、建立、修改、匯出、匯入、比對或刪除 Grafana org。
@@ -29,13 +31,45 @@
 - 如果以名稱查詢卻對到錯的 org，先核對精確的 org id 或精確名稱，再重試
 - 如果套件匯出或匯入看起來不完整，先確認目標環境是否選對
 
+## 覆寫與備份
+
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 `before-*`，檔名為 `orgs.json`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+用 `--overwrite --dry-run --json` 儲存預計異動和指紋。文字預覽也會將指紋印在 stderr。
+
+```bash
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run
+```
+
+若已確認要直接寫入，可省略預覽檔和指紋檢查。
+
+```bash
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite
+```
+
+## 復原組織狀態
+
+可用 `--if-match @org-preview.json` 指定預覽檔。若輸入或目標變動使指紋失效，請核對差異後重新預覽。重新匯入備份時，原目標與識別資料都必須相符。復原不會刪除新增的組織。新增的組織成員也會保留。
+
+請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。
+
+```bash
+grafana-util access org diff --profile admin --diff-dir ./before
+```
+
+```bash
+grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json > org-preview.json
+# 先核對預覽再寫入。
+grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json
+```
+
 ## 主要旗標
 
 - `list`: `--input-dir`, `--org-id`, `--name`, `--query`, `--with-users`, `--table`, `--csv`, `--json`, `--yaml`, `--output-format`
 - `add`: `--name`, `--json`
 - `modify`: `--org-id`, `--name`, `--set-name`, `--json`
 - `export` 與 `diff`: `--org-id`, `--name`, `--output-dir` 或 `--diff-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--dry-run`, `--with-users`
-- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--replace-existing`, `--dry-run`, `--yes`
+- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--backup-dir`, `--if-match`, `--dry-run`, `--json`
 - `delete`: `--org-id`, `--name`, `--prompt`, `--yes`, `--json`
 
 ## 說明
@@ -64,7 +98,7 @@ grafana-util access org export --profile prod --run timestamp --with-users --ove
 
 ```bash
 # 從最新的 profile artifact workspace org run 做 dry-run import。
-grafana-util access org import --profile prod --local --dry-run
+grafana-util access org import --profile prod --local --overwrite --dry-run
 ```
 
 ```bash

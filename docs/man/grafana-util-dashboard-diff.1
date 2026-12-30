@@ -25,14 +25,13 @@ override the destination folder UID for the comparison.
 \-\-map\-datasource OLD=NEW applies the same fixed UID mapping as Classic or v2 import in memory. Repeat for multiple UIDs. Use import preview to check target datasource availability.
 .IP \(bu 2
 \-\-context\-lines shows three unchanged lines on each side by default. Set it to 0 for changes only in text and JSON diffText.
-.TP
-.B \-\-output\-format
-choose text or json.
+.IP \(bu 2
+\-\-json is short for \-\-output\-format json. Use one or the other. The default is text.
 .SH EXAMPLES
 .PP
 Compare local dashboard files against live Grafana dashboards.
 .EX
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw
+grafana-util dashboard diff ./dashboards/raw --profile dev
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

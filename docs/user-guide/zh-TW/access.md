@@ -1,5 +1,10 @@
 # 身分與存取管理 (Identity & Access)
 
+匯入預設只預覽。請用 `--overwrite --dry-run` 核對新增與更新項目，移除 `--dry-run` 就會直接寫入。
+
+- 只有 `team import --yes` 可以新增缺少的團隊並略過既有團隊。匯入使用者、組織或服務帳號時，單獨加上 `--yes` 會報錯。
+- 匯入使用者或團隊時，請先核對將移除的成員，再用 `--overwrite --yes` 確認。匯入組織或服務帳號只需加上 `--overwrite` 即可寫入。
+
 這一章整理 Grafana 的身分與存取資產：org、使用者、team 與 service account。重點是先把人、組織與自動化憑證的生命週期講清楚，再談匯出、同步與回放。
 盤點可以直接來自 live Grafana，也可以來自本機匯出的套件；流程本身是一樣的。
 
@@ -53,6 +58,34 @@ Access 子命令要先按「影響誰」分類，而不是按你手上有哪個 
 
 最重要的判斷是 scope：全域 user、某個 org 裡的 role、team membership、service account 權限與 token lifecycle 是不同層次。不要用能執行 API 的 token 反推它應該能做所有 access 工作。
 
+## 回復存取權限匯入前的狀態
+
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新使用者、團隊、組織或服務帳號前，CLI 會自動將符合的既有記錄存到輸入目錄旁的私人備份目錄 `before-*`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+以下以團隊為例，先將匯入預覽存到輸入目錄外。
+
+```bash
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
+```
+
+請核對目標和成員異動。寫入時可選用 `--if-match @preview.json`，檢查預覽後是否有變動。使用者、組織與服務帳號都可使用相同的 JSON 預覽流程。
+
+```bash
+# 核對後寫入團隊變更，並保留原有記錄。
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --if-match @preview.json --backup-dir ./before
+```
+
+復原時請沿用原本的 profile 和組織，依資源種類選用對應的 `diff` 和 `import` 指令。使用者也要沿用原本的 `--scope`。請將 `./before` 換成寫入時產生的備份目錄。
+
+```bash
+grafana-util access team diff --profile admin --diff-dir ./before
+grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run
+```
+
+先核對備份後有哪些欄位被修改。若找不到原有記錄或名稱已變更，請先查明原因。備份只包含當時符合的記錄，因此 `extra-live` 可能包含其他團隊。若備份中的成員名單全空，`diff` 會略過成員比對。即使沒有差異，也要從匯入預覽確認是否會移除成員。
+
+核對後移除 `--dry-run` 即可重新匯入。若要核對指紋，請使用本次復原預覽的新指紋。移除團隊成員仍須加上 `--yes`。復原不會刪除新增的資源或移除後來加入組織的成員，也無法還原密碼和 token。
+
 ## org 管理
 
 需要用 Basic auth 盤點、匯出或回放 org 時，請使用 `access org`。它的 `list` 也可以直接讀本機 bundle。
@@ -75,7 +108,7 @@ grafana-util access org export --output-dir ./access-orgs
 
 ```bash
 # 匯入前先 dry-run，確認會建立或更新哪些 org。
-grafana-util access org import --input-dir ./access-orgs --dry-run
+grafana-util access org import --input-dir ./access-orgs --overwrite --dry-run
 ```
 **預期輸出：**
 ```text
@@ -146,7 +179,7 @@ grafana-util access team export --output-dir ./access-teams --with-members
 
 ```bash
 # 匯入 team bundle 前先用表格預覽差異。
-grafana-util access team import --input-dir ./access-teams --replace-existing --dry-run --table
+grafana-util access team import --input-dir ./access-teams --overwrite --dry-run --table
 ```
 **預期輸出：**
 ```text
@@ -160,7 +193,7 @@ LOGIN       ROLE    ACTION   STATUS
 dev-admin   Admin   update   existing
 ops-user    Viewer  create   missing
 ```
-匯出時加上 `--with-members` 才會保留成員狀態；要做可能覆寫的匯入前，先用 `--dry-run --table` 看一次。
+匯出時加上 `--with-members` 才會保留成員狀態；要做可能覆寫的匯入前，先用 `--overwrite --dry-run --table` 看一次。
 
 ---
 

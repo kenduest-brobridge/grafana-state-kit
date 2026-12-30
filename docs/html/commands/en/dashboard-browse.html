@@ -941,7 +941,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">When to open this page</p>
-  <ul class="command-intro-list"><li>Use this when you want to explore folders, select a dashboard, inspect the live tree before fetching, diffing, importing, or deleting, review raw JSON edits inside the live TUI flow, or review a local export tree without calling Grafana.</li></ul>
+  <ul class="command-intro-list"><li>Below 90 columns the browser shows the focused pane. Press Tab to switch between the tree and facts. The triangle marks focus. A local export is marked READ-ONLY. Search with / or ?, press Esc to cancel a search, and use q to exit browsing.</li><li>Use this when you want to explore folders, select a dashboard, inspect the live tree before fetching, diffing, importing, or deleting, review raw JSON edits inside the live TUI flow, or review a local export tree without calling Grafana.</li></ul>
 </div>
 <div class="command-intro-block">
   <p class="command-intro-label">Who this page is for</p>
@@ -952,7 +952,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="purpose">Purpose</h2>
 <p>Open the live dashboard tree or a local export tree in an interactive terminal UI.</p>
 <h2 id="when-to-use">When to use</h2>
-<p>Use this when you want to explore folders, select a dashboard, inspect the live tree before fetching, diffing, importing, or deleting, review raw JSON edits inside the live TUI flow, or review a local export tree without calling Grafana.</p>
+<p>Below 90 columns the browser shows the focused pane. Press <code>Tab</code> to switch between the tree and facts. The triangle marks focus. A local export is marked <code>READ-ONLY</code>. Search with <code>/</code> or <code>?</code>, press <code>Esc</code> to cancel a search, and use <code>q</code> to exit browsing. Use this when you want to explore folders, select a dashboard, inspect the live tree before fetching, diffing, importing, or deleting, review raw JSON edits inside the live TUI flow, or review a local export tree without calling Grafana.</p>
 <h2 id="key-flags">Key flags</h2>
 <ul><li><code>--path</code>: start at one folder subtree instead of the full tree.</li><li><code>--workspace</code>: start from a repo root or workspace root and resolve the browsable dashboard tree from there. Use this for repo-backed <code>dashboards/git-sync/...</code> layouts.</li><li><code>--input-dir</code>: browse a local raw export root, all-orgs export root, or provisioning tree.</li><li><code>--input-format</code>: interpret the local export tree as <code>raw</code> or <code>provisioning</code>.</li><li><code>--org-id</code>: browse one explicit Grafana org.</li><li><code>--all-orgs</code>: aggregate browse results across visible orgs. Requires Basic auth.</li><li>Shared live flags: <code>--url</code>, <code>--token</code>, <code>--basic-user</code>, <code>--basic-password</code>.</li></ul>
 <h2 id="live-tui-actions">Live TUI actions</h2>

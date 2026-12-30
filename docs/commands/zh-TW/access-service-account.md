@@ -1,5 +1,7 @@
 # `grafana-util access service-account`
 
+匯入預設只預覽。請用 `--overwrite --dry-run` 核對變更，移除 `--dry-run` 就會直接寫入。只加 `--yes` 會報錯並停止。
+
 ## 目的
 
 列出 live 或本機的 Grafana service account、建立、匯出、匯入、比對或刪除 Grafana service account，並管理其 token。
@@ -32,15 +34,47 @@
 ## 匯入說明
 
 - Service-account import 會在寫入前驗證 role。支援的 role 是 `None`、`Viewer`、`Editor` 與 `Admin`。
-- `--dry-run --output-format table` 或 `--dry-run --json` 會在 live write 前回報 `status`、blocked invalid role 與 target service-account evidence。
+- `--overwrite --dry-run --output-format table` 或 `--overwrite --dry-run --json` 會在 live write 前回報 `status`、blocked invalid role 與 target service-account evidence。
 - `Admin` role plan 會附上 operator warning，因為 Grafana apply 時仍會依 caller 的 org role 與 RBAC 權限做最終判斷。
+
+## 覆寫與備份
+
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 `before-*`，檔名為 `service-accounts.json`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+若要在輸入或目標變動時停止寫入，請將 JSON 預覽存到輸入目錄外。核對後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`，保留 `--overwrite` 寫入。
+
+```bash
+grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite --dry-run --json > preview.json
+```
+
+若已確認要直接寫入，可省略預覽檔和指紋檢查。
+
+```bash
+grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite
+```
+
+## 復原服務帳戶狀態
+
+在原組織重新匯入服務帳戶備份。寫入前核對角色與停用狀態。識別資料缺漏或不符會中止復原。復原保留新增的帳戶，無法從備份取回權杖。若指紋不再相符，先檢查輸入和線上帳戶，再重新預覽。
+
+請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。
+
+```bash
+grafana-util access service-account diff --profile admin --diff-dir ./before
+```
+
+```bash
+grafana-util access service-account import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
+# 先核對預覽再寫入。
+grafana-util access service-account import --input-dir ./before --profile admin --overwrite --if-match @recovery.json
+```
 
 ## 主要旗標
 
 - `list`: `--input-dir`, `--query`, `--output-columns`, `--list-columns`, `--page`, `--per-page`, `--table`, `--csv`, `--json`, `--yaml`, `--output-format`
 - `add`: `--name`, `--role`, `--disabled`, `--json`
 - `export` 與 `diff`: `--output-dir` 或 `--diff-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--dry-run`
-- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--replace-existing`, `--dry-run`, `--table`, `--json`, `--output-format`, `--yes`
+- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--backup-dir`, `--if-match`, `--dry-run`, `--table`, `--json`, `--output-format`
 - `delete`: `--name`, `--service-account-id`, `--prompt`, `--yes`, `--json`
 - `token add`: `--service-account-id` 或 `--name`, `--token-name`, `--seconds-to-live`, `--json`
 - `token delete`: `--service-account-id` 或 `--name`, `--token-id` 或 `--token-name`, `--prompt`, `--yes`, `--json`
@@ -66,7 +100,7 @@ grafana-util access service-account export --profile prod --run timestamp --over
 
 ```bash
 # 從最新的 profile artifact workspace service-account run 做 dry-run import。
-grafana-util access service-account import --profile prod --local --dry-run --output-format table
+grafana-util access service-account import --profile prod --local --overwrite --dry-run --output-format table
 ```
 
 ```bash

@@ -18,7 +18,7 @@ Before a move, record the source UID, folder and datasource references. After im
 | --- | --- | --- |
 | Check a connection | [config profile](../../commands/en/profile.md) validate with `--live` | Calls the health endpoint. Check resource permissions separately. |
 | Inspect Grafana | [status](../../commands/en/status.md) live or overview live | Reads current state. Staged checks inspect local artifacts. |
-| Move dashboards | [dashboard](../../commands/en/dashboard.md) export, diff, import | Export writes local files. Import with `--dry-run` reads the target. Removing it allows writes. |
+| Move dashboards | [dashboard](../../commands/en/dashboard.md) export, diff, import | Export writes local files. Import previews by default. Use `--yes` to write while protecting existing UIDs. `--overwrite` writes immediately. Preview replacements with `--overwrite --dry-run`. |
 | Move other resources | [datasource](datasource.md), [alert](alert.md), [access](access.md) | Use each resource's own import and preview options. A standalone alert rule can exist without a dashboard link. |
 | Apply a batch | [workspace](../../commands/en/workspace.md) preview and apply | Save a plan with `--save-plan`. Only use `workspace apply --live PLAN` when ready to write. |
 

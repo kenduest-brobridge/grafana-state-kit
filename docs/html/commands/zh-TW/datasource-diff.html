@@ -949,7 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
-<p>使用 <code>--output-format json</code> 時，即使所有項目都相同，標準輸出也只包含一份 JSON 文件。</p>
+<p>結束碼 <code>0</code> 表示比對項目一致，<code>1</code> 表示有差異（含缺項），<code>2</code> 表示比對失敗。CI 遇到 <code>2</code> 時請停止處理結果並檢查標準錯誤輸出。使用 <code>--output-format json</code> 時，比對完成會輸出一份 JSON 文件。</p>
 <p>目錄可直接指定，也可沿用 <code>--diff-dir</code>。兩種寫法只能選一種。</p>
 <pre><code># 比對 dev 的資料來源設定。
 grafana-util datasource diff ./datasources --profile dev --output-format json</code></pre>

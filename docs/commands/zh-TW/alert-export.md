@@ -1,5 +1,7 @@
 # `grafana-util alert export`
 
+`alert export` 產生的 Classic `raw/` JSON 可用於 `alert diff` 和 `alert import`。`status resource export` 匯出的原生規則快照已遮蔽部分欄位，只供盤點比對。若要匯入單一原生規則，請準備完整的 `metadata` 和 `spec`，用 `workspace import-resource` 預覽。
+
 ## 目的
 
 將 alert 資源匯出成 `raw/` JSON 檔案。
@@ -42,12 +44,12 @@ grafana-util alert export --profile prod --output-dir ./alerts --overwrite
 
 ```bash
 # 將 alert 資源匯出成 `raw/` JSON 檔案。
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --flat
+grafana-util alert export --profile dev --output-dir ./alerts --flat
 ```
 
 ```bash
 # 將 alert 資源匯出成 `raw/` JSON 檔案。
-grafana-util alert export --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --output-dir ./alerts --overwrite
+grafana-util alert export --url http://localhost:3000 --prompt-token --output-dir ./alerts --overwrite
 ```
 
 ## 相關命令

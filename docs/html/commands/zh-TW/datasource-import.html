@@ -949,26 +949,41 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
-<p>即使 <code>datasource diff</code> 顯示內容相同，使用 <code>--replace-existing</code> 仍可能增加 Grafana 資料來源版本。設定一致且不需輪替密碼時，可略過更新。匯出檔無法核對機密值。</p>
-<p>批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。 回復時複製原始匯出目錄，在副本只保留需回復的資料來源並同步調整 <code>datasourceCount</code>，先用 <code>--dry-run</code> 核對。機密需另外提供。計數只涵蓋該組織的預定寫入。</p>
-<p>目錄可直接指定，也可沿用 <code>--input-dir</code>。兩種寫法只能選一種。以下只做預覽，移除 <code>--dry-run</code> 會嘗試寫入。</p>
-<pre><code># 預覽 dev 的資料來源變更。
-grafana-util datasource import ./datasources --profile dev --dry-run --output-format json</code></pre>
+<p>匯入預設只預覽。使用 <code>--yes</code> 寫入時會保護既有項目。<code>--overwrite</code> 會直接寫入，包含更新既有項目。若只想預覽覆寫結果，請用 <code>--overwrite --dry-run</code>。</p>
+<p>即使 <code>datasource diff</code> 顯示內容相同，使用 <code>--overwrite</code> 仍可能增加 Grafana 資料來源版本。設定一致且不需輪替密碼時，可略過更新。匯出檔無法核對機密值。</p>
+<p>批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。 計數只涵蓋該組織的預定寫入。</p>
+<p>目錄可直接指定，也可沿用 <code>--input-dir</code>。兩種寫法只能選一種。</p>
+<pre><code># 將覆寫預覽存到輸入目錄外。
+grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json &gt; preview.json</code></pre>
+<h2 id="覆寫與回復">覆寫與回復</h2>
+<p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新前，CLI 會將符合的既有資料來源設定備份到輸入目錄旁的私人目錄 <code>before-*</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
+<p>如需核對預覽後是否有變動，請先檢查 <code>preview.json</code>，寫入時再用 <code>--if-match</code> 讀取頂層的 <code>ifMatch</code>。這項選用檢查不涵蓋機密值，也不能搭配 <code>--create-missing-orgs</code>。</p>
+<pre><code># 核對後寫入，並指定新的備份目錄。
+grafana-util datasource import ./datasources --profile dev --overwrite --if-match @preview.json --backup-dir ./before</code></pre>
+<p>回復時，請在同一目標以清單格式匯入備份根目錄，沿用原本的組織選擇。若備份是依匯出組織分別保存，請保留 <code>--use-export-org</code>。寫入前先另存新的預覽。</p>
+<pre><code>grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json</code></pre>
+<p>核對後，保留 <code>--overwrite</code>，將 <code>--dry-run --json &gt; recovery.json</code> 換成 <code>--if-match @recovery.json</code> 寫入。回復不會刪除先前新增的資料來源。若備份中的目標已不存在，或原伺服器、組織或資料來源身分不符，回復會停止。</p>
+<p>備份不含密碼或 token。用備份更新時，若未另行提供新值，會保留目標目前的機密值。若匯入一般匯出檔且檔案含有占位符，仍須另外提供所有必要的機密值。</p>
 <h2 id="用途">用途</h2>
 <p>用 Grafana API 匯入 datasource inventory。</p>
 <h2 id="何時使用">何時使用</h2>
 <p>當您有本地 dataworkspace package 或 provisioning 樹，想把它推進 Grafana，無論是實際執行或 dry run，都可以使用這個指令。</p>
+<h2 id="安全復原資料來源備份">安全復原資料來源備份</h2>
+<p>先比對備份與 Grafana，再將備份重新匯入原目標。合併匯出時，兩次匯入都要保留 <code>--use-export-org</code>。選用的 <code>--if-match</code> 不可與 <code>--create-missing-orgs</code> 併用。若目標或識別資料不符，復原會中止。現有密碼會保留，先前新增的資料來源也會留下。</p>
+<pre><code>grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json
+# 先核對預覽再寫入。
+grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json</code></pre>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--input-dir</code>：inventory 或 provisioning 輸入的來源路徑。</li><li><code>--input-format</code>：選擇 <code>inventory</code> 或 <code>provisioning</code>。</li><li><code>--org-id</code>、<code>--use-export-org</code>、<code>--only-org-id</code>、<code>--create-missing-orgs</code>：控制跨 org 路由。</li><li><code>--replace-existing</code>、<code>--update-existing-only</code>、<code>--require-matching-export-org</code>：匯入安全與重整控制。</li><li><code>--secret-values</code>：在匯入時解析佔位秘密值。</li><li><code>--secret-values-file</code>：從 JSON 檔提供佔位秘密值，供匯入時解析。</li><li><code>--dry-run</code>、<code>--table</code>、<code>--json</code>、<code>--output-format</code>、<code>--no-header</code>、<code>--output-columns</code>、<code>--list-columns</code>、<code>--progress</code>、<code>--verbose</code>：預覽與回報控制。若要用唯讀終端機 review，可用 <code>--output-format interactive</code>；若想看完整 dry-run 表格欄位，可用 <code>--output-columns all</code>。</li><li>dry-run 輸出可包含 <code>target_uid</code>、<code>target_version</code>、<code>target_read_only</code> 與 <code>blocked_reason</code>，讓 read-only 或 provisioned target 在 live import 前就可見。</li></ul>
+<ul><li><code>--input-dir</code>：inventory 或 provisioning 輸入的來源路徑。</li><li><code>--input-format</code>：選擇 <code>inventory</code> 或 <code>provisioning</code>。</li><li><code>--org-id</code>、<code>--use-export-org</code>、<code>--only-org-id</code>、<code>--create-missing-orgs</code> 控制跨組織匯入。建立缺少的組織時，即使已指定 <code>--overwrite</code>，仍須加上 <code>--yes</code>。</li><li><code>--overwrite</code>、<code>--update-existing-only</code>、<code>--require-matching-export-org</code>、<code>--backup-dir NEW</code>、<code>--if-match @preview.json</code> 控制匯入和回復。</li><li><code>--secret-values</code>：在匯入時解析佔位秘密值。</li><li><code>--secret-values-file</code>：從 JSON 檔提供佔位秘密值，供匯入時解析。</li><li><code>--dry-run</code>、<code>--table</code>、<code>--json</code>、<code>--output-format</code>、<code>--no-header</code>、<code>--output-columns</code>、<code>--list-columns</code>、<code>--progress</code>、<code>--verbose</code>：預覽與回報控制。若要用唯讀終端機 review，可用 <code>--output-format interactive</code>；若想看完整 dry-run 表格欄位，可用 <code>--output-columns all</code>。</li><li>dry-run 輸出可包含 <code>target_uid</code>、<code>target_version</code>、<code>target_read_only</code> 與 <code>blocked_reason</code>，讓 read-only 或 provisioned target 在 live import 前就可見。</li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 用 Grafana API 匯入 datasource inventory。
-grafana-util datasource import --profile prod --input-dir ./datasources --dry-run --table</code></pre>
+grafana-util datasource import --profile prod --input-dir ./datasources --table</code></pre>
 <pre><code># live import 前先用互動式畫面 review datasource actions。
-grafana-util datasource import --profile prod --input-dir ./datasources --dry-run --output-format interactive</code></pre>
+grafana-util datasource import --profile prod --input-dir ./datasources --output-format interactive</code></pre>
 <pre><code># 用 Grafana API 匯入 datasource inventory。
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --dry-run --json</code></pre>
+grafana-util datasource import --profile admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --json</code></pre>
 <pre><code># 用 Grafana API 匯入 datasource inventory。
-grafana-util datasource import --url http://localhost:3000 --token &quot;$GRAFANA_API_TOKEN&quot; --input-dir ./datasources --dry-run --table</code></pre>
+grafana-util datasource import --url http://localhost:3000 --token &quot;$GRAFANA_API_TOKEN&quot; --input-dir ./datasources --table</code></pre>
 <h2 id="採用前後對照">採用前後對照</h2>
 <ul><li><strong>採用前</strong>：匯入 dataworkspace package 時，常常要先手動整理檔案、org 與 secrets，然後才敢碰 Grafana。</li><li><strong>採用後</strong>：一個匯入指令就能先預覽計畫、整理 org 路由，再用適當的保護機制推進 bundle。</li></ul>
 <h2 id="成功判準">成功判準</h2>
@@ -982,7 +997,7 @@ grafana-util datasource import --url http://localhost:3000 --token &quot;$GRAFAN
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/datasource.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/datasource-import.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#覆寫與回復"><span class="toc-label">覆寫與回復</span></a></li><li class="toc-level-2"><a href="#用途"><span class="toc-label">用途</span></a></li><li class="toc-level-2"><a href="#何時使用"><span class="toc-label">何時使用</span></a></li><li class="toc-level-2"><a href="#安全復原資料來源備份"><span class="toc-label">安全復原資料來源備份</span></a></li><li class="toc-level-2"><a href="#重點旗標"><span class="toc-label">重點旗標</span></a></li><li class="toc-level-2"><a href="#範例"><span class="toc-label">範例</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#相關指令"><span class="toc-label">相關指令</span></a></li></ul></section><section class="sidebar-section"><h2>相關頁面</h2><ul class="sidebar-meta-list"><li><a href="../../handbook/zh-TW/datasource.html" class="sidebar-meta-link">對應手冊章節</a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/datasource-import.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

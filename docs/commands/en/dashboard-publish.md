@@ -8,7 +8,7 @@ Use this when a local draft is ready to go live and you want the command to stag
 
 ## Key flags
 - `--input`: dashboard JSON file to publish. Use `-` to read one wrapped or bare dashboard JSON document from standard input.
-- `--replace-existing`: update an existing dashboard when the UID already exists.
+- `--overwrite` allows immediate updates to existing UIDs. Use `--overwrite --dry-run` for a preview.
 - `--folder-uid`: override the destination folder UID. The built-in General folder is normalized back to the default root publish path instead of sending a literal `general` folder UID.
 - `--message`: revision message stored in Grafana.
 - `--dry-run`: preview the publish without changing Grafana.
@@ -32,7 +32,7 @@ grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --
 
 ```bash
 # Publish one generated dashboard from standard input.
-jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --replace-existing
+jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --overwrite
 ```
 
 ```bash

@@ -951,19 +951,20 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </section>
 <h2 id="purpose">Purpose</h2>
 <p><code>grafana-util dashboard restore ./before --profile dev</code> previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see <a href="dashboard-history.html">dashboard history</a>.</p>
+<p>To create only missing dashboards, preview <code>grafana-util dashboard import ./before --profile dev --missing-only</code>. Review the selection before adding <code>--yes</code>. Existing UIDs are skipped.</p>
 <h2 id="when-to-use">When to use</h2>
 <p>Use a Classic or native v2 file or directory to undo an overwrite. Check subsequent edits before restoring.</p>
 <h2 id="key-flags">Key flags</h2>
-<ul><li><code>--dry-run</code> previews updates and is the default. Use <code>--json</code> for a machine-readable preview.</li><li><code>--yes</code> writes existing dashboards only.</li><li><code>--if-match</code> requires a matching single-organization preview fingerprint.</li><li><code>--backup-dir</code> saves current dashboards before writing.</li><li><code>--use-export-org</code> routes a Classic backup to existing organizations with Basic auth.</li></ul>
+<ul><li><code>--output-format</code> selects table (default), text or JSON for the preview. <code>--json</code> is a shortcut. For one or more existing organizations, the preview returns the same fingerprint in JSON <code>ifMatch</code> and on stderr.</li><li><code>--yes</code> writes existing dashboards only.</li><li>The optional <code>--if-match @preview.json</code> reads the top-level <code>ifMatch</code> for the entire selection. You can also pass the raw SHA-256 fingerprint.</li><li>Before overwriting, the CLI creates a private, uniquely named <code>before-*</code> backup beside the input or its enclosing indexed export. <code>--backup-dir</code> selects a custom location. Preview creates no backup.</li><li><code>--use-export-org</code> routes a Classic backup to existing organizations with Basic auth.</li></ul>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util dashboard restore ./before --profile dev
-# Set FINGERPRINT to the reviewed preview fingerprint before writing.
-grafana-util dashboard restore ./before --profile dev --if-match &quot;$FINGERPRINT&quot; --backup-dir ./current --yes
+<pre><code>grafana-util dashboard restore ./before --profile dev --json &gt; preview.json
+# Review preview.json outside the input directory before writing.
+grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir &quot;$HOME/dashboards-current&quot; --yes
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code></pre>
 <h2 id="failure-checks">Failure checks</h2>
-<p>The shortcut runs <code>import --update-existing-only</code> with a preview unless you pass <code>--yes</code>. The equivalent import command printed by the preview writes immediately when run. For a multi-organization copy use <code>grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code> with Basic auth. Verify the organizations before adding <code>--yes</code>. Restoration does not delete new dashboards, rebuild folders or recover permissions.</p>
-<p>Use <code>--resource-namespace</code> to require native v2 without Classic fallback. For Classic, use <code>--org-id</code> with Basic auth to choose a single organization. Use <code>import</code> to create missing dashboards.</p>
-<p>Preview again if the fingerprint no longer matches.</p>
+<p>The shortcut runs <code>import --update-existing-only</code> with a preview unless you pass <code>--yes</code>. Check for <code>--yes</code> in the suggested import command before running it. For a multi-organization copy use <code>grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code> with Basic auth. Verify the organizations before adding <code>--yes</code>. Restoration does not delete new dashboards, rebuild folders or recover permissions.</p>
+<p>Use <code>--resource-namespace</code> to require native v2 without Classic fallback. For Classic, use <code>--org-id</code> with Basic auth to choose a single organization.</p>
+<p>If interrupted, compare the input and the backup separately on the same target. For Classic, use <code>dashboard diff --ignore-version</code> to compare content and check live revisions before retrying. An interrupted request may have succeeded. A forced stop may leave no summary.</p>
 
 </article>
 <aside class="sidebar">

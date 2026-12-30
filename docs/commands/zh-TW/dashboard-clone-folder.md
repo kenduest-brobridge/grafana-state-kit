@@ -14,9 +14,9 @@
 - `--create-target-folder`：允許建立缺少的目的 folders。
 - `--recursive`：包含子 folders 與其中的 dashboards。
 - `--uid-prefix` / `--uid-suffix`：複製 dashboard UID 的 deterministic 規則。
-- `--replace-existing`：更新已存在的目標 dashboard UID，而不是阻擋。
+- `--overwrite` 會直接寫入，允許更新目標既有 UID。預覽請用 `--overwrite --dry-run`。
 - `--dry-run`：只預覽，不修改 Grafana。
-- `--yes`：確認 live 寫入。
+- `--yes` 確認只新增的寫入。
 
 ## 範例
 ```bash

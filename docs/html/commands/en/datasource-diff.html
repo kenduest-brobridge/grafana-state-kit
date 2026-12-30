@@ -949,7 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
-<p>With <code>--output-format json</code>, stdout contains a single JSON document even when all items match.</p>
+<p>Exit code <code>0</code> means all compared items match, <code>1</code> means differences (including missing items), and <code>2</code> means the comparison failed. In CI, stop on <code>2</code> and check stderr before using any output. With <code>--output-format json</code>, a completed comparison prints one JSON document.</p>
 <p>Pass the directory directly or use <code>--diff-dir</code>. Choose one input only.</p>
 <pre><code># Compare datasource settings with dev.
 grafana-util datasource diff ./datasources --profile dev --output-format json</code></pre>

@@ -64,6 +64,27 @@ Compare `--help-flat` with each parent help page and parse the examples through
 the public parser runs. Verify dispatch in `rust/src/cli/dispatch.rs` too.
 See the [Rust architecture map](overview-rust.md) for the complete flow.
 
+Rust imports and restores preview by default. `--yes` executes the default action,
+and `--overwrite` authorizes an import with updates unless `--dry-run` is set.
+Reject the old spelling so a preview script cannot silently start writing.
+For datasource and access updates, bind the optional preview digest to the
+input, scope and visible live state. Keep secret values out of the backup.
+Use `common::write_recovery_bundle` to create a private directory and verify
+each file before sending mutations. Report the origin and counts on stderr.
+The digest is a point-in-time check. It cannot lock the destination.
+Test the public parser and dispatch as well
+as the internal command. Do not infer write intent from a missing `--dry-run`.
+For Classic alert replacements the preview binds the prepared payloads and
+live resources to the URL and organization. Save the previous objects before
+the first write. Grafana can withhold secrets and this check cannot prevent
+concurrent edits after the final read.
+
+Dashboard and alert import and restore share the `--if-match @preview.json`
+reader. Only the top-level digest is reused. Resolve the source before picking
+an automatic backup location outside the indexed export. Publish private
+backups before overwriting. Alert restore skips missing resources and uses
+its own preview fingerprint.
+
 ## Choose Your Lane
 
 If the task is mostly:

@@ -30,15 +30,13 @@ include child folders and their dashboards.
 .TP
 .B \-\-uid\-prefix / \-\-uid\-suffix
 deterministic cloned dashboard UID rule.
-.TP
-.B \-\-replace\-existing
-update existing target dashboard UIDs instead of blocking.
+.IP \(bu 2
+\-\-overwrite writes immediately and allows updates to existing target UIDs. Use \-\-overwrite \-\-dry\-run for a preview.
 .TP
 .B \-\-dry\-run
 preview without changing Grafana.
-.TP
-.B \-\-yes
-acknowledge live writes.
+.IP \(bu 2
+\-\-yes confirms creation without overwriting existing dashboards.
 .SH EXAMPLES
 .PP
 Duplicate dashboards from one live Grafana folder into another live folder.

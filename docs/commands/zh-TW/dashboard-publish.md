@@ -8,7 +8,7 @@
 
 ## 重點旗標
 - `--input`：要釋出的儀表板 JSON 檔。可用 `-` 從標準輸入讀入一份 wrapped 或 bare 的儀表板 JSON。
-- `--replace-existing`：當 UID 已存在時更新既有儀表板。
+- `--overwrite` 允許直接更新既有 UID。預覽請用 `--overwrite --dry-run`。
 - `--folder-uid`：覆寫目的資料夾 UID。內建的 General folder 會被正規化回預設 root publish 路徑，不會硬送出字面上的 `general` folder UID。
 - `--message`：儲存在 Grafana 的修訂訊息。
 - `--dry-run`：預覽釋出內容，但不變更 Grafana。
@@ -28,7 +28,7 @@ grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --
 
 ```bash
 # 從標準輸入釋出一份生成儀表板。
-jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --replace-existing
+jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --overwrite
 ```
 
 ```bash

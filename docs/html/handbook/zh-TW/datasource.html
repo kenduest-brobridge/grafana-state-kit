@@ -934,7 +934,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 
 <div class="hero-eyebrow">第 3 部 · 操作面</div><h1><span class="hero-title-main">Datasource</span></h1><p class="hero-subtitle">Data source 維運手冊</p>
 
-<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#data-source-工作流地圖">Data source 工作流地圖</a></li><li><a href="#核心工作流用途">核心工作流用途</a></li><li><a href="#工作流程邊界">工作流程邊界</a></li><li><a href="#盤點先確認-typeuid-與-default">盤點：先確認 type、UID 與 default</a></li><li><a href="#備份與回放datasourcesjson-才是主契約">備份與回放：datasources.json 才是主契約</a></li><li><a href="#diff先看漂移再決定要修誰">Diff：先看漂移，再決定要修誰</a></li><li><a href="#live-mutationadd-modify-delete-要當成例外">Live mutation：add / modify / delete 要當成例外</a></li><li><a href="#何時切到指令參考">何時切到指令參考</a></li><li><a href="#閱讀即時資產盤點">閱讀即時資產盤點</a></li><li><a href="#常用指令">常用指令</a></li><li><a href="#操作範例">操作範例</a></li></ul></section><p>這一章整理 data source 的盤點、備份、回放與受控變更。重點是讓你知道哪些資料適合進 Git，哪些資料只適合在恢復時補回，也能先看 live Grafana 或本地 bundle 的 inventory。</p>
+<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#data-source-工作流地圖">Data source 工作流地圖</a></li><li><a href="#核心工作流用途">核心工作流用途</a></li><li><a href="#工作流程邊界">工作流程邊界</a></li><li><a href="#盤點先確認-typeuid-與-default">盤點：先確認 type、UID 與 default</a></li><li><a href="#備份與回放datasourcesjson-才是主契約">備份與回放：datasources.json 才是主契約</a></li><li><a href="#diff先看漂移再決定要修誰">Diff：先看漂移，再決定要修誰</a></li><li><a href="#live-mutationadd-modify-delete-要當成例外">Live mutation：add / modify / delete 要當成例外</a></li><li><a href="#何時切到指令參考">何時切到指令參考</a></li><li><a href="#閱讀即時資產盤點">閱讀即時資產盤點</a></li><li><a href="#常用指令">常用指令</a></li><li><a href="#操作範例">操作範例</a></li></ul></section><p>匯入預設只預覽。使用 <code>--yes</code> 寫入時會保護既有項目。<code>--overwrite</code> 會直接寫入，包含更新既有項目。若只想預覽覆寫結果，請用 <code>--overwrite --dry-run</code>。</p>
+<p>這一章整理 data source 的盤點、備份、回放與受控變更。重點是讓你知道哪些資料適合進 Git，哪些資料只適合在恢復時補回，也能先看 live Grafana 或本地 bundle 的 inventory。</p>
 <p>Data source 看起來像設定表，實際上是 dashboard、alert 與查詢路徑共同依賴的入口。改一個 UID、type、URL 或 default datasource，影響可能會穿過很多 dashboard 與告警。更麻煩的是，真正能連線的 secret 通常不能被直接寫進 Git，所以備份、回放與 provisioning 不能被混成同一件事。</p>
 <p>這章的讀法是：先把 data source 當成「可被引用的基礎資產」來盤點，再決定你要的是恢復包、provisioning 投影，還是 live mutation。先做這個判斷，後面的 export/import/diff 才不會變成只是在搬 JSON。</p>
 <h2 id="適用對象">適用對象</h2>
@@ -965,7 +966,10 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>盤點時最重要的是 UID 與 type。UID 是 dashboard、alert 與 provisioning 會引用的穩定身份；type 決定 Grafana 要用哪個 plugin 讀它。default datasource 看似只是 UI 預設值，但很多 dashboard 變數與 panel 查詢會受它影響。若 list 結果和預期不同，先查 org scope、profile、token 權限與本地 bundle 來源，不要直接 add 一個看起來缺少的 data source。</p>
 <h2 id="備份與回放datasourcesjson-才是主契約">備份與回放：datasources.json 才是主契約</h2>
 <p><code>datasource export</code> 的主產物是 <code>datasources.json</code>。它保留足夠的結構讓你 diff、dry-run import 或做災難恢復，同時避免把 secret 明文放進 Git。<code>provisioning/datasources.yaml</code> 則是部署投影，適合交給 Grafana provisioning lane，但不應該變成 review 的唯一來源。</p>
-<p>匯入前一定先跑 dry-run。dry-run 裡的 create / update 才是這次回放真正會造成的變化；檔案存在不代表 live 一定會照你想像更新。如果 dry-run 顯示的 UID、name 或 type 對不上，先修 bundle 或 mapping，不要靠 import 去猜。</p>
+<p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新前，CLI 會自動將符合的既有資料來源設定存到輸入目錄旁的私人備份目錄 <code>before-*</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
+<pre><code>grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json &gt; preview.json</code></pre>
+<p>請逐筆核對 UID、名稱、類型和組織。若要檢查預覽後是否有變動，請保留 <code>--overwrite</code>，將 <code>--dry-run --json &gt; preview.json</code> 換成 <code>--if-match @preview.json</code>。這項選用檢查不涵蓋機密值。一般匯出檔若有機密占位符，請另行提供必要的值。</p>
+<p>回復時，請在同一目標改用備份目錄作為輸入，沿用原本的組織選擇。若備份依匯出組織分別保存，請保留 <code>--use-export-org</code>。先用 <code>--overwrite --dry-run</code> 預覽，再用 <code>--overwrite</code> 匯入。回復不會刪除新增的資料來源，也無法還原密碼或 token。用備份更新時會保留目前的機密值。完整範例見 <a href="../../commands/zh-TW/datasource-import.html">datasource import</a>。</p>
 <h2 id="diff先看漂移再決定要修誰">Diff：先看漂移，再決定要修誰</h2>
 <p><code>datasource diff</code> 是用來回答「本地 bundle 和 live Grafana 哪邊偏了」。如果本地是你認定的來源，diff 後通常接 import；如果 live 是被人工 hotfix 過的現況，diff 後應該先重新 export 或更新 review 文件。不要把 diff 當成 apply，它只是讓你知道兩邊差在哪裡。</p>
 <p>Diff 特別適合在 dashboard 或 alert 變更前使用。當 dashboard 依賴的 UID 不存在，或 default data source 不一致，問題通常會在 dashboard apply 後才爆出來。先 diff data source，可以提早發現這類環境漂移。</p>
@@ -990,7 +994,7 @@ dehk4kxat5la8b  Prometheus  prometheus  http://prometheus:9090  true            
 <p><strong>如何解讀：</strong></p>
 <ul><li><strong>UID</strong>：用於自動化的穩定身份識別。</li><li><strong>TYPE</strong>：識別外掛實作 (例如 prometheus, loki)。</li><li><strong>IS_DEFAULT</strong>：標示這是否為該 org 的預設 data source。</li><li><strong>URL</strong>：該紀錄關聯的後端目標位址。</li></ul>
 <h2 id="常用指令">常用指令</h2>
-<table><thead><tr><th>指令</th><th>帶有參數的完整範例</th></tr></thead><tbody><tr><td><strong>盤點 (List)</strong></td><td><code>grafana-util datasource list --all-orgs --table</code> 或 <code>grafana-util datasource list --input-dir ./datasources --table</code></td></tr><tr><td><strong>匯出 (Export)</strong></td><td><code>grafana-util datasource export --output-dir ./datasources --overwrite</code></td></tr><tr><td><strong>匯入 (Import)</strong></td><td><code>grafana-util datasource import --input-dir ./datasources --replace-existing --dry-run --output-format interactive</code></td></tr><tr><td><strong>比對 (Diff)</strong></td><td><code>grafana-util datasource diff --diff-dir ./datasources</code></td></tr><tr><td><strong>新增 (Add)</strong></td><td><code>grafana-util datasource add --uid &lt;UID&gt; --name &lt;NAME&gt; --type prometheus --datasource-url &lt;URL&gt; --dry-run --table</code></td></tr></tbody></table>
+<table><thead><tr><th>指令</th><th>帶有參數的完整範例</th></tr></thead><tbody><tr><td><strong>盤點 (List)</strong></td><td><code>grafana-util datasource list --all-orgs --table</code> 或 <code>grafana-util datasource list --input-dir ./datasources --table</code></td></tr><tr><td><strong>匯出 (Export)</strong></td><td><code>grafana-util datasource export --output-dir ./datasources --overwrite</code></td></tr><tr><td><strong>匯入 (Import)</strong></td><td><code>grafana-util datasource import --input-dir ./datasources --overwrite --dry-run --output-format interactive</code></td></tr><tr><td><strong>比對 (Diff)</strong></td><td><code>grafana-util datasource diff --diff-dir ./datasources</code></td></tr><tr><td><strong>新增 (Add)</strong></td><td><code>grafana-util datasource add --uid &lt;UID&gt; --name &lt;NAME&gt; --type prometheus --datasource-url &lt;URL&gt; --dry-run --table</code></td></tr></tbody></table>
 <h2 id="操作範例">操作範例</h2>
 <h3 id="1-匯出盤點資產">1. 匯出盤點資產</h3>
 <pre><code># 匯出 data source inventory 與 provisioning 投影。
@@ -1001,7 +1005,7 @@ Exported metadata            -&gt; datasources/export-metadata.json
 Datasource export completed: 3 item(s)</code></pre>
 <h3 id="2-dry-run-匯入預覽">2. Dry-Run 匯入預覽</h3>
 <pre><code># 匯入前先預覽會 create 還是 update。
-grafana-util datasource import --input-dir ./datasources --replace-existing --dry-run --table</code></pre>
+grafana-util datasource import --input-dir ./datasources --overwrite --dry-run --table</code></pre>
 <pre><code># 用唯讀互動式 browser review datasource plan。
 grafana-util datasource plan --input-dir ./datasources --output-format interactive</code></pre>
 <p><strong>範例輸出：</strong></p>

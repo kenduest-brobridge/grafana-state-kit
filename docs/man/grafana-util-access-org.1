@@ -36,7 +36,7 @@ After: one namespace covers inventory, rename, export/import, and deletion with 
 \-\-org\-id, \-\-name, \-\-output\-dir or \-\-diff\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-overwrite, \-\-dry\-run, \-\-with\-users
 .TP
 .B import
-\-\-input\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-replace\-existing, \-\-dry\-run, \-\-yes
+\-\-input\-dir, \-\-local, \-\-run, \-\-run\-id, \-\-overwrite, \-\-backup\-dir, \-\-if\-match, \-\-dry\-run, \-\-json
 .TP
 .B delete
 \-\-org\-id, \-\-name, \-\-prompt, \-\-yes, \-\-json
@@ -54,6 +54,11 @@ if a create, rename, export, import, or delete step fails, confirm the selected 
 if a name\-based lookup returns the wrong org, recheck the exact org id or exact name before retrying
 .IP \(bu 2
 if bundle import or export looks incomplete, confirm you are targeting the expected environment
+.SH IMPORT RECOVERY
+Pass the saved preview with \-\-if\-match @org\-preview.json. If it expires because the input or target changed, review the changes and preview again. Reimporting the backup requires the original target and matching identities. It does not delete new organizations. Added organization memberships remain in place.
+.EX
+grafana-util access org diff --profile admin --diff-dir ./before
+.EE
 .SH EXAMPLES
 .PP
 List live or local Grafana organizations, create, modify, export, import, diff, or delete Grafana organizations.

@@ -12,7 +12,7 @@ Use this when you have a local export tree for dashboards that are owned by Graf
 .IP \(bu 2
 Before: import is a blind replay step, and you find folder, org, or schema problems only after the live call.
 .IP \(bu 2
-After: import becomes a controlled replay step that can be previewed first with \-\-dry\-run, then executed with clearer intent.
+After: review the proposed overwrites with \-\-overwrite \-\-dry\-run. Remove \-\-dry\-run to write.
 .SH COMMON OPTIONS
 .TP
 .B \-\-input\-dir
@@ -26,14 +26,13 @@ authoritative App Platform destination namespace for resource\-v2 import. Auto m
 .TP
 .B \-\-local, \-\-run, \-\-run\-id
 read the source dashboard lane from the artifact workspace instead of passing \-\-input\-dir.
-.TP
-.B \-\-org\-id, \-\-use\-export\-org, \-\-only\-org\-id, \-\-create\-missing\-orgs
-control cross\-org routing.
+.IP \(bu 2
+\-\-org\-id, \-\-use\-export\-org, \-\-only\-org\-id, \-\-create\-missing\-orgs control cross\-org routing. Creating organizations requires \-\-yes even with \-\-overwrite.
 .TP
 .B \-\-import\-folder\-uid
 force a destination folder UID.
 .TP
-.B \-\-ensure\-folders, \-\-replace\-existing, \-\-update\-existing\-only
+.B \-\-ensure\-folders, \-\-overwrite, \-\-update\-existing\-only
 control import behavior.
 .TP
 .B \-\-require\-matching\-folder\-path, \-\-require\-matching\-export\-org, \-\-strict\-schema, \-\-target\-schema\-version
@@ -68,11 +67,18 @@ if the schema check blocks replay, confirm whether the source tree needs normali
 if resource\-v2 reports that the API is unavailable, verify Grafana serves the v2 /apis endpoint; do not retry the same resource through classic import
 .IP \(bu 2
 if resource\-v2 selects the wrong namespace, pass \-\-resource\-namespace explicitly and review the dry\-run; source metadata.namespace is not authoritative
+.SH IMPORT RECOVERY
+Compare the backup with the live dashboards. Use \-\-ignore\-version to focus on content. restore updates matching dashboards and skips missing UIDs. Check for edits made after the overwrite before using the optional fingerprint. If you also need deleted dashboards, use the following commands to review and recreate missing UIDs.
+.EX
+grafana-util dashboard import ./before --profile dev --missing-only
+# Review the preview before writing.
+grafana-util dashboard import ./before --profile dev --missing-only --yes
+.EE
 .SH EXAMPLES
 .PP
 Import classic dashboard JSON or native dashboard schema v2 resource JSON through the matching Grafana API.
 .EX
-grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run
+grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run --backup-dir ./before --json > preview.json
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

@@ -1,16 +1,39 @@
 # datasource import
 
-即使 `datasource diff` 顯示內容相同，使用 `--replace-existing` 仍可能增加 Grafana 資料來源版本。設定一致且不需輪替密碼時，可略過更新。匯出檔無法核對機密值。
+匯入預設只預覽。使用 `--yes` 寫入時會保護既有項目。`--overwrite` 會直接寫入，包含更新既有項目。若只想預覽覆寫結果，請用 `--overwrite --dry-run`。
+
+即使 `datasource diff` 顯示內容相同，使用 `--overwrite` 仍可能增加 Grafana 資料來源版本。設定一致且不需輪替密碼時，可略過更新。匯出檔無法核對機密值。
 
 批次寫入中斷時，標準錯誤會列出已收到成功回應的項目、停止位置及後續未嘗試數量。先讀回停止的那筆，再決定是否重試。
-回復時複製原始匯出目錄，在副本只保留需回復的資料來源並同步調整 `datasourceCount`，先用 `--dry-run` 核對。機密需另外提供。計數只涵蓋該組織的預定寫入。
+計數只涵蓋該組織的預定寫入。
 
-目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。以下只做預覽，移除 `--dry-run` 會嘗試寫入。
+目錄可直接指定，也可沿用 `--input-dir`。兩種寫法只能選一種。
 
 ```bash
-# 預覽 dev 的資料來源變更。
-grafana-util datasource import ./datasources --profile dev --dry-run --output-format json
+# 將覆寫預覽存到輸入目錄外。
+grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json > preview.json
 ```
+
+## 覆寫與回復
+
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新前，CLI 會將符合的既有資料來源設定備份到輸入目錄旁的私人目錄 `before-*`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+如需核對預覽後是否有變動，請先檢查 `preview.json`，寫入時再用 `--if-match` 讀取頂層的 `ifMatch`。這項選用檢查不涵蓋機密值，也不能搭配 `--create-missing-orgs`。
+
+```bash
+# 核對後寫入，並指定新的備份目錄。
+grafana-util datasource import ./datasources --profile dev --overwrite --if-match @preview.json --backup-dir ./before
+```
+
+回復時，請在同一目標以清單格式匯入備份根目錄，沿用原本的組織選擇。若備份是依匯出組織分別保存，請保留 `--use-export-org`。寫入前先另存新的預覽。
+
+```bash
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
+```
+
+核對後，保留 `--overwrite`，將 `--dry-run --json > recovery.json` 換成 `--if-match @recovery.json` 寫入。回復不會刪除先前新增的資料來源。若備份中的目標已不存在，或原伺服器、組織或資料來源身分不符，回復會停止。
+
+備份不含密碼或 token。用備份更新時，若未另行提供新值，會保留目標目前的機密值。若匯入一般匯出檔且檔案含有占位符，仍須另外提供所有必要的機密值。
 
 ## 用途
 用 Grafana API 匯入 datasource inventory。
@@ -18,11 +41,21 @@ grafana-util datasource import ./datasources --profile dev --dry-run --output-fo
 ## 何時使用
 當您有本地 dataworkspace package 或 provisioning 樹，想把它推進 Grafana，無論是實際執行或 dry run，都可以使用這個指令。
 
+## 安全復原資料來源備份
+
+先比對備份與 Grafana，再將備份重新匯入原目標。合併匯出時，兩次匯入都要保留 `--use-export-org`。選用的 `--if-match` 不可與 `--create-missing-orgs` 併用。若目標或識別資料不符，復原會中止。現有密碼會保留，先前新增的資料來源也會留下。
+
+```bash
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
+# 先核對預覽再寫入。
+grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json
+```
+
 ## 重點旗標
 - `--input-dir`：inventory 或 provisioning 輸入的來源路徑。
 - `--input-format`：選擇 `inventory` 或 `provisioning`。
-- `--org-id`、`--use-export-org`、`--only-org-id`、`--create-missing-orgs`：控制跨 org 路由。
-- `--replace-existing`、`--update-existing-only`、`--require-matching-export-org`：匯入安全與重整控制。
+- `--org-id`、`--use-export-org`、`--only-org-id`、`--create-missing-orgs` 控制跨組織匯入。建立缺少的組織時，即使已指定 `--overwrite`，仍須加上 `--yes`。
+- `--overwrite`、`--update-existing-only`、`--require-matching-export-org`、`--backup-dir NEW`、`--if-match @preview.json` 控制匯入和回復。
 - `--secret-values`：在匯入時解析佔位秘密值。
 - `--secret-values-file`：從 JSON 檔提供佔位秘密值，供匯入時解析。
 - `--dry-run`、`--table`、`--json`、`--output-format`、`--no-header`、`--output-columns`、`--list-columns`、`--progress`、`--verbose`：預覽與回報控制。若要用唯讀終端機 review，可用 `--output-format interactive`；若想看完整 dry-run 表格欄位，可用 `--output-columns all`。
@@ -31,22 +64,22 @@ grafana-util datasource import ./datasources --profile dev --dry-run --output-fo
 ## 範例
 ```bash
 # 用 Grafana API 匯入 datasource inventory。
-grafana-util datasource import --profile prod --input-dir ./datasources --dry-run --table
+grafana-util datasource import --profile prod --input-dir ./datasources --table
 ```
 
 ```bash
 # live import 前先用互動式畫面 review datasource actions。
-grafana-util datasource import --profile prod --input-dir ./datasources --dry-run --output-format interactive
+grafana-util datasource import --profile prod --input-dir ./datasources --output-format interactive
 ```
 
 ```bash
 # 用 Grafana API 匯入 datasource inventory。
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --dry-run --json
+grafana-util datasource import --profile admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --json
 ```
 
 ```bash
 # 用 Grafana API 匯入 datasource inventory。
-grafana-util datasource import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./datasources --dry-run --table
+grafana-util datasource import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./datasources --table
 ```
 
 ## 採用前後對照

@@ -1,6 +1,10 @@
 # `grafana-util alert diff`
 
-With `--output-format json`, stdout contains a single JSON document even when all items match.
+For contact points, text and JSON show known field names such as `settings.url` and count other changed keys in `unknownChangedFieldCount`. Each nested header map counts as one field. Neither format prints settings values or custom header names. Identical masks do not establish that secrets match.
+
+Use Classic `raw/` JSON from `alert export` for `alert diff` and `alert import`. Native rule snapshots from `status resource export` are redacted inventories for comparison only. To preview one native rule with `workspace import-resource`, supply a complete resource with its `metadata` and `spec`.
+
+Exit code `0` means all compared items match, `1` means differences (including missing items), and `2` means the comparison failed. In CI, stop on `2` and check stderr before using any output. With `--output-format json`, a completed comparison prints one JSON document.
 
 Pass the directory directly or use `--diff-dir`. Choose one input only.
 
@@ -24,7 +28,7 @@ Compare local alerting export files against live Grafana resources.
 ## Key flags
 
 - `--diff-dir` accepts the complete export or its `raw/` directory.
-- `--output-format json` renders the diff as structured JSON.
+- `--output-format text` is the default. Use `--output-format json` for structured JSON.
 - `--json` remains available as a compatibility flag equivalent to `--output-format json`.
 - `--dashboard-uid-map` and `--panel-id-map` repair linked alert rules during comparison.
 
@@ -32,12 +36,12 @@ Compare local alerting export files against live Grafana resources.
 
 ```bash
 # Compare local alerting export files against live Grafana resources.
-grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw
+grafana-util alert diff ./alerts/raw --profile dev
 ```
 
 ```bash
 # Compare local alerting export files against live Grafana resources.
-grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw --output-format json
+grafana-util alert diff ./alerts/raw --profile dev --output-format json
 ```
 
 ## Related commands

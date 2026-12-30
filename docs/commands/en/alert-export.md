@@ -1,5 +1,7 @@
 # `grafana-util alert export`
 
+Use Classic `raw/` JSON from `alert export` for `alert diff` and `alert import`. Native rule snapshots from `status resource export` are redacted inventories for comparison only. To preview one native rule with `workspace import-resource`, supply a complete resource with its `metadata` and `spec`.
+
 ## Purpose
 
 Export alerting resources into `raw/` JSON files.
@@ -37,12 +39,12 @@ Export alerting resources into `raw/` JSON files.
 
 ```bash
 # Export alerting resources into `raw/` JSON files.
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --overwrite
+grafana-util alert export --profile dev --output-dir ./alerts --overwrite
 ```
 
 ```bash
 # Export alerting resources into `raw/` JSON files.
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --flat
+grafana-util alert export --profile dev --output-dir ./alerts --flat
 ```
 
 ## Related commands

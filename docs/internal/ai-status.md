@@ -1,6 +1,14 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Browser layouts use the shared TUI shell. Check narrow and wide frames, focus, local read-only and modal key labels when changing browser actions.
+- Organization overwrite previews support JSON and @FILE. Imports sync creation intents and acknowledgments to a private journal under the user state directory. Unconfirmed requests need live readback. Use scripts/test-rust-live-create-interruption.py and scripts/test-rust-live-import-recovery.py.
+- Datasource and access imports save matched targets before overwrite. Re-import with the original scope to recover visible state. Verify with scripts/test-rust-live-import-recovery.py and the access and restore scopes in scripts/test-rust-live-grafana.sh.
+- Use scripts/test-rust-live-interruption.py and scripts/test-rust-live-alert-recovery.py for isolated batch fault injection. Readback determines whether a disconnected request landed.
+- Classic contact point updates retain matching masked secrets on the target. A masked value cannot provision a new secret or recover an earlier one.
+- Use import --missing-only to create absent supported objects. Restore skips missing objects. RUST_LIVE_SCOPE=restore checks both paths and rejected writes.
+- Dashboard diff and import default to auto detection. Pin raw on both to compare Classic in mixed backups. Restore remains update-only.
+- Rust imports and restores preview by default. `--yes` executes the default action. Import `--overwrite` writes unless paired with `--dry-run`. Dashboard and alert overwrites automatically back up existing targets. Alert replacements require the preview fingerprint. Native `workspace import-resource` uses `--yes` instead of `--apply`.
 - Legacy rule and template item 404s need a valid collection before reporting absence. Native rule imports use complete objects. Notification resources remain read-only on the App Platform path.
 - Older entry moved to [release-0.14.0-trace-archive.md](archive/release-0.14.0-trace-archive.md).
 - Older entry moved to [ai-status-archive-2026-10-12.md](archive/ai-status-archive-2026-10-12.md).
@@ -21,7 +29,7 @@ Current AI-maintained status only.
 
 - Classic and native v2 support single-file replay and interactive backups. Classic routed backups stage existing organizations before writes and skip empty organizations. Native v2 diff uses the target namespace directly. Recovery is manual.
 
-- Non-interactive single-org Classic and v2 overwrites can use the stderr preview fingerprint with `--if-match`. Classic resolves an implicit org via GET /api/org. History restore accepts `--if-current-version`. Neither guard provides batch rollback.
+- Non-interactive Classic overwrites across existing organizations and single-namespace v2 overwrites can use the JSON `ifMatch` or stderr preview fingerprint with `--if-match`. Classic resolves an implicit org via GET /api/org. History restore accepts `--if-current-version`. Neither guard provides batch rollback.
 
 - Combined import checks indexed paths and declared UIDs before replay. Auto checks all indexed dashboard lanes. Explicit v2 checks only its own lane.
 

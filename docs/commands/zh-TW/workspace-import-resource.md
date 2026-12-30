@@ -4,16 +4,16 @@
 
 如果寫入回應空白或不符合資源格式，即使讀回的設定相符，也無法確認是本次命令寫入。請先核對目標，再重新預覽。
 
-指定一個 Grafana 原生 JSON 檔即可預覽。加上 `--apply` 可建立資源。要更新整份 spec 時，請再指定一個新的備份路徑。
+指定一個 Grafana 原生 JSON 檔即可預覽。加上 `--yes` 可建立資源。要更新整份 spec 時，請再指定一個新的備份路徑。
 
 ## 範例
 ```bash
 # 預覽 region 資源，不寫入。
 grafana-util workspace import-resource region.json --profile lab
 # 將 region 資源寫入 lab。
-grafana-util workspace import-resource region.json --profile lab --apply
+grafana-util workspace import-resource region.json --profile lab --yes
 # 更新前備份現有資源。
-grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json
+grafana-util workspace import-resource region.json --profile lab --yes --backup-file previous.json
 ```
 
 ## 輸入
@@ -36,7 +36,7 @@ Variable 使用 `dashboard.grafana.app/v2`，AlertRule、RecordingRule 與 RuleS
 
 ## 主要旗標
 - `--dry-run`：預設只讀取目標並列出變更欄位名稱。伺服器會在寫入時完成最終驗證。
-- `--apply`：重查目標、寫入一次並讀回。內容相同時跳過寫入。
+- `--yes`：重查目標、寫入一次並讀回。內容相同時跳過寫入。
 - `--backup-file`：更新前保存舊 spec。備份是可能含機密的明文，請放在安全位置。復原時用同一指令預覽備份檔，再套用並另選新備份路徑。
 - `--if-match`：選填。帶入預覽的 fingerprint 可在檔案、目標或版本變動時停止。未指定時按當下重新查到的狀態和檔案中的 UID、版本條件執行。
 
@@ -50,7 +50,7 @@ Variable 使用 `dashboard.grafana.app/v2`，AlertRule、RecordingRule 與 RuleS
 # 預覽從備份還原的結果。
 grafana-util workspace import-resource previous.json --profile lab
 # 還原備份並保存還原前的狀態。
-grafana-util workspace import-resource previous.json --profile lab --apply --backup-file before-restore.json
+grafana-util workspace import-resource previous.json --profile lab --yes --backup-file before-restore.json
 # 預覽從備份還原的結果。
 grafana-util workspace import-resource previous.json --profile lab
 ```

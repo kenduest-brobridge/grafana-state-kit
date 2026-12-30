@@ -11,6 +11,8 @@
 | 想先看本機匯出的 access bundle | [access user](./access-user.md)、[access org](./access-org.md)、[access team](./access-team.md) | 先決定是 live inventory 還是本地 bundle |
 | 想先知道 access bundle 套到 live 會改什麼 | [access plan](./access-plan.md) | 先產生 review plan，再決定是否 import 或 prune |
 
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana 並自動備份符合的既有記錄。預覽覆寫請用 `--overwrite --dry-run`。指紋核對和備份回復範例見[身分與存取管理](../../user-guide/zh-TW/access.md)。
+
 ## 這一頁對應的工作流
 
 | 工作流 | 常用子命令 |

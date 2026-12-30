@@ -11,6 +11,8 @@ Open this page when your task is about the full data source lifecycle rather tha
 
 This page is especially useful when you need to decide whether the next step is inventory, export/import, diff, plan, or a live add/modify/delete action.
 
+On export, `--overwrite` replaces local files. On import, it writes to Grafana and automatically backs up existing matches. Use `--overwrite --dry-run` to preview. See [datasource import](./datasource-import.md) for fingerprint checks and recovery.
+
 ## Workflow lanes
 
 - **Inspect**: types, browse, and list paths for live or local inventory.

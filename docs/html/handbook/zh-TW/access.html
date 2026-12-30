@@ -934,7 +934,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 
 <div class="hero-eyebrow">第 3 部 · 操作面</div><h1><span class="hero-title-main">Access</span></h1><p class="hero-subtitle">身分與存取管理 (Identity &amp; Access)</p>
 
-<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#access-工作流地圖">Access 工作流地圖</a></li><li><a href="#org-管理">org 管理</a></li><li><a href="#使用者與-team-管理">使用者與 team 管理</a></li><li><a href="#service-account-管理">service account 管理</a></li><li><a href="#漂移檢查-diff">漂移檢查 (Diff)</a></li><li><a href="#何時切到指令參考">何時切到指令參考</a></li></ul></section><p>這一章整理 Grafana 的身分與存取資產：org、使用者、team 與 service account。重點是先把人、組織與自動化憑證的生命週期講清楚，再談匯出、同步與回放。 盤點可以直接來自 live Grafana，也可以來自本機匯出的套件；流程本身是一樣的。</p>
+<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#access-工作流地圖">Access 工作流地圖</a></li><li><a href="#回復存取權限匯入前的狀態">回復存取權限匯入前的狀態</a></li><li><a href="#org-管理">org 管理</a></li><li><a href="#使用者與-team-管理">使用者與 team 管理</a></li><li><a href="#service-account-管理">service account 管理</a></li><li><a href="#漂移檢查-diff">漂移檢查 (Diff)</a></li><li><a href="#何時切到指令參考">何時切到指令參考</a></li></ul></section><p>匯入預設只預覽。請用 <code>--overwrite --dry-run</code> 核對新增與更新項目，移除 <code>--dry-run</code> 就會直接寫入。</p>
+<ul><li>只有 <code>team import --yes</code> 可以新增缺少的團隊並略過既有團隊。匯入使用者、組織或服務帳號時，單獨加上 <code>--yes</code> 會報錯。</li><li>匯入使用者或團隊時，請先核對將移除的成員，再用 <code>--overwrite --yes</code> 確認。匯入組織或服務帳號只需加上 <code>--overwrite</code> 即可寫入。</li></ul>
+<p>這一章整理 Grafana 的身分與存取資產：org、使用者、team 與 service account。重點是先把人、組織與自動化憑證的生命週期講清楚，再談匯出、同步與回放。 盤點可以直接來自 live Grafana，也可以來自本機匯出的套件；流程本身是一樣的。</p>
 <p>Access 相關工作最容易被低估，因為它常被看成「新增一個 user」或「刪一個 token」。實際上，每個 user、team、org 與 service account 都在決定誰看得到資料、誰能修改資產、哪個自動化流程可以在半夜替你動 Grafana。這章的目標是讓你在動手前先看懂範圍。</p>
 <p>讀這章時，先問任務影響的是人、團隊、組織邊界，還是機器憑證。接著再決定要做 live 盤點、本機快照、diff，或真的變更。不要從「我有一個 token」開始推導流程；應該從「這次權限變更會影響誰」開始。</p>
 <h2 id="適用對象">適用對象</h2>
@@ -952,6 +954,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Access 子命令要先按「影響誰」分類，而不是按你手上有哪個 token 分類：</p>
 <table><thead><tr><th>任務</th><th>起點</th><th>主要輸入</th><th>主要輸出</th><th>下一步</th></tr></thead><tbody><tr><td>管理 org</td><td><code>access org list/export/import/diff</code></td><td>live Grafana 或 org bundle</td><td>org inventory / dry-run / diff</td><td>import 前 review</td></tr><tr><td>管理 user</td><td><code>access user list/add/modify/delete/export/import/diff</code></td><td>login、org role、bundle</td><td>使用者 inventory 或 mutation 結果</td><td>list / diff 驗證</td></tr><tr><td>管理 team</td><td><code>access team list/export/import/diff</code></td><td>org scope、team bundle</td><td>team 與 members inventory</td><td>dry-run 後 import</td></tr><tr><td>管理 service account</td><td><code>access service-account list/add/modify/delete/export/import/diff</code></td><td>org scope、service account bundle</td><td>automation identity inventory</td><td>token 管理或 diff</td></tr><tr><td>管理 token</td><td><code>access service-account token add/delete/list</code></td><td>service account id/name</td><td>一次性 token secret 或刪除結果</td><td>立即保存 secret / 輪替舊 token</td></tr><tr><td>比對漂移</td><td><code>diff</code> 子命令</td><td>本地 bundle + live Grafana</td><td>變更差異</td><td>修 bundle 或 import</td></tr></tbody></table>
 <p>最重要的判斷是 scope：全域 user、某個 org 裡的 role、team membership、service account 權限與 token lifecycle 是不同層次。不要用能執行 API 的 token 反推它應該能做所有 access 工作。</p>
+<h2 id="回復存取權限匯入前的狀態">回復存取權限匯入前的狀態</h2>
+<p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新使用者、團隊、組織或服務帳號前，CLI 會自動將符合的既有記錄存到輸入目錄旁的私人備份目錄 <code>before-*</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
+<p>以下以團隊為例，先將匯入預覽存到輸入目錄外。</p>
+<pre><code>grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
+<p>請核對目標和成員異動。寫入時可選用 <code>--if-match @preview.json</code>，檢查預覽後是否有變動。使用者、組織與服務帳號都可使用相同的 JSON 預覽流程。</p>
+<pre><code># 核對後寫入團隊變更，並保留原有記錄。
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --if-match @preview.json --backup-dir ./before</code></pre>
+<p>復原時請沿用原本的 profile 和組織，依資源種類選用對應的 <code>diff</code> 和 <code>import</code> 指令。使用者也要沿用原本的 <code>--scope</code>。請將 <code>./before</code> 換成寫入時產生的備份目錄。</p>
+<pre><code>grafana-util access team diff --profile admin --diff-dir ./before
+grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run</code></pre>
+<p>先核對備份後有哪些欄位被修改。若找不到原有記錄或名稱已變更，請先查明原因。備份只包含當時符合的記錄，因此 <code>extra-live</code> 可能包含其他團隊。若備份中的成員名單全空，<code>diff</code> 會略過成員比對。即使沒有差異，也要從匯入預覽確認是否會移除成員。</p>
+<p>核對後移除 <code>--dry-run</code> 即可重新匯入。若要核對指紋，請使用本次復原預覽的新指紋。移除團隊成員仍須加上 <code>--yes</code>。復原不會刪除新增的資源或移除後來加入組織的成員，也無法還原密碼和 token。</p>
 <h2 id="org-管理">org 管理</h2>
 <p>需要用 Basic auth 盤點、匯出或回放 org 時，請使用 <code>access org</code>。它的 <code>list</code> 也可以直接讀本機 bundle。</p>
 <h3 id="1-列出匯出與回放-org">1. 列出、匯出與回放 org</h3>
@@ -962,7 +976,7 @@ grafana-util access org list --input-dir ./access-orgs --table</code></pre>
 <pre><code># 把 org inventory 匯出成可重播的本機套件。
 grafana-util access org export --output-dir ./access-orgs</code></pre>
 <pre><code># 匯入前先 dry-run，確認會建立或更新哪些 org。
-grafana-util access org import --input-dir ./access-orgs --dry-run</code></pre>
+grafana-util access org import --input-dir ./access-orgs --overwrite --dry-run</code></pre>
 <p><strong>預期輸出：</strong></p>
 <pre><code>ID   NAME        IS_MAIN   QUOTA
 1    Main Org    true      -
@@ -1004,7 +1018,7 @@ grafana-util access team list --input-dir ./access-teams --table</code></pre>
 <pre><code># 匯出 team 時連成員狀態一起保留。
 grafana-util access team export --output-dir ./access-teams --with-members</code></pre>
 <pre><code># 匯入 team bundle 前先用表格預覽差異。
-grafana-util access team import --input-dir ./access-teams --replace-existing --dry-run --table</code></pre>
+grafana-util access team import --input-dir ./access-teams --overwrite --dry-run --table</code></pre>
 <p><strong>預期輸出：</strong></p>
 <pre><code>ID   NAME           MEMBERS   EMAIL
 10   Platform SRE   5         sre@company.com
@@ -1015,7 +1029,7 @@ Exported team metadata   -&gt; access-teams/export-metadata.json
 LOGIN       ROLE    ACTION   STATUS
 dev-admin   Admin   update   existing
 ops-user    Viewer  create   missing</code></pre>
-<p>匯出時加上 <code>--with-members</code> 才會保留成員狀態；要做可能覆寫的匯入前，先用 <code>--dry-run --table</code> 看一次。</p>
+<p>匯出時加上 <code>--with-members</code> 才會保留成員狀態；要做可能覆寫的匯入前，先用 <code>--overwrite --dry-run --table</code> 看一次。</p>
 <h2 id="service-account-管理">service account 管理</h2>
 <p>service account 是自動化流程常見的基礎元件。它的 inventory 也可以先從本機套件看，不必先碰 live Grafana。</p>
 <p>Service account 是機器身份，不是比較安全的 user shortcut。它應該對應到一個明確的自動化用途，例如 CI deployment、nightly audit 或 incident bot。<code>access service-account</code> 管身份本身；<code>access service-account token</code> 管可用來呼叫 API 的 token。這兩層要分開 review。</p>
@@ -1096,7 +1110,7 @@ No service account differences across 2 service account(s).</code></pre>
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#access-工作流地圖"><span class="toc-label">Access 工作流地圖</span></a></li><li class="toc-level-2"><a href="#org-管理"><span class="toc-label">org 管理</span></a></li><li class="toc-level-3"><a href="#1-列出匯出與回放-org"><span class="toc-label">1. 列出、匯出與回放 org</span></a></li><li class="toc-level-2"><a href="#使用者與-team-管理"><span class="toc-label">使用者與 team 管理</span></a></li><li class="toc-level-3"><a href="#1-新增修改與比對使用者"><span class="toc-label">1. 新增、修改與比對使用者</span></a></li><li class="toc-level-3"><a href="#2-team-盤點與同步"><span class="toc-label">2. team 盤點與同步</span></a></li><li class="toc-level-2"><a href="#service-account-管理"><span class="toc-label">service account 管理</span></a></li><li class="toc-level-3"><a href="#1-列出與匯出-service-account"><span class="toc-label">1. 列出與匯出 service account</span></a></li><li class="toc-level-3"><a href="#2-建立與刪除-token"><span class="toc-label">2. 建立與刪除 token</span></a></li><li class="toc-level-2"><a href="#漂移檢查-diff"><span class="toc-label">漂移檢查 (Diff)</span></a></li><li class="toc-level-2"><a href="#何時切到指令參考"><span class="toc-label">何時切到指令參考</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/access.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#access-工作流地圖"><span class="toc-label">Access 工作流地圖</span></a></li><li class="toc-level-2"><a href="#回復存取權限匯入前的狀態"><span class="toc-label">回復存取權限匯入前的狀態</span></a></li><li class="toc-level-2"><a href="#org-管理"><span class="toc-label">org 管理</span></a></li><li class="toc-level-3"><a href="#1-列出匯出與回放-org"><span class="toc-label">1. 列出、匯出與回放 org</span></a></li><li class="toc-level-2"><a href="#使用者與-team-管理"><span class="toc-label">使用者與 team 管理</span></a></li><li class="toc-level-3"><a href="#1-新增修改與比對使用者"><span class="toc-label">1. 新增、修改與比對使用者</span></a></li><li class="toc-level-3"><a href="#2-team-盤點與同步"><span class="toc-label">2. team 盤點與同步</span></a></li><li class="toc-level-2"><a href="#service-account-管理"><span class="toc-label">service account 管理</span></a></li><li class="toc-level-3"><a href="#1-列出與匯出-service-account"><span class="toc-label">1. 列出與匯出 service account</span></a></li><li class="toc-level-3"><a href="#2-建立與刪除-token"><span class="toc-label">2. 建立與刪除 token</span></a></li><li class="toc-level-2"><a href="#漂移檢查-diff"><span class="toc-label">漂移檢查 (Diff)</span></a></li><li class="toc-level-2"><a href="#何時切到指令參考"><span class="toc-label">何時切到指令參考</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/access.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

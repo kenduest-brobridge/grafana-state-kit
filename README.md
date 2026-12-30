@@ -9,7 +9,7 @@ English | [繁體中文](./README.zh-TW.md)
 
 **List resources, back up a dashboard or compare local files with Grafana.**
 
-With a configured profile, try `grafana-util dashboard list --profile dev` or `grafana-util alert list --profile dev`. Compare a dashboard export with `grafana-util dashboard diff ./dashboards --profile dev`. Use `import --dry-run` to check changes before writing.
+With a configured profile, try `grafana-util dashboard list --profile dev` or `grafana-util alert list --profile dev`. Compare a dashboard export with `grafana-util dashboard diff ./dashboards --profile dev`. Rust imports and restores preview by default. Use `--yes` to execute the default action. Import with `--overwrite` writes immediately, including updates to existing resources. Use `--overwrite --dry-run` to preview those updates.
 
 For batches, the optional review-first workflow uses `workspace preview` to inspect changes and `workspace apply --live` to write a saved plan.
 
@@ -19,20 +19,28 @@ With `GRAFANA_API_TOKEN` set in your shell, save its variable name and preview a
 grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN
 grafana-util dashboard export --profile dev --output-dir ./dashboards
 grafana-util dashboard diff ./dashboards --profile dev
-grafana-util dashboard import ./dashboards --profile dev --replace-existing --dry-run
+grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run
 ```
 
-Use `diff` for content changes, `dashboard plan` for proposed actions and `import --dry-run` to check the exact import. Existing UIDs are protected by default. See `grafana-util dashboard import --help-full` for guarded updates and recovery.
+Use `diff` for content changes, `dashboard plan` for proposed actions and `import` to check the exact import. Existing UIDs are protected by default. See `grafana-util dashboard import --help-full` for guarded updates and recovery.
 
-To update selected dashboards in a terminal, run `grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before`. Review the selection before confirming.
+To update selected dashboards in a terminal, run `grafana-util dashboard import ./dashboards --profile dev --interactive --overwrite --backup-dir ./before`. Review the selection before confirming.
 
-Preview recovery with `grafana-util dashboard restore ./before --profile dev`. Check for later edits before adding `--yes`. Restore only updates existing dashboards. For a revision stored in Grafana, see `grafana-util dashboard history restore --help`.
+Preview updates to existing dashboards with `grafana-util dashboard restore ./before --profile dev`. To recreate only missing dashboards, preview `grafana-util dashboard import ./before --profile dev --missing-only`. Check the selection before adding `--yes`. For a revision stored in Grafana, see `grafana-util dashboard history restore --help`.
 
-For one dashboard, export with `grafana-util dashboard export --profile dev --dashboard-uid cpu --output-dir ./one`. Compare with `grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev` and preview with `grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run`. For a mixed backup, use `grafana-util dashboard diff ./dashboards --input-format auto --profile dev`.
+For `dashboard diff`, `alert diff` and `datasource diff`, exit code `0` means a match, `1` means differences and `2` means the comparison failed.
 
-Check `selected=` on stderr. For directories, diff defaults to raw and import defaults to auto. For mixed backups use `--input-format auto` on both commands unless importing with Classic options such as `--ensure-folders`. In that case use `--input-format raw` on both.
+For one dashboard, export with `grafana-util dashboard export --profile dev --dashboard-uid cpu --output-dir ./one`. Compare with `grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev` and preview with `grafana-util dashboard import ./one/share/cpu.classic.json --profile dev`.
 
-For pending single-org changes, the overwrite preview above prints a command with `--if-match` and `--backup-dir` to stderr. Check the destination and run it in the same shell after review. Prefer `--token-env` or `--password-env` for scripts. Saving a plaintext credential prints a warning.
+Dashboard diff and import detect files and directories automatically. Check `selected=` on stderr. A mixed backup can now compare native v2 instead of Classic. To keep Classic or use `--ensure-folders`, pass `--input-format raw` to both commands.
+
+On export, `--overwrite` replaces local files. On import it writes to Grafana. Check the destination before running it. The CLI reports the server and scope on stderr. Dashboard, datasource and access overwrites can use `--if-match` to detect changes since preview. Alert overwrites require it.
+
+To recover datasource or access changes, preview the saved `before-*` directory with the same import command, target and scope using `--overwrite --dry-run`. Remove `--dry-run` to write. Recovery covers existing resources and visible settings only. It cannot undo new creations or restore previous secret values. Treat backup directories as sensitive. See [datasources](docs/commands/en/datasource-import.md) and [team access](docs/commands/en/access-team.md).
+
+For pending single-org changes, the overwrite preview prints a command with `--if-match` to stderr. Check the destination before running it. To keep backups outside the project, choose a new path such as `--backup-dir "$HOME/dashboards-before"`. After an interruption, check the backup and live state before retrying. Prefer `--token-env` or `--password-env` for scripts. Saving a plaintext credential prints a warning.
+
+Keep passwords and tokens out of command arguments and scripts. To move alerts, preview a Classic bundle with `grafana-util alert import ./alerts --profile dev --overwrite --dry-run --json > preview.json`. Review the file, then use `--if-match @preview.json` in place of `--dry-run --json > preview.json`. See [alert import](./docs/commands/en/alert-import.md) and [alert restore](./docs/commands/en/alert-restore.md) for backup and recovery.
 
 Developer note:
 

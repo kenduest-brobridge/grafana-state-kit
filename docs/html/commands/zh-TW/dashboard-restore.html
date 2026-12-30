@@ -951,19 +951,20 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </section>
 <h2 id="用途">用途</h2>
 <p><code>grafana-util dashboard restore ./before --profile dev</code> 預覽現有面板的更新，目標缺少的 UID 會略過。要還原 Grafana 內的某個歷史版本，請看 <a href="dashboard-history.html">dashboard history</a>。</p>
+<p>若只要補回缺少的面板，先用 <code>grafana-util dashboard import ./before --profile dev --missing-only</code> 預覽，核對後再加 <code>--yes</code>。既有 UID 會略過。</p>
 <h2 id="何時使用">何時使用</h2>
 <p>要復原先前覆寫的面板，可指定 Classic 或原生 v2 檔案或目錄。寫入前先核對後續編輯。</p>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--dry-run</code> 只預覽，也是預設行為。用 <code>--json</code> 取得機器可讀的預覽。</li><li><code>--yes</code> 只寫入現有面板。</li><li><code>--if-match</code> 要求單一組織的預覽指紋相符。</li><li><code>--backup-dir</code> 在寫入前儲存現有面板。</li><li><code>--use-export-org</code> 使用 Basic auth 將 Classic 備份還原至既有組織。</li></ul>
+<ul><li><code>--output-format</code> 可選 table（預設）、text 或 json，也可用 <code>--json</code>。一個或多個既有組織的 JSON 預覽會在頂層 <code>ifMatch</code> 回傳與標準錯誤輸出相同的指紋。</li><li><code>--yes</code> 只寫入現有面板。</li><li><code>--if-match @preview.json</code> 可選用，會讀取頂層 <code>ifMatch</code> 比對整批選取項目。也可直接傳入 SHA-256 指紋。</li><li>覆寫前會在輸入路徑或所屬匯出目錄（含索引）旁自動建立獨立的 <code>before-*</code> 私人備份目錄。可用 <code>--backup-dir</code> 自訂位置。預覽不建立備份。</li><li><code>--use-export-org</code> 使用 Basic auth 將 Classic 備份還原至既有組織。</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util dashboard restore ./before --profile dev
-# 核對預覽後，先將指紋存入 FINGERPRINT 再執行。
-grafana-util dashboard restore ./before --profile dev --if-match &quot;$FINGERPRINT&quot; --backup-dir ./current --yes
+<pre><code>grafana-util dashboard restore ./before --profile dev --json &gt; preview.json
+# 將 preview.json 存在輸入目錄外，核對後再寫入。
+grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir &quot;$HOME/dashboards-current&quot; --yes
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code></pre>
 <h2 id="失敗檢查">失敗檢查</h2>
-<p>此捷徑沿用 <code>import --update-existing-only</code>，未加 <code>--yes</code> 時只預覽。預覽列出的等效 import 指令一經執行就會寫入。多組織備份請用 Basic auth 執行 <code>grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code>，核對組織後再加上 <code>--yes</code>。還原不會刪除新面板、重建資料夾或復原權限。</p>
-<p>指定 <code>--resource-namespace</code> 時限定原生 v2，無法使用時停止。Classic 可搭配 Basic auth 和 <code>--org-id</code> 指定單一組織。要建立缺少的面板，請使用 <code>import</code>。</p>
-<p>指紋不符時請重新預覽。</p>
+<p>此捷徑沿用 <code>import --update-existing-only</code>，未加 <code>--yes</code> 時只預覽。執行預覽列出的 import 指令前，先確認是否含 <code>--yes</code>。多組織備份請用 Basic auth 執行 <code>grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code>，核對組織後再加上 <code>--yes</code>。還原不會刪除新面板、重建資料夾或復原權限。</p>
+<p>指定 <code>--resource-namespace</code> 時限定原生 v2，無法使用時停止。Classic 可搭配 Basic auth 和 <code>--org-id</code> 指定單一組織。</p>
+<p>中斷後請在相同目標分別比對輸入與備份。Classic 可用 <code>dashboard diff --ignore-version</code> 比對內容，重試前仍須核對線上版本。斷線的請求可能已寫入，強制終止也可能沒有摘要。</p>
 
 </article>
 <aside class="sidebar">

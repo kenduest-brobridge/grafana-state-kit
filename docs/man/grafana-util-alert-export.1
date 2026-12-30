@@ -42,7 +42,7 @@ If the bundle looks incomplete, verify token scope or switch to a profile with b
 .PP
 Export alerting resources into raw/ JSON files.
 .EX
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --overwrite
+grafana-util alert export --profile dev --output-dir ./alerts --overwrite
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

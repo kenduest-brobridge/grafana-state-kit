@@ -66,7 +66,7 @@ jsonnet dashboards/cpu.jsonnet | grafana-util dashboard review --input - --outpu
 
 ```bash
 # Publish one generated dashboard from standard input.
-jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --replace-existing
+jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --overwrite
 ```
 
 If you are editing one local draft repeatedly, use `dashboard publish --watch` with a file path instead of `--input -`. Watch mode reruns publish or dry-run after each stabilized save and keeps watching even if one iteration fails validation or the API call.
@@ -97,6 +97,7 @@ When you are trying to recover a known-good dashboard version, use the history l
 - [dashboard history](../../commands/en/dashboard-history.md)
 - `dashboard history list` shows the recent revisions for one dashboard UID.
 - `grafana-util dashboard restore ./before --profile dev` previews updates from a local backup. Check for later edits before adding `--yes`. Missing dashboards are skipped.
+- Import and restore automatically back up dashboards before overwriting them. Use `--backup-dir ./before` to choose a new location. Save previews outside the input. For import, review `--overwrite --dry-run --json > preview.json`, then replace those options with `--overwrite --if-match @preview.json` to write. For restore, preview with `--json > preview.json` and replace it with `--yes --if-match @preview.json` after review.
 - `dashboard history restore` copies one historical version forward as a new latest Grafana revision entry. Use `grafana-util dashboard history restore --help-full` for all connection options.
 - `dashboard history export` writes a reusable revision-history artifact for review or CI.
 
@@ -111,7 +112,7 @@ Use the dashboard area for estate-level governance:
 - **Structured Export**: Move dashboards between environments with dedicated "lanes".
 - **Deep Inspection**: Inspect queries and datasource dependencies offline.
 - **Drift Review**: Compare staged files against live Grafana before applying.
-- **Controlled Mutation**: Import or delete dashboards with mandatory dry-runs.
+- **Preview changes**: Use `--overwrite --dry-run` to review import updates. Removing `--dry-run` writes immediately.
 
 ---
 
@@ -142,11 +143,11 @@ grafana-util dashboard export --profile dev --output-dir ./dashboards
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
 ```
 
-For a noninteractive move to one organization, map fixed datasource UIDs explicitly. This Classic preview restores folder placement from the index. Review the result before removing `--dry-run`. Change the owning source for file-provisioned or Git Sync dashboards.
+For a move to one organization, map fixed datasource UIDs explicitly. Add `--interactive` to review the mapped dashboards in the terminal. This Classic preview restores folder placement from the index. After review, keep `--overwrite` and remove `--dry-run` to write. Change the owning source for file-provisioned or Git Sync dashboards.
 
 ```bash
 # Preview folder placement and UID mapping before replacing dashboards.
-grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --replace-existing --dry-run
+grafana-util dashboard import ./dashboards --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --overwrite --dry-run
 ```
 
 Repeat the same preview to check for `no_change`. For Classic and native v2 dashboards, pass the same `--map-datasource OLD=NEW` to `dashboard diff` to compare the mapped copy in memory. A single file is detected automatically. For mixed directories use `--input-format auto` on both commands. If import uses Classic options like `--ensure-folders`, use `--input-format raw` on both. For Classic, `--ignore-version` skips only the top-level revision. Folder and query changes remain visible.
@@ -283,8 +284,8 @@ This chapter helps you choose the workflow. Once you know which command you need
 | **Export** | `grafana-util export dashboard --output-dir ./dashboards --overwrite --progress` |
 | **Export + History** | `grafana-util export dashboard --output-dir ./dashboards --include-history --overwrite --progress` |
 | **Raw to Prompt** | `grafana-util dashboard convert raw-to-prompt --input-dir ./dashboards/raw --output-dir ./dashboards/prompt --overwrite --progress` |
-| **Import** | `grafana-util dashboard import --input-dir ./dashboards/raw --replace-existing --dry-run --table` |
-| **Diff** | `grafana-util dashboard diff --input-dir ./dashboards/raw --input-format raw` |
+| **Import** | `grafana-util dashboard import ./dashboards/raw --profile dev --overwrite --dry-run --table` |
+| **Diff** | `grafana-util dashboard diff ./dashboards/raw --profile dev --input-format raw` |
 | **Dependencies** | `grafana-util dashboard dependencies --input-dir ./dashboards/raw --input-format raw --output-format text` |
 | **Delete** | `grafana-util dashboard delete --uid <UID> --url <URL> --basic-user admin --basic-password admin` |
 | **Variables** | `grafana-util dashboard variables --dashboard-uid cpu --profile dev --output-format table` |
@@ -315,7 +316,7 @@ Exporting dashboard 7/7: two-prom-query-smoke
 Always confirm the destination action before mutation.
 ```bash
 # Always confirm the destination action before mutation.
-grafana-util dashboard import --input-dir ./dashboards/raw --dry-run --table
+grafana-util dashboard import ./dashboards/raw --profile dev --dry-run --table
 ```
 **Output Excerpt:**
 ```text
@@ -333,7 +334,7 @@ subfolder-chain-smoke  missing      create  Platform / Team / Apps / Prod  ./das
 Compare your local provisioning files against live state.
 ```bash
 # Compare your local provisioning files against live state.
-grafana-util dashboard diff --input-dir ./dashboards/provisioning --input-format provisioning
+grafana-util dashboard diff ./dashboards/provisioning --profile dev --input-format provisioning
 ```
 **Output Excerpt:**
 ```text

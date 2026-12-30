@@ -934,7 +934,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 
 <div class="hero-eyebrow">第 5 部 · 參考與排錯</div><h1><span class="hero-title-main">實戰錦囊</span></h1><p class="hero-subtitle">實戰錦囊與最佳實踐</p>
 
-<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#錦囊-1跨環境搬移面板">錦囊 1：跨環境搬移面板</a></li><li><a href="#錦囊-2匯入前的依賴性盤點">錦囊 2：匯入前的依賴性盤點</a></li><li><a href="#錦囊-3批次加標籤或更名-surgical-patching">錦囊 3：批次加標籤或更名 (Surgical Patching)</a></li><li><a href="#錦囊-4驗證告警路由邏輯">錦囊 4：驗證告警路由邏輯</a></li><li><a href="#專家建議">專家建議</a></li></ul></section><p>本章整理幾個真的會用到的 Grafana 維運配方。重點不只是指令本身，而是什麼時候該用、成功長什麼樣、失敗先查哪裡。</p>
+<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#處理中斷的匯入與復原">處理中斷的匯入與復原</a></li><li><a href="#錦囊-1跨環境搬移面板">錦囊 1：跨環境搬移面板</a></li><li><a href="#錦囊-2匯入前的依賴性盤點">錦囊 2：匯入前的依賴性盤點</a></li><li><a href="#錦囊-3批次加標籤或更名-surgical-patching">錦囊 3：批次加標籤或更名 (Surgical Patching)</a></li><li><a href="#錦囊-4驗證告警路由邏輯">錦囊 4：驗證告警路由邏輯</a></li><li><a href="#專家建議">專家建議</a></li></ul></section><p>本章整理幾個真的會用到的 Grafana 維運配方。重點不只是指令本身，而是什麼時候該用、成功長什麼樣、失敗先查哪裡。</p>
 <p>請把每個錦囊當成一個小型案例讀。先看問題是否符合你的現場，再確認「適合什麼時候用」是否吻合，最後才執行命令。命令是案例的最後一步，不是整個案例本身。</p>
 <h2 id="適用對象">適用對象</h2>
 <ul><li>想快速套用既有維運做法的人</li><li>需要把 dashboard、alert、access 的常見操作做成標準套路的人</li><li>想先看成功判準與失敗檢查點的人</li></ul>
@@ -946,18 +946,56 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <ul><li>你可以直接照著範例走，而且知道第一步哪裡是安全的。</li><li>你看得懂什麼結果代表工作流真的成功。</li><li>你也知道哪一種失敗應該先停下來，不要直接碰 live。</li></ul>
 <h2 id="失敗時先檢查">失敗時先檢查</h2>
 <ul><li>如果錦囊假設的 source lane 不對，先停下來調整，不要繼續。</li><li>如果輸出或預覽跟你想要的結果不同，先檢查 staged input，再決定要不要動 live。</li><li>如果這個範例對你的任務還是太薄，請改看指令參考取得精確旗標。</li></ul>
+<h2 id="處理中斷的匯入與復原">處理中斷的匯入與復原</h2>
+<h3 id="何時需要-yes">何時需要 --yes</h3>
+<p>一般匯入預設預覽。加上 <code>--overwrite</code> 直接新增或更新，加上 <code>--overwrite --dry-run</code> 只看覆寫計畫。告警覆寫仍須提供 <code>--if-match</code>。</p>
+<table><thead><tr><th>操作</th><th>何時加 <code>--yes</code></th></tr></thead><tbody><tr><td>Dashboard、Alert、Datasource 匯入</td><td>只新增時使用。Dashboard 和 Datasource 跨組織建立新組織時也需要</td></tr><tr><td>Dashboard、Alert 還原</td><td>確認要寫入。只還原仍存在的項目</td></tr><tr><td>Access team</td><td>單用只建缺少的團隊。需移除成員時用 <code>--overwrite --yes</code></td></tr><tr><td>Access user</td><td>只有移除團隊成員時才搭配 <code>--overwrite</code> 使用</td></tr><tr><td>Access org、service-account</td><td>直接用 <code>--overwrite</code>。不可單用 <code>--yes</code></td></tr></tbody></table>
+<h3 id="中斷後核對新增紀錄">中斷後核對新增紀錄</h3>
+<p>第一次新增前，stderr 會列出私有紀錄檔 <code>grafana-created-*.jsonl</code>。它位於 <code>$XDG_STATE_HOME/grafana-util/imports/</code>，未設定時使用 <code>~/.local/state/grafana-util/imports/</code>。成功後只會清除本次紀錄。若無法安全寫入意圖，就不送出該筆新增。</p>
+<p>按 <code>op</code> 配對同一筆操作。只有 <code>intent</code> 表示結果未知，可能尚未送出，也可能已經生效。看到 <code>confirmed</code> 表示已收到成功回應。先用原設定檔和組織查詢線上資源，依 UID 或 <code>row:2</code> 等序號對照原匯入資料，再決定是否重試或清理。保留原始輸入順序。寫入前重查不能鎖住其他操作者。</p>
+<p>若出現 <code>(path omitted) route=…</code>，請比對同一站點過去的寫入摘要和紀錄檔。短碼可區分同主機的子路徑，不含帳密或查詢參數，不能代替核對完整設定檔。</p>
+<h3 id="檢查狀態並比對備份">檢查狀態並比對備份</h3>
+<p>匯入中斷後不會自動回滾。覆寫匯入在修改已比對的既有紀錄前，會先把先前狀態備份到私有的 <code>before-*</code> 同層目錄或新的 <code>--backup-dir ./before</code> 路徑。請先將該備份與線上 Grafana 比對。面板、告警與資料來源的 <code>diff</code> 在相符時回傳結束代碼 <code>0</code>，有變更時回傳 <code>1</code>，發生錯誤時回傳 <code>2</code>。Access 的 user、team、org 與 service-account 都有 <code>diff</code>。比對完成即回傳 <code>0</code>，即使有差異也一樣，錯誤回傳 <code>1</code>。請讀取差異內容，再用匯入預覽確認會寫入哪些項目。以下按備份類型選一行執行。</p>
+<pre><code>grafana-util dashboard diff ./before --profile dev --ignore-version
+grafana-util alert diff ./before --profile dev
+grafana-util datasource diff ./before --profile dev</code></pre>
+<h3 id="決定重試或復原">決定重試或復原</h3>
+<p>所有匯入預設皆為預覽，加上 <code>--overwrite</code> 才會直接寫入。先重新預覽原始匯入，確認不會覆蓋其他人的修改再重試。若線上紀錄出現非預期變更而需回到先前狀態，請改以 <code>./before</code> 進行復原。面板與告警使用 <code>restore</code> 復原既有紀錄，支援的遺失資源則先以 <code>import --missing-only</code> 預覽後再確認重建。資料來源與存取資源沒有 <code>restore</code> 指令，建議先以 <code>--overwrite --dry-run</code> 預覽再執行 <code>--overwrite</code> 重新匯入 <code>./before</code>。</p>
+<h3 id="解決漂移衝突">解決漂移衝突</h3>
+<p>每次預覽都應輸出到輸入目錄之外的新檔案，再核對設定檔、組織與預計變更。寫入時 stderr 的目的地摘要只顯示站點，不含 URL 路徑。告警的覆寫匯入與還原必須提供 <code>--if-match</code>，面板、資料來源與存取資源則為選填。若 <code>--if-match</code> 拒絕過期摘要，或復原因目標不相符與識別不存在而中止，請重新比對並檢視線上變更，產生新的預覽後再寫入。</p>
+<pre><code>grafana-util dashboard restore ./before --profile dev --json &gt; dashboard-recovery.json
+# 先核對面板預覽再寫入。
+grafana-util dashboard restore ./before --profile dev --yes --if-match @dashboard-recovery.json
+
+# 告警備份另用以下流程。
+grafana-util alert restore ./before --profile dev --json &gt; recovery.json
+# 先核對預覽再寫入。
+grafana-util alert restore ./before --profile dev --yes --if-match @recovery.json
+
+# 資料來源備份另用以下流程。
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; ds-recovery.json
+# 先核對預覽再寫入。
+grafana-util datasource import ./before --profile dev --overwrite --if-match @ds-recovery.json</code></pre>
+<h3 id="復原團隊成員">復原團隊成員</h3>
+<p>請在原組織匯入 Access 團隊備份，並比對預覽與線上名單。寫入摘要若出現 <code>(path omitted)</code>，表示網址路徑已隱藏。同一主機有多套 Grafana 時，請先核對設定檔的完整路徑。多人操作或自動化時建議使用指紋。</p>
+<pre><code>grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; recovery.json
+# 確認要移除的成員後才加 --yes。
+grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes</code></pre>
+<p>沒有移除成員時可省略 <code>--yes</code>。其他備份請參閱<a href="../../commands/zh-TW/access-user.html">使用者</a>、<a href="../../commands/zh-TW/access-org.html">組織</a>和<a href="../../commands/zh-TW/access-service-account.html">服務帳戶</a>。</p>
+<h3 id="驗證結果與機密資料">驗證結果與機密資料</h3>
+<p>復原不會移除新建立的紀錄，也不會還原資料來源機密或服務帳戶權杖。資料來源復原會保留現有機密，組織範圍的使用者復原不含 Team Admin 角色，且移除團隊成員須先核對受影響成員再加 <code>--yes</code>。請讀取 <code>diff</code> 內容核對殘留差異，尤其是 Access。</p>
 <h2 id="錦囊-1跨環境搬移面板">錦囊 1：跨環境搬移面板</h2>
 <p>CLI 搬移請使用 Classic 匯出目錄，<code>prompt/</code> 檔案供 Grafana 網頁匯入。以下假設已設定 <code>dev</code> 和 <code>stage</code> 兩個 profile。切換環境時，請明確指定目的端。</p>
 <pre><code>grafana-util dashboard export --profile dev --output-dir ./dev-assets
 grafana-util dashboard import ./dev-assets --profile stage --dry-run</code></pre>
-<p>核對目的端、面板 UID 和資料夾後，移除 <code>--dry-run</code> 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 <code>--output-dir</code>，匯入則指定 <code>./dashboards</code>。若要保留每次備份，請使用不同目錄。</p>
+<p>核對目的端、面板 UID 和資料夾後，將 <code>--dry-run</code> 換成 <code>--yes</code> 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 <code>--output-dir</code>，匯入則指定 <code>./dashboards</code>。若要保留每次備份，請使用不同目錄。</p>
 <h3 id="資料夾或資料來源-uid-不同時">資料夾或資料來源 UID 不同時</h3>
 <p>以下範例會沿用來源資料夾結構，並把來源 UID 對應到已核對的目標 UID。面板都要放進 General 時可省略 <code>--ensure-folders</code>，UID 相同時可省略 <code>--map-datasource</code>。</p>
 <pre><code>grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run</code></pre>
 <p>寫入時沿用相同選項。若使用混合格式備份且要保留 Classic 資料夾，比對與匯入都指定 <code>--input-format raw</code>，並從標準錯誤輸出的 <code>selected=</code> 確認格式。另需比對內容時，可執行 <code>grafana-util dashboard diff ./dev-assets --profile stage --map-datasource prom-dev=prom-stage</code>。</p>
 <h3 id="更新既有面板">更新既有面板</h3>
 <p>備份後印出的復原預覽指令會保留原本指定的目的端 <code>--profile</code>。執行前請核對目標，沿用同一份設定檔和連線覆寫參數。指令會省略網址和憑證。</p>
-<p>預覽時加上 <code>--replace-existing --backup-dir ./before --dry-run</code>。核對預覽列出的 <code>--if-match</code> 指令後再執行。要復原覆寫，先用 <code>grafana-util dashboard restore ./before --profile stage</code> 預覽，確認目的端及後續編輯後再加上 <code>--yes</code>。還原會跳過已不存在的面板。要重建已刪除的面板，請從原始備份選取該面板，先做匯入預覽。</p>
+<p>預覽時加上 <code>--overwrite --backup-dir ./before --dry-run</code>。核對預覽列出的 <code>--if-match</code> 指令後再執行。要復原覆寫，先用 <code>grafana-util dashboard restore ./before --profile stage</code> 預覽，確認目的端及後續編輯後再加上 <code>--yes</code>。還原會跳過已不存在的面板。要重建已刪除的面板，請從原始備份選取該面板，先做匯入預覽。</p>
 <h2 id="錦囊-2匯入前的依賴性盤點">錦囊 2：匯入前的依賴性盤點</h2>
 <p><strong>問題描述</strong>：dashboard 匯入成功了，但 panel 因缺少 data source 而全部壞掉。</p>
 <p><strong>採用前</strong>：你常常要等匯入完成後，才知道某些 panel 根本接不到需要的 data source。</p>
@@ -982,7 +1020,7 @@ for file in ./dashboards/raw/*.json; do
 done
 
 # replay 前先 dry-run，確認不會直接改 live dashboard。
-grafana-util dashboard import --input-dir ./dashboards/raw --replace-existing --dry-run --table</code></pre>
+grafana-util dashboard import ./dashboards/raw --profile dev --overwrite --dry-run --table</code></pre>
 <p><strong>適合什麼時候用</strong>：修改是本機、機械式，而且可以清楚 review 的結構調整時。</p>
 <p><strong>不適合什麼時候用</strong>：如果 patch 邏輯太複雜、已經看不出風險，或它其實依賴 live discovery，就不該只用單純迴圈硬改。</p>
 <p><strong>成功判準</strong>：</p>
@@ -1011,7 +1049,7 @@ grafana-util alert preview-route \
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#錦囊-1跨環境搬移面板"><span class="toc-label">錦囊 1：跨環境搬移面板</span></a></li><li class="toc-level-3"><a href="#資料夾或資料來源-uid-不同時"><span class="toc-label">資料夾或資料來源 UID 不同時</span></a></li><li class="toc-level-3"><a href="#更新既有面板"><span class="toc-label">更新既有面板</span></a></li><li class="toc-level-2"><a href="#錦囊-2匯入前的依賴性盤點"><span class="toc-label">錦囊 2：匯入前的依賴性盤點</span></a></li><li class="toc-level-2"><a href="#錦囊-3批次加標籤或更名-surgical-patching"><span class="toc-label">錦囊 3：批次加標籤或更名 (Surgical Patching)</span></a></li><li class="toc-level-2"><a href="#錦囊-4驗證告警路由邏輯"><span class="toc-label">錦囊 4：驗證告警路由邏輯</span></a></li><li class="toc-level-2"><a href="#專家建議"><span class="toc-label">專家建議</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/recipes.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#處理中斷的匯入與復原"><span class="toc-label">處理中斷的匯入與復原</span></a></li><li class="toc-level-3"><a href="#何時需要-yes"><span class="toc-label">何時需要 --yes</span></a></li><li class="toc-level-3"><a href="#中斷後核對新增紀錄"><span class="toc-label">中斷後核對新增紀錄</span></a></li><li class="toc-level-3"><a href="#檢查狀態並比對備份"><span class="toc-label">檢查狀態並比對備份</span></a></li><li class="toc-level-3"><a href="#決定重試或復原"><span class="toc-label">決定重試或復原</span></a></li><li class="toc-level-3"><a href="#解決漂移衝突"><span class="toc-label">解決漂移衝突</span></a></li><li class="toc-level-3"><a href="#復原團隊成員"><span class="toc-label">復原團隊成員</span></a></li><li class="toc-level-3"><a href="#驗證結果與機密資料"><span class="toc-label">驗證結果與機密資料</span></a></li><li class="toc-level-2"><a href="#錦囊-1跨環境搬移面板"><span class="toc-label">錦囊 1：跨環境搬移面板</span></a></li><li class="toc-level-3"><a href="#資料夾或資料來源-uid-不同時"><span class="toc-label">資料夾或資料來源 UID 不同時</span></a></li><li class="toc-level-3"><a href="#更新既有面板"><span class="toc-label">更新既有面板</span></a></li><li class="toc-level-2"><a href="#錦囊-2匯入前的依賴性盤點"><span class="toc-label">錦囊 2：匯入前的依賴性盤點</span></a></li><li class="toc-level-2"><a href="#錦囊-3批次加標籤或更名-surgical-patching"><span class="toc-label">錦囊 3：批次加標籤或更名 (Surgical Patching)</span></a></li><li class="toc-level-2"><a href="#錦囊-4驗證告警路由邏輯"><span class="toc-label">錦囊 4：驗證告警路由邏輯</span></a></li><li class="toc-level-2"><a href="#專家建議"><span class="toc-label">專家建議</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/recipes.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

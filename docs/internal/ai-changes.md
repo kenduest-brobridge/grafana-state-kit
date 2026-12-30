@@ -1,6 +1,19 @@
 # ai-changes.md
 
 Current AI change log only.
+- Updated terminal browsers and status overview with adaptive panes, read-only controls, cell-aware truncation and centered search.
+- Moved creation journals out of temporary storage, paired intents and confirmations by operation, and added a route identifier for hidden URL paths.
+- Added organization JSON previews, creation receipts and pre-write drift checks. Verify with scripts/test-rust-live-import-recovery.py.
+- Added private recovery copies and optional preview fingerprints for datasource and access imports. Import summaries distinguish the remote destination from local output.
+- Replaced the Rust replacement flag with `--overwrite` for direct writes. Use `--overwrite --dry-run` for previews. Restore still requires `--yes`.
+- Added read-only recovery suggestions, mixed alert creation guidance, field-level contact comparisons and a final visible-state check before contact PUT.
+- Guarded Classic contact point writes in alert import, restore and workspace live apply. Text diff now hides integration settings.
+- Added create-only recovery for missing dashboards and alerts, scoped rule lookup reuse to previews, and aligned dashboard, alert and datasource diff exit codes.
+- Dashboard directory diff shares import format detection. Restore reports a read-only import preview for missing dashboards and alerts.
+- Added update-only alert restore, shared preview JSON fingerprint input, and automatic backup locations for dashboard and alert overwrites.
+- Native v2 interactive imports write the selected subset. Routed Classic previews bind existing organizations to one fingerprint. Dashboard backups verify staged bytes before publication.
+- Dashboard previews now include the available fingerprint in JSON. Overwrites warn once about missing protections. Interactive imports review mapped datasource references before writing.
+- Aligned Rust import and restore confirmation, added Classic alert overwrite checks and backups, and split daily and full help for dashboard restore and alert import/diff.
 - Shared the live alert comparison reader with direct diff and checked provisioning collection availability before interpreting missing rule or template details. Kept optional policy handling separate.
 - Older entry moved to [release-0.14.0-trace-archive.md](archive/release-0.14.0-trace-archive.md).
 - Older entry moved to [ai-changes-archive-2026-10-12.md](archive/ai-changes-archive-2026-10-12.md).

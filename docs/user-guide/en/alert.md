@@ -93,6 +93,8 @@ The next step depends on what inventory shows. If you only need to preserve curr
 
 `alert export` writes live Grafana alerting resources into `raw/` JSON. This lane is for backup, migration, comparison, and disaster recovery. It is not the same as desired-state authoring.
 
+Use Classic `raw/` JSON from `alert export` for `alert diff` and `alert import`. Native rule snapshots from `status resource export` are redacted inventories for comparison only. To preview one native rule with `workspace import-resource`, supply a complete resource with its `metadata` and `spec`.
+
 ```bash
 # Export live alert state into a raw bundle.
 grafana-util alert export --profile prod --output-dir ./alerts --overwrite
@@ -100,17 +102,19 @@ grafana-util alert export --profile prod --output-dir ./alerts --overwrite
 
 ```bash
 # Compare the raw bundle with the target Grafana estate.
-grafana-util alert diff --profile prod --diff-dir ./alerts/raw --output-format json
+grafana-util alert diff ./alerts --profile prod --output-format json
 ```
 
 ```bash
 # Dry-run an import before mutating live Grafana.
-grafana-util alert import \
+grafana-util alert import ./alerts \
   --profile prod \
-  --input-dir ./alerts/raw \
-  --replace-existing \
-  --dry-run --json
+  --overwrite \
+  --dry-run \
+  --json > preview.json
 ```
+
+Save the preview outside the input. Review `preview.json`, then replace `--dry-run --json > preview.json` with `--if-match @preview.json`. Keep `--overwrite` to write. No additional `--yes` is needed. The CLI reads the top-level `ifMatch` and backs up existing resources before overwriting them. Use `--backup-dir ./alerts-before` for a custom location. Preview [alert restore](../../commands/en/alert-restore.md) with that backup to recover existing resources. Keep secrets separately because the backup cannot recover redacted values.
 
 If rules are linked to dashboards or panels and the target environment uses different dashboard UIDs or panel IDs, prepare `--dashboard-uid-map` and `--panel-id-map` before diff / import / plan.
 
@@ -219,6 +223,7 @@ This chapter explains the workflow. Once you know the subcommand, open the comma
 - [alert list-templates](../../commands/en/alert-list-templates.md)
 - [alert export](../../commands/en/alert-export.md)
 - [alert import](../../commands/en/alert-import.md)
+- [alert restore](../../commands/en/alert-restore.md)
 - [alert diff](../../commands/en/alert-diff.md)
 - [alert new-rule](../../commands/en/alert-new-rule.md)
 - [alert add-rule](../../commands/en/alert-add-rule.md)

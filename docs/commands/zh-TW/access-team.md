@@ -1,5 +1,7 @@
 # `grafana-util access team`
 
+匯入預設只預覽。請用 `--overwrite --dry-run` 核對變更，移除 `--dry-run` 就會直接寫入。只加 `--yes` 可新增團隊，既有團隊會略過。若會移除團隊成員，須用 `--overwrite --yes` 確認。
+
 ## 目的
 
 列出或瀏覽 live 與本機的 Grafana team，以及建立、修改、匯出、匯入、比對或刪除 Grafana team。
@@ -33,7 +35,39 @@
 ## 匯入注意事項
 
 - Team import 可以接受匯出檔裡的 member identity，但 Grafana bulk membership API 實際上用 email 套用成員；importer 會先把 login、email 或 user id 解析成 live org user email。
-- `--dry-run --output-format table` 或 `--dry-run --json` 會在寫入前標出 provisioned team 的 blocked update。
+- `--overwrite --dry-run --output-format table` 或 `--overwrite --dry-run --json` 會在寫入前標出 provisioned team 的 blocked update。
+
+## 覆寫與備份
+
+匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 `before-*`，檔名為 `teams.json`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
+
+若要在輸入或目標變動時停止寫入，請將 JSON 預覽存到輸入目錄外。核對後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`，保留 `--overwrite` 寫入。
+
+```bash
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
+```
+
+若已確認要直接寫入，可省略預覽檔和指紋檢查。
+
+```bash
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite
+```
+
+## 復原團隊成員關係
+
+在原組織重新匯入團隊備份。對照預覽與線上成員名單，確認要移除的成員後才加 `--yes`。選用指紋可偵測預覽後的變動。若團隊識別資料缺漏或不符，請先查明原因。復原會保留新增的團隊。
+
+請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。若備份中的成員關係清單全空，`diff` 會略過成員比對。請另看匯入預覽，確認是否會移除成員。
+
+```bash
+grafana-util access team diff --profile admin --diff-dir ./before
+```
+
+```bash
+grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
+# 先核對預覽再寫入。
+grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes
+```
 
 ## 主要旗標
 
@@ -42,7 +76,7 @@
 - `add`: `--name`, `--email`, `--member`, `--admin`, `--json`
 - `modify`: `--team-id`, `--name`, `--add-member`, `--remove-member`, `--add-admin`, `--remove-admin`, `--json`
 - `export` 與 `diff`: `--output-dir` 或 `--diff-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--dry-run`, `--with-members`
-- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--replace-existing`, `--dry-run`, `--table`, `--json`, `--output-format`, `--yes`
+- `import`: `--input-dir`, `--local`, `--run`, `--run-id`, `--overwrite`, `--backup-dir`, `--if-match`, `--dry-run`, `--table`, `--json`, `--output-format`, `--yes`
 - `delete`: `--team-id`, `--name`, `--prompt`, `--yes`, `--json`
 
 ## 範例
@@ -71,7 +105,7 @@ grafana-util access team export --profile prod --run timestamp --with-members --
 
 ```bash
 # 從最新的 profile artifact workspace team run 做 dry-run import。
-grafana-util access team import --profile prod --local --dry-run --output-format table
+grafana-util access team import --profile prod --local --overwrite --dry-run --output-format table
 ```
 
 ```bash

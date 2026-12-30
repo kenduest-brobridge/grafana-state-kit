@@ -951,14 +951,14 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </section>
 <p>退出碼 <code>0</code> 表示一致，<code>1</code> 表示完成比對且發現差異或缺少面板。兩者都會將報告寫到標準輸出。<code>2</code> 表示比對失敗，例如輸入無效或認證失敗。請查看標準錯誤輸出，忽略未完成的報告。</p>
 <p>標準錯誤輸出的 <code>selected=</code> 顯示實際選用的格式。混合備份使用 <code>--input-format auto</code> 時優先選用可用的 v2 API。集合回傳 404 時可改用備份內獨立的 Classic 副本。認證失敗或伺服器錯誤會停止比對。</p>
-<p>可直接指定一個 JSON 檔或目錄，也可沿用 <code>--input-dir</code>。單檔會自動辨識格式，忽略相鄰檔案。目錄預設沿用 Classic 的 <code>raw</code>。混合備份請在同一目標和 namespace 比對及匯入，兩者都指定 <code>--input-format auto</code>。若匯入使用 <code>--ensure-folders</code> 等 Classic 專用選項，兩者都改用 <code>--input-format raw</code>。</p>
+<p>可直接指定一個 JSON 檔或目錄，也可沿用 <code>--input-dir</code>。單檔會自動辨識格式，忽略相鄰檔案。目錄和匯入一樣預設 <code>auto</code>。請在同一目標和 namespace 比對及匯入。若匯入使用 <code>--ensure-folders</code> 等 Classic 專用選項，兩者都改用 <code>--input-format raw</code>。</p>
 <p>raw 面板未內嵌資料夾資訊時，diff 會依匯出索引和資料夾清單與 Grafana 比對。預設會列出版本差異。加上 <code>--ignore-version</code> 只略過 Dashboard 最外層的版本號，仍會比對資料夾及面板外掛版本等內層欄位。</p>
 <pre><code># 比對備份和 dev，包含版本差異。
-grafana-util dashboard diff ./dashboards --profile dev --output-format json
+grafana-util dashboard diff ./dashboards --profile dev --json
 # 只比對一張面板。
 grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
 # 自動選擇格式，套用資料來源對應後比對。
-grafana-util dashboard diff ./native --profile stage --input-format auto --map-datasource prom-dev=prom-stage
+grafana-util dashboard diff ./native --profile stage --map-datasource prom-dev=prom-stage
 # 只略過面板頂層版本。
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version
 # 核對 Classic 匯入時的資料來源對應，只列出變動行。
@@ -969,10 +969,10 @@ grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource pr
 <h2 id="何時使用">何時使用</h2>
 <p>當您想在匯入或釋出儀表板 bundle 之前先看出會變更哪些內容時，使用這個指令。</p>
 <h2 id="重點旗標">重點旗標</h2>
-<ul><li><code>--input-dir</code> 可指定檔案或匯出目錄。</li><li><code>--input-format</code> 可選擇 <code>auto</code>、<code>raw</code>、<code>provisioning</code> 或 <code>resource-v2</code>。</li><li>限定原生 v2 時使用 <code>grafana-util dashboard diff ./native --profile dev --input-format resource-v2</code>。可用 <code>--resource-namespace</code> 指定目標命名空間。指定 v2 時集合不存在會停止，個別面板不存在則列為差異。發現差異時退出碼為非零，報告仍輸出到標準輸出。</li><li><code>--local</code>、<code>--run</code>、<code>--run-id</code>：不傳 <code>--input-dir</code>，改拿 artifact workspace 的 dashboard lane 與 Grafana 比對。</li><li><code>--import-folder-uid</code>：覆寫比對時的目的資料夾 UID。</li><li><code>--map-datasource OLD=NEW</code> 在記憶體套用與 Classic 或 v2 匯入相同的固定 UID 對應，可重複指定。要確認目標資料來源是否可用，請執行匯入預覽。</li><li><code>--context-lines</code> 預設顯示變動前後各三行。設為 <code>0</code> 時，文字輸出和 JSON 的 <code>diffText</code> 都只列變動行。</li><li><code>--output-format</code>：選擇 <code>text</code> 或 <code>json</code>。</li></ul>
+<ul><li><code>--input-dir</code> 可指定檔案或匯出目錄。</li><li><code>--input-format</code> 可選擇 <code>auto</code>、<code>raw</code>、<code>provisioning</code> 或 <code>resource-v2</code>。</li><li>限定原生 v2 時使用 <code>grafana-util dashboard diff ./native --profile dev --input-format resource-v2</code>。可用 <code>--resource-namespace</code> 指定目標命名空間。指定 v2 時集合不存在會停止，個別面板不存在則列為差異。發現差異時退出碼為非零，報告仍輸出到標準輸出。</li><li><code>--local</code>、<code>--run</code>、<code>--run-id</code>：不傳 <code>--input-dir</code>，改拿 artifact workspace 的 dashboard lane 與 Grafana 比對。</li><li><code>--import-folder-uid</code>：覆寫比對時的目的資料夾 UID。</li><li><code>--map-datasource OLD=NEW</code> 在記憶體套用與 Classic 或 v2 匯入相同的固定 UID 對應，可重複指定。要確認目標資料來源是否可用，請執行匯入預覽。</li><li><code>--context-lines</code> 預設顯示變動前後各三行。設為 <code>0</code> 時，文字輸出和 JSON 的 <code>diffText</code> 都只列變動行。</li><li>預設輸出文字。<code>--json</code> 是 <code>--output-format json</code> 的簡寫，兩者擇一。</li></ul>
 <h2 id="範例">範例</h2>
 <pre><code># 比較本地儀表板檔案與線上 Grafana 儀表板的差異。
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw</code></pre>
+grafana-util dashboard diff ./dashboards/raw --profile dev</code></pre>
 <pre><code># 比較本地儀表板檔案與線上 Grafana 儀表板的差異。
 grafana-util dashboard diff ./dashboards/raw --profile dev --output-format json</code></pre>
 <pre><code># 拿最新的 profile artifact workspace dashboard run 與 live Grafana 比對。

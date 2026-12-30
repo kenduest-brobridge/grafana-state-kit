@@ -10,37 +10,37 @@ grafana\-util dashboard restore ./before \-\-profile dev previews updates to exi
 Use a Classic or native v2 file or directory to undo an overwrite. Check subsequent edits before restoring.
 .SH COMMON OPTIONS
 .IP \(bu 2
-\-\-dry\-run previews updates and is the default. Use \-\-json for a machine\-readable preview.
+\-\-output\-format selects table (default), text or JSON for the preview. \-\-json is a shortcut. For one or more existing organizations, the preview returns the same fingerprint in JSON ifMatch and on stderr.
 .IP \(bu 2
 \-\-yes writes existing dashboards only.
 .IP \(bu 2
-\-\-if\-match requires a matching single\-organization preview fingerprint.
+The optional \-\-if\-match @preview.json reads the top\-level ifMatch for the entire selection. You can also pass the raw SHA\-256 fingerprint.
 .IP \(bu 2
-\-\-backup\-dir saves current dashboards before writing.
+Before overwriting, the CLI creates a private, uniquely named before\-* backup beside the input or its enclosing indexed export. \-\-backup\-dir selects a custom location. Preview creates no backup.
 .IP \(bu 2
 \-\-use\-export\-org routes a Classic backup to existing organizations with Basic auth.
 .SH FAILURE CHECKS
 .PP
-The shortcut runs import \-\-update\-existing\-only with a preview unless you pass \-\-yes. The equivalent import command printed by the preview writes immediately when run. For a multi\-organization copy use grafana\-util dashboard restore ./before/orgs \-\-profile admin \-\-use\-export\-org with Basic auth. Verify the organizations before adding \-\-yes. Restoration does not delete new dashboards, rebuild folders or recover permissions.
+The shortcut runs import \-\-update\-existing\-only with a preview unless you pass \-\-yes. Check for \-\-yes in the suggested import command before running it. For a multi\-organization copy use grafana\-util dashboard restore ./before/orgs \-\-profile admin \-\-use\-export\-org with Basic auth. Verify the organizations before adding \-\-yes. Restoration does not delete new dashboards, rebuild folders or recover permissions.
 .PP
-Use \-\-resource\-namespace to require native v2 without Classic fallback. For Classic, use \-\-org\-id with Basic auth to choose a single organization. Use import to create missing dashboards.
+Use \-\-resource\-namespace to require native v2 without Classic fallback. For Classic, use \-\-org\-id with Basic auth to choose a single organization.
 .PP
-Preview again if the fingerprint no longer matches.
+If interrupted, compare the input and the backup separately on the same target. For Classic, use dashboard diff \-\-ignore\-version to compare content and check live revisions before retrying. An interrupted request may have succeeded. A forced stop may leave no summary.
 .SH EXAMPLES
 .PP
 grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.
 .EX
-grafana-util dashboard restore ./before --profile dev
+grafana-util dashboard restore ./before --profile dev --json > preview.json
 .EE
 .PP
 grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.
 .EX
-# Set FINGERPRINT to the reviewed preview fingerprint before writing.
+# Review preview.json outside the input directory before writing.
 .EE
 .PP
 grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.
 .EX
-grafana-util dashboard restore ./before --profile dev --if-match "$FINGERPRINT" --backup-dir ./current --yes
+grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir "$HOME/dashboards-current" --yes
 .EE
 .PP
 grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.

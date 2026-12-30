@@ -4,17 +4,17 @@
 
 標準錯誤輸出的 `selected=` 顯示實際選用的格式。混合備份使用 `--input-format auto` 時優先選用可用的 v2 API。集合回傳 404 時可改用備份內獨立的 Classic 副本。認證失敗或伺服器錯誤會停止比對。
 
-可直接指定一個 JSON 檔或目錄，也可沿用 `--input-dir`。單檔會自動辨識格式，忽略相鄰檔案。目錄預設沿用 Classic 的 `raw`。混合備份請在同一目標和 namespace 比對及匯入，兩者都指定 `--input-format auto`。若匯入使用 `--ensure-folders` 等 Classic 專用選項，兩者都改用 `--input-format raw`。
+可直接指定一個 JSON 檔或目錄，也可沿用 `--input-dir`。單檔會自動辨識格式，忽略相鄰檔案。目錄和匯入一樣預設 `auto`。請在同一目標和 namespace 比對及匯入。若匯入使用 `--ensure-folders` 等 Classic 專用選項，兩者都改用 `--input-format raw`。
 
 raw 面板未內嵌資料夾資訊時，diff 會依匯出索引和資料夾清單與 Grafana 比對。預設會列出版本差異。加上 `--ignore-version` 只略過 Dashboard 最外層的版本號，仍會比對資料夾及面板外掛版本等內層欄位。
 
 ```bash
 # 比對備份和 dev，包含版本差異。
-grafana-util dashboard diff ./dashboards --profile dev --output-format json
+grafana-util dashboard diff ./dashboards --profile dev --json
 # 只比對一張面板。
 grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
 # 自動選擇格式，套用資料來源對應後比對。
-grafana-util dashboard diff ./native --profile stage --input-format auto --map-datasource prom-dev=prom-stage
+grafana-util dashboard diff ./native --profile stage --map-datasource prom-dev=prom-stage
 # 只略過面板頂層版本。
 grafana-util dashboard diff ./dashboards --profile dev --ignore-version
 # 核對 Classic 匯入時的資料來源對應，只列出變動行。
@@ -38,12 +38,12 @@ grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource pr
 - `--import-folder-uid`：覆寫比對時的目的資料夾 UID。
 - `--map-datasource OLD=NEW` 在記憶體套用與 Classic 或 v2 匯入相同的固定 UID 對應，可重複指定。要確認目標資料來源是否可用，請執行匯入預覽。
 - `--context-lines` 預設顯示變動前後各三行。設為 `0` 時，文字輸出和 JSON 的 `diffText` 都只列變動行。
-- `--output-format`：選擇 `text` 或 `json`。
+- 預設輸出文字。`--json` 是 `--output-format json` 的簡寫，兩者擇一。
 
 ## 範例
 ```bash
 # 比較本地儀表板檔案與線上 Grafana 儀表板的差異。
-grafana-util dashboard diff --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw
+grafana-util dashboard diff ./dashboards/raw --profile dev
 ```
 
 ```bash

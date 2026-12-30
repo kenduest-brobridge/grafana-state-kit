@@ -193,7 +193,7 @@ Key flags:
 - auth inputs: `--token`, `--token-env`, `--prompt-token`, `--basic-user`, `--basic-password`, `--password-env`, `--prompt-password`
 - storage mode: `--store-secret file|os|encrypted-file`
 - encrypted-file options: `--secret-file`, `--prompt-secret-passphrase`, `--secret-passphrase-env`
-- behavior: `--replace-existing`, `--set-default`
+- `--overwrite` replaces a profile with the same name. `--set-default` makes it the default profile.
 
 Examples:
 

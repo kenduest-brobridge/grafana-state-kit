@@ -149,12 +149,12 @@ Replay a backup into a live Grafana instance.
 
 ```bash
 # Replay a backup into a live Grafana instance.
-grafana-util dashboard import --input-dir ./backups/raw --replace-existing --dry-run --table
+grafana-util dashboard import ./backups/raw --profile dev --overwrite --dry-run --table
 ```
 
 ```bash
 # Replay a backup into a live Grafana instance.
-grafana-util access team import --input-dir ./access-teams --replace-existing --dry-run --table
+grafana-util access team import --input-dir ./access-teams --overwrite --dry-run --table
 ```
 **Expected Output:**
 ```text
@@ -213,7 +213,7 @@ Manage users, teams, and service accounts through snapshots.
 
 ```bash
 # Manage users, teams, and service accounts through snapshots.
-grafana-util access user import --input-dir ./access-users --dry-run --table
+grafana-util access user import --input-dir ./access-users --overwrite --dry-run --table
 ```
 
 ```bash

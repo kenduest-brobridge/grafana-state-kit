@@ -20,12 +20,11 @@ source path for inventory or provisioning input.
 .TP
 .B \-\-input\-format
 choose inventory or provisioning.
+.IP \(bu 2
+\-\-org\-id, \-\-use\-export\-org, \-\-only\-org\-id, \-\-create\-missing\-orgs control cross\-org routing. Creating organizations requires \-\-yes even with \-\-overwrite.
 .TP
-.B \-\-org\-id, \-\-use\-export\-org, \-\-only\-org\-id, \-\-create\-missing\-orgs
-control cross\-org routing.
-.TP
-.B \-\-replace\-existing, \-\-update\-existing\-only, \-\-require\-matching\-export\-org
-import safety and reconciliation controls.
+.B \-\-overwrite, \-\-update\-existing\-only, \-\-require\-matching\-export\-org, \-\-backup\-dir NEW, \-\-if\-match @preview.json
+import and recovery controls.
 .TP
 .B \-\-secret\-values
 resolve placeholder secrets during import.
@@ -57,11 +56,18 @@ if the plan is incomplete, confirm the \-\-input\-format and whether the bundle 
 if dry\-run reports blocked\-read\-only, the target datasource is likely managed by Grafana provisioning and must be changed at its source
 .IP \(bu 2
 if secrets stay unresolved, check the placeholder names in secureJsonDataPlaceholders and the keys provided through \-\-secret\-values or \-\-secret\-values\-file
+.SH IMPORT RECOVERY
+Compare the backup with Grafana, then reimport it on the original target. For a combined export, keep \-\-use\-export\-org on both import commands. The optional \-\-if\-match cannot be combined with \-\-create\-missing\-orgs. Recovery stops on a target or identity mismatch. It keeps current secrets and leaves newly created datasources intact.
+.EX
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
+# Review the preview before writing.
+grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json
+.EE
 .SH EXAMPLES
 .PP
 Import datasource inventory through the Grafana API.
 .EX
-grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --dry-run --table
+grafana-util datasource import --profile admin --input-dir ./datasources --table
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

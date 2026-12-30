@@ -11,7 +11,7 @@
 
 已設定 dev 連線的話，用 `grafana-util dashboard list --profile dev` 列出儀表板，或用 `grafana-util alert list --profile dev` 查詢告警規則。
 
-用 `grafana-util dashboard diff ./dashboards --profile dev` 比對匯出目錄。匯入前加 `--dry-run` 檢查變更。
+用 `grafana-util dashboard diff ./dashboards --profile dev` 比對匯出目錄。Rust 版的匯入和還原預設只預覽。核對後用 `--yes` 執行預設操作。匯入加 `--overwrite` 會直接寫入，包含更新既有資源。要預覽覆寫請用 `--overwrite --dry-run`。
 
 批次作業可選用先看差異再執行的流程（review-first）。用 workspace 預覽（`workspace preview`）檢查變更，再用 workspace 套用（`workspace apply --live`）寫入已儲存的計畫。
 
@@ -21,20 +21,28 @@
 grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN
 grafana-util dashboard export --profile dev --output-dir ./dashboards
 grafana-util dashboard diff ./dashboards --profile dev
-grafana-util dashboard import ./dashboards --profile dev --replace-existing --dry-run
+grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run
 ```
 
-用 `diff` 看內容差異、`dashboard plan` 看預計動作、`import --dry-run` 核對實際匯入選項。預設禁止覆寫既有 UID。覆寫前備份和還原請看 `grafana-util dashboard import --help-full`。
+用 `diff` 看內容差異、`dashboard plan` 看預計動作、`import` 核對實際匯入選項。預設禁止覆寫既有 UID。覆寫前備份和還原請看 `grafana-util dashboard import --help-full`。
 
-在終端機執行 `grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before`，選取面板、核對差異後確認，寫入前會先備份。
+在終端機執行 `grafana-util dashboard import ./dashboards --profile dev --interactive --overwrite --backup-dir ./before`，選取面板、核對差異後確認，寫入前會先備份。
 
-用 `grafana-util dashboard restore ./before --profile dev` 預覽還原，核對後續編輯後再加 `--yes`。還原只更新現有面板。若要還原 Grafana 內的歷史版本，請看 `grafana-util dashboard history restore --help`。
+用 `grafana-util dashboard restore ./before --profile dev` 預覽還原現有面板。若只要補回缺少的面板，請用 `grafana-util dashboard import ./before --profile dev --missing-only` 預覽，核對後再加 `--yes`。若要還原 Grafana 內的歷史版本，請看 `grafana-util dashboard history restore --help`。
 
-只搬一張面板時，先用 `grafana-util dashboard export --profile dev --dashboard-uid cpu --output-dir ./one` 匯出，再用 `grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev` 比對，並用 `grafana-util dashboard import ./one/share/cpu.classic.json --profile dev --dry-run` 預覽。混合格式備份可用 `grafana-util dashboard diff ./dashboards --input-format auto --profile dev`。
+`dashboard diff`、`alert diff` 和 `datasource diff` 的結束碼 `0` 表示一致，`1` 表示有差異，`2` 表示比對失敗。
 
-從標準錯誤輸出的 `selected=` 確認格式。目錄比對預設 raw，匯入預設 auto。比對與匯入混合備份時，兩者都加 `--input-format auto`。若匯入使用 `--ensure-folders` 等 Classic 專用選項，兩者都改用 `--input-format raw`。
+只搬一張面板時，先用 `grafana-util dashboard export --profile dev --dashboard-uid cpu --output-dir ./one` 匯出，再用 `grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev` 比對，並用 `grafana-util dashboard import ./one/share/cpu.classic.json --profile dev` 預覽。
 
-上方的單組織覆寫預覽若有待寫入變更，標準錯誤輸出會列出含 `--if-match` 和 `--backup-dir` 的指令。核對目的地後，在同一終端機執行。腳本建議用 `--token-env` 或 `--password-env`。若以明文儲存憑證，CLI 會發出警告。
+面板比對與匯入都會自動辨識檔案及目錄。請從標準錯誤輸出的 `selected=` 確認格式。混合備份現在可能選用原生 v2。若要維持 Classic 或匯入時使用 `--ensure-folders`，兩個指令都加 `--input-format raw`。
+
+匯出時 `--overwrite` 覆蓋本機檔案，匯入時會直接寫入 Grafana。執行前請核對目的地，CLI 會在標準錯誤輸出列出伺服器及範圍。覆寫儀表板、資料來源或存取權限可選用 `--if-match`，檢查預覽後是否有變更。覆寫告警則必須提供。
+
+要回復資料來源或存取權限，使用相同的匯入命令、目的地及範圍，輸入改為備份的 `before-*` 目錄，加上 `--overwrite --dry-run` 預覽。核對後移除 `--dry-run` 寫入。備份僅涵蓋既有資源的可讀設定，無法移除新增項目或還原舊密碼。請妥善保管備份，詳見[資料來源](docs/commands/zh-TW/datasource-import.md)與[團隊權限](docs/commands/zh-TW/access-team.md)。
+
+單組織覆寫預覽若有待寫入變更，標準錯誤輸出會列出含 `--if-match` 的指令。核對目的地後再執行。若要將備份留在專案外，請指定新路徑，例如 `--backup-dir "$HOME/dashboards-before"`。寫入中斷時，先核對備份和線上狀態再重試。腳本建議用 `--token-env` 或 `--password-env`。若以明文儲存憑證，CLI 會發出警告。
+
+請勿將密碼或 token 直接寫在命令列或腳本中。要搬移告警，先用 `grafana-util alert import ./alerts --profile dev --overwrite --dry-run --json > preview.json` 預覽 Classic 備份。核對檔案後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`。備份與復原方式請見[告警匯入](./docs/commands/zh-TW/alert-import.md)及[告警還原](./docs/commands/zh-TW/alert-restore.md)。
 
 開發者前言：
 

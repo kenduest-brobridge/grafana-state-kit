@@ -16,6 +16,8 @@ Open this page when the work is about Grafana identity and access as a whole. Th
 
 This page is for administrators who first need to choose the right access surface. If your task touches membership, org structure, service-account rotation, or access snapshots, start here and then jump into the matching subcommand page.
 
+On export, `--overwrite` replaces local files. On import, it writes to Grafana and automatically backs up existing matches. Use `--overwrite --dry-run` to preview. See [access recovery](../../user-guide/en/access.md) for fingerprint checks and how to reimport a backup.
+
 ## Workflow lanes
 
 - **Inspect**: user, org, team, and service-account inventory reads from live Grafana or local bundles.

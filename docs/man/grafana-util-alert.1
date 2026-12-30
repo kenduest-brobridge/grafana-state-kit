@@ -40,7 +40,10 @@ After: the alert namespace keeps inventory, authoring, backup, planning, and app
 Export alerting resources into raw/ JSON files. Use when: Capture alert rules, contact points, mute timings, templates, and policies from Grafana.; Build a local bundle before review or import.
 .TP
 .B import
-Import alerting resource JSON files through the Grafana API. Use when: Recreate an exported alert bundle in Grafana.; Update existing alert resources with \-\-replace\-existing.; Preview import actions before making changes.
+Import alerting resource JSON files through the Grafana API. Use when: Recreate an exported alert bundle in Grafana.; Update existing alert resources with \-\-overwrite.; Preview import actions before making changes.
+.TP
+.B restore
+grafana\-util alert restore ./alerts\-before \-\-profile dev previews recovery from a Classic backup. It updates matching resources only and skips missing resources. Use when: Use the backup from an overwrite to recover earlier settings. Check for later edits and review the notification policy tree before writing. Restoring a backup does not delete newly created resources or recover secrets Grafana withheld.
 .TP
 .B diff
 Compare local alerting export files against live Grafana resources. Use when: Check a raw export directory against Grafana before import or plan work.; Render the diff as plain text or structured JSON.
@@ -122,27 +125,27 @@ grafana-util alert --help
 .PP
 export: Export alerting resources into raw/ JSON files.
 .EX
-grafana-util alert export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./alerts --overwrite
+grafana-util alert export --profile dev --output-dir ./alerts --overwrite
 .EE
 .PP
 import: Import alerting resource JSON files through the Grafana API.
 .EX
-grafana-util alert import --url http://localhost:3000 --input-dir ./alerts/raw --replace-existing
+grafana-util alert import ./alerts --profile dev --overwrite --dry-run --json > preview.json
+.EE
+.PP
+restore: grafana\-util alert restore ./alerts\-before \-\-profile dev previews recovery from a Classic backup. It updates matching resources only and skips missing resources.
+.EX
+grafana-util alert restore ./alerts-before --profile dev --json > preview.json
 .EE
 .PP
 diff: Compare local alerting export files against live Grafana resources.
 .EX
-grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw
+grafana-util alert diff ./alerts/raw --profile dev
 .EE
 .PP
 plan: Build a staged alert management plan from desired alert resources.
 .EX
 grafana-util alert plan --desired-dir ./alerts/desired
-.EE
-.PP
-apply: Apply a reviewed alert management plan.
-.EX
-grafana-util alert apply --plan-file ./alert-plan-reviewed.json --approve
 .EE
 .SH SEE ALSO
 \fBgrafana-util\fR(1),

@@ -93,6 +93,8 @@ grafana-util alert list-mute-timings --profile prod --output-format table
 
 `alert export` 會把 live Grafana 的 alert 資源匯出成 `raw/` JSON。這條路徑適合備份、搬移、比對與災難恢復，不等同於 desired-state authoring。
 
+`alert export` 產生的 Classic `raw/` JSON 可用於 `alert diff` 和 `alert import`。`status resource export` 匯出的原生規則快照已遮蔽部分欄位，只供盤點比對。若要匯入單一原生規則，請準備完整的 `metadata` 和 `spec`，用 `workspace import-resource` 預覽。
+
 ```bash
 # 匯出 live alert state，建立可保存的 raw bundle。
 grafana-util alert export --profile prod --output-dir ./alerts --overwrite
@@ -100,17 +102,19 @@ grafana-util alert export --profile prod --output-dir ./alerts --overwrite
 
 ```bash
 # 匯入前先比對 raw bundle 與目標 Grafana。
-grafana-util alert diff --profile prod --diff-dir ./alerts/raw --output-format json
+grafana-util alert diff ./alerts --profile prod --output-format json
 ```
 
 ```bash
 # 先 dry-run，確認會匯入或更新哪些資源。
-grafana-util alert import \
+grafana-util alert import ./alerts \
   --profile prod \
-  --input-dir ./alerts/raw \
-  --replace-existing \
-  --dry-run --json
+  --overwrite \
+  --dry-run \
+  --json > preview.json
 ```
+
+將預覽檔存到輸入目錄外。核對 `preview.json` 後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`，保留 `--overwrite` 即可寫入，不必另加 `--yes`。CLI 會讀取頂層的 `ifMatch`，並在覆寫前自動備份既有資源。可用 `--backup-dir ./alerts-before` 自訂位置。若要復原現有資源，可用 [alert restore](../../commands/zh-TW/alert-restore.md) 指定該備份預覽。備份無法復原已遮蔽的值，請另行保管機密。
 
 如果 alert rule 有 dashboard / panel 關聯，而且來源與目標環境的 UID 或 panel id 不同，先準備 `--dashboard-uid-map` 與 `--panel-id-map`。這類 mapping 應該在 diff / import / plan 前就決定，不要等 apply 後才補救。
 
@@ -219,6 +223,7 @@ grafana-util alert apply \
 - [alert list-templates](../../commands/zh-TW/alert-list-templates.md)
 - [alert export](../../commands/zh-TW/alert-export.md)
 - [alert import](../../commands/zh-TW/alert-import.md)
+- [alert restore](../../commands/zh-TW/alert-restore.md)
 - [alert diff](../../commands/zh-TW/alert-diff.md)
 - [alert new-rule](../../commands/zh-TW/alert-new-rule.md)
 - [alert add-rule](../../commands/zh-TW/alert-add-rule.md)

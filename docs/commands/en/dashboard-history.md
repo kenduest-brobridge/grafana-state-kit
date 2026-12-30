@@ -35,7 +35,7 @@ After an interrupted import, read back the acknowledged and failed dashboards. R
 - `--history-source`: choose `classic` (default), stable resource `v1`, or stable resource `v2` for live list/export.
 - `--resource-namespace`: App Platform namespace for resource history; defaults to `default`.
 - `--version`: the historical version number to restore. Required unless `--prompt` is used.
-- `--prompt`: prompt for one recent historical version, preview it, and confirm the restore in the terminal.
+- `--prompt` selects a recent version for preview in the terminal.
 - `--message`: revision message for the new restored revision.
 - `--dry-run`: preview a restore without changing Grafana.
 - `--yes`: confirm a real restore.
@@ -48,7 +48,7 @@ After an interrupted import, read back the acknowledged and failed dashboards. R
 - The selected historical version is copied forward as a new current revision.
 - The original historical version remains in the dashboard history chain.
 - `--dry-run` shows the restore intent without changing Grafana.
-- A real restore requires confirmation with `--yes` unless you use `--prompt`.
+- Restore previews by default. Writing requires `--yes` even with `--prompt`.
 - The command checks the current revision and folder again before restoring. If another edit wins, check the latest dashboard before retrying. A separate dry run does not reserve a revision.
 - File-provisioned and Git Sync managed dashboards reject both restore preview
   and direct restoration. Restore their historical content at the owning source.
@@ -75,7 +75,7 @@ Practical mapping:
 - `dashboard history list --input-dir ./dashboards --output-format json` -> `grafana-util-dashboard-history-inventory` when you do not narrow with `--dashboard-uid`
 - `dashboard history restore --dry-run --output-format json` -> `grafana-util-dashboard-history-restore`
 - `dashboard history diff --output-format json` -> `grafana-util-dashboard-history-diff`
-- `dashboard history restore --output-format json` -> the same contract shape, but live execution still creates a new latest revision
+- `dashboard history restore --yes --output-format json` -> the same contract shape, but live execution still creates a new latest revision
 - `dashboard history export --output ./cpu-main.history.json` -> `grafana-util-dashboard-history-export`
 
 Top-level keys worth remembering:
@@ -108,7 +108,7 @@ grafana-util dashboard history restore --url http://localhost:3000 --basic-user 
 ```
 
 ```bash
-# Prompt for one recent historical version, preview it, and confirm the restore.
+# Select a recent version and preview it.
 grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt
 ```
 
@@ -143,7 +143,7 @@ grafana-util dashboard history export --profile prod --dashboard-uid cpu-main --
 ## Failure checks
 
 - if list output is empty, confirm the dashboard UID and whether your credentials can see that dashboard
-- if restore fails, verify that the target version exists and that you used `--prompt` or confirmed the live restore with `--yes`
+- Verify that the version exists and the write command includes `--yes`.
 - if export writes the wrong file or seems stale, confirm the output path and whether `--overwrite` was intended
 
 ## Related commands

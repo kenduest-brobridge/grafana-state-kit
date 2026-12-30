@@ -193,7 +193,7 @@ grafana-util config profile validate --profile prod --live --output-format json
 - 驗證輸入：`--token`、`--token-env`、`--prompt-token`、`--basic-user`、`--basic-password`、`--password-env`、`--prompt-password`
 - 秘密保存模式：`--store-secret file|os|encrypted-file`
 - `encrypted-file` 相關：`--secret-file`、`--prompt-secret-passphrase`、`--secret-passphrase-env`
-- 行為控制：`--replace-existing`、`--set-default`
+- `--overwrite` 會取代同名 profile。`--set-default` 會將它設為預設 profile。
 
 範例：
 
