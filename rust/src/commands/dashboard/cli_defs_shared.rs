@@ -1,19 +1,10 @@
 //! CLI definitions for Dashboard command surface and option compatibility behavior.
 
-use crate::common::CliColorChoice;
-use clap::{Args, ValueEnum};
+use clap::ValueEnum;
 
-use super::super::DEFAULT_TIMEOUT;
+pub use crate::connection::CommonCliArgs;
 
-/// Shared tabular/list output selectors for dashboard commands.
-#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
-pub enum SimpleOutputFormat {
-    Text,
-    Table,
-    Csv,
-    Json,
-    Yaml,
-}
+pub use crate::tabular_output::SimpleOutputFormat;
 
 /// Output selectors for dashboard raw-to-prompt migration summaries.
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq)]
@@ -92,78 +83,4 @@ pub enum HistoryOutputFormat {
 pub enum ValidationOutputFormat {
     Text,
     Json,
-}
-
-/// Shared Grafana connection/authentication arguments for dashboard commands.
-#[derive(Debug, Clone, Args)]
-pub struct CommonCliArgs {
-    #[arg(
-        long,
-        value_enum,
-        default_value_t = CliColorChoice::Auto,
-        help = "Colorize JSON output. Use auto, always, or never.",
-        help_heading = "Output Options"
-    )]
-    pub color: CliColorChoice,
-    #[arg(
-        long,
-        help = "Load connection defaults from the selected repo-local profile in grafana-util.yaml.",
-        help_heading = "Connection Options"
-    )]
-    pub profile: Option<String>,
-    #[arg(
-        long,
-        default_value = "",
-        hide_default_value = true,
-        help = "Grafana base URL. Required unless supplied by --profile or GRAFANA_URL.",
-        help_heading = "Connection Options"
-    )]
-    pub url: String,
-    #[arg(
-        long = "token",
-        visible_alias = "api-token",
-        help = "Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history.",
-        help_heading = "Connection Options"
-    )]
-    pub api_token: Option<String>,
-    #[arg(
-        long = "basic-user",
-        help = "Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead.",
-        help_heading = "Connection Options"
-    )]
-    pub username: Option<String>,
-    #[arg(
-        long = "basic-password",
-        help = "Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history.",
-        help_heading = "Connection Options"
-    )]
-    pub password: Option<String>,
-    #[arg(
-        long,
-        default_value_t = false,
-        help = "Prompt for the Grafana Basic auth password without echo instead of passing --basic-password on the command line.",
-        help_heading = "Connection Options"
-    )]
-    pub prompt_password: bool,
-    #[arg(
-        long,
-        default_value_t = false,
-        help = "Prompt for the Grafana API token without echo instead of passing --token on the command line.",
-        help_heading = "Connection Options"
-    )]
-    pub prompt_token: bool,
-    #[arg(
-        long,
-        default_value_t = DEFAULT_TIMEOUT,
-        help = "HTTP timeout in seconds.",
-        help_heading = "Transport Options"
-    )]
-    pub timeout: u64,
-    #[arg(
-        long,
-        default_value_t = false,
-        help = "Require TLS certificate verification. HTTPS URLs are verified by default.",
-        help_heading = "Transport Options"
-    )]
-    pub verify_ssl: bool,
 }

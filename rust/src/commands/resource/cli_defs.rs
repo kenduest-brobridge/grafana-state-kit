@@ -6,7 +6,7 @@ use super::resource_help::{
     RESOURCE_GET_AFTER_HELP, RESOURCE_KINDS_AFTER_HELP, RESOURCE_LIST_AFTER_HELP,
 };
 use crate::common::CliColorChoice;
-use crate::dashboard::CommonCliArgs;
+use crate::connection::CommonCliArgs;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ResourceOutputFormat {

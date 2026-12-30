@@ -1,9 +1,8 @@
 //! Single-object import. A status snapshot is never a write document.
-use super::runtime::resolve_connection;
 use super::snapshot::valid_id;
 use super::ResourceKind;
 use crate::common::{message, GrafanaCliError, Result};
-use crate::dashboard::CommonCliArgs;
+use crate::connection::{resolve_connection, CommonCliArgs};
 use crate::grafana_api::{AppPlatformResource, AppPlatformResourceClient, DashboardResourceClient};
 use crate::http::JsonHttpClient;
 use clap::{Args, ValueEnum};

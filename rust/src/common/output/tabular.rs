@@ -9,6 +9,16 @@ use std::io::IsTerminal;
 
 use crate::common::{json_color_choice, json_color_enabled, Result};
 
+/// Shared list output formats for dashboard and datasource commands.
+#[derive(Debug, Clone, Copy, clap::ValueEnum, PartialEq, Eq)]
+pub enum SimpleOutputFormat {
+    Text,
+    Table,
+    Csv,
+    Json,
+    Yaml,
+}
+
 const ANSI_RESET: &str = "\x1b[0m";
 const ANSI_TABLE_HEADER: &str = "\x1b[1;36m";
 const ANSI_TABLE_TRUE: &str = "\x1b[1;32m";

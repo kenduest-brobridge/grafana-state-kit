@@ -22,8 +22,8 @@ use status_row::{
 };
 
 use crate::common::Result;
-use crate::grafana_api::project_status_live as project_status_live_support;
 use crate::project_status::ProjectDomainStatus;
+use crate::project_status_live as project_status_live_support;
 use crate::project_status_model::{StatusProducer, StatusReading};
 
 use super::DEFAULT_PAGE_SIZE;

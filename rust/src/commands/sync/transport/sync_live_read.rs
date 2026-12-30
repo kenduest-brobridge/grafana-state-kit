@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::grafana_api::alerting::routes;
 use reqwest::Method;
 use serde_json::{Map, Value};
 
@@ -142,12 +144,7 @@ where
         None => {}
     }
 
-    match request_json(
-        Method::GET,
-        "/api/v1/provisioning/contact-points",
-        &[],
-        None,
-    )? {
+    match request_json(Method::GET, routes::CONTACT_POINTS, &[], None)? {
         Some(Value::Array(contact_points)) => {
             let mut names = Vec::new();
             for contact_point in contact_points {

@@ -50,10 +50,11 @@ mod alert_runtime_support;
 #[path = "support/mod.rs"]
 mod alert_support;
 mod contact_secrets;
+pub(crate) mod live;
 pub(crate) use contact_secrets::{recheck_contact, validate_contact_write};
 
 #[cfg(test)]
-pub(crate) use crate::grafana_api::alert_live::{
+pub(crate) use crate::alert::live::{
     determine_import_action_with_request, fetch_live_compare_document_with_request,
     import_resource_document_with_request,
 };

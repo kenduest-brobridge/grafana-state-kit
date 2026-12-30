@@ -47,6 +47,15 @@ fn make_args() -> RawToPromptArgs {
     }
 }
 
+#[test]
+fn raw_lookup_preserves_omitted_and_explicit_urls() {
+    let mut args = make_args();
+    args.profile = Some("lab".into());
+    assert!(super::CommonCliArgs::from(&args).url.is_empty());
+    args.url = Some(super::DEFAULT_URL.into());
+    assert_eq!(super::CommonCliArgs::from(&args).url, super::DEFAULT_URL);
+}
+
 fn fixture_path(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/commands/dashboard/fixtures")
@@ -246,7 +255,7 @@ fn raw_to_prompt_single_file_rejects_permission_bundle() {
     args.log_file = Some(temp.path().join("raw-to-prompt.log"));
 
     let error = run_raw_to_prompt(&args).unwrap_err().to_string();
-    assert!(error.contains("dashboard raw-to-prompt completed with 1 failure"));
+    assert!(error.contains("dashboard convert raw-to-prompt completed with 1 failure"));
     let log = fs::read_to_string(temp.path().join("raw-to-prompt.log")).unwrap();
     assert!(log.contains("permissions artifact"));
 
@@ -657,7 +666,7 @@ fn raw_to_prompt_rejects_dashboard_v2_resource_shape() {
     args.input_file = vec![input.clone()];
 
     let error = run_raw_to_prompt(&args).unwrap_err().to_string();
-    assert!(error.contains("dashboard raw-to-prompt completed with 1 failure"));
+    assert!(error.contains("dashboard convert raw-to-prompt completed with 1 failure"));
 
     let output = temp.path().join("v2.prompt.json");
     assert!(!output.exists());
@@ -1126,7 +1135,7 @@ fn raw_to_prompt_rejects_minimal_dashboard_v2_resource_spec_shape() {
     args.input_file = vec![input];
 
     let error = run_raw_to_prompt(&args).unwrap_err().to_string();
-    assert!(error.contains("dashboard raw-to-prompt completed with 1 failure"));
+    assert!(error.contains("dashboard convert raw-to-prompt completed with 1 failure"));
 }
 
 #[test]
@@ -1139,7 +1148,7 @@ fn raw_to_prompt_rejects_dashboard_v2_fixture() {
     args.input_file = vec![input];
 
     let error = run_raw_to_prompt(&args).unwrap_err().to_string();
-    assert!(error.contains("dashboard raw-to-prompt completed with 1 failure"));
+    assert!(error.contains("dashboard convert raw-to-prompt completed with 1 failure"));
 }
 
 #[test]
@@ -1152,5 +1161,5 @@ fn raw_to_prompt_rejects_dashboard_k8s_wrapper_fixture() {
     args.input_file = vec![input];
 
     let error = run_raw_to_prompt(&args).unwrap_err().to_string();
-    assert!(error.contains("dashboard raw-to-prompt completed with 1 failure"));
+    assert!(error.contains("dashboard convert raw-to-prompt completed with 1 failure"));
 }

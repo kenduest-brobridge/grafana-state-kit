@@ -13,7 +13,8 @@ use serde_json::Value;
 #[cfg(test)]
 use crate::common::Result;
 #[cfg(test)]
-use crate::grafana_api::datasource_live_project_status as datasource_live_project_status_support;
+#[path = "live_test_support.rs"]
+mod datasource_live_project_status_support;
 
 #[path = "live_analysis.rs"]
 mod analysis;

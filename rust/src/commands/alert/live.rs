@@ -1,16 +1,16 @@
-#![allow(dead_code)]
-
 use crate::alert::{
-    build_compare_document, build_contact_point_import_payload, build_mute_timing_import_payload,
-    build_policies_import_payload, build_rule_import_payload, build_template_import_payload,
-    normalize_compare_payload, CONTACT_POINT_KIND, MUTE_TIMING_KIND, POLICIES_KIND, RULE_KIND,
-    TEMPLATE_KIND,
+    build_compare_document, normalize_compare_payload, CONTACT_POINT_KIND, MUTE_TIMING_KIND,
+    POLICIES_KIND, RULE_KIND, TEMPLATE_KIND,
 };
-use crate::common::{encode_resource_path_segment, message, string_field, Result};
-pub(crate) use crate::grafana_api::alerting::request_object_with_request;
-pub(crate) use crate::grafana_api::alerting::RulePreviewIndex;
-pub(crate) use crate::grafana_api::alerting::{
-    request_array_with_request, request_optional_object_with_request,
+#[cfg(test)]
+use crate::alert::{
+    build_contact_point_import_payload, build_mute_timing_import_payload,
+    build_policies_import_payload, build_rule_import_payload, build_template_import_payload,
+};
+use crate::common::{message, string_field, Result};
+pub(crate) use crate::grafana_api::alerting::{request_array_with_request, RulePreviewIndex};
+use crate::grafana_api::alerting::{
+    request_object_with_request, request_optional_object, routes, OptionalAlertRead,
 };
 use crate::grafana_api::parse_template_list_response;
 use reqwest::Method;
@@ -20,12 +20,7 @@ fn request_template_list_with_request<F>(request_json: &mut F) -> Result<Vec<Map
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    parse_template_list_response(request_json(
-        Method::GET,
-        "/api/v1/provisioning/templates",
-        &[],
-        None,
-    )?)
+    parse_template_list_response(request_json(Method::GET, routes::TEMPLATES, &[], None)?)
 }
 
 pub(crate) fn find_rule_with_request<F>(
@@ -46,16 +41,7 @@ pub(crate) fn find_rule_for_import<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    super::alerting::request_optional_object(
-        request_json,
-        Method::GET,
-        &format!(
-            "/api/v1/provisioning/alert-rules/{}",
-            encode_resource_path_segment(uid)
-        ),
-        None,
-        preview,
-    )
+    request_optional_object(request_json, OptionalAlertRead::Rule(uid, preview))
 }
 
 pub(crate) fn fetch_live_compare_document_with_request<F>(
@@ -83,7 +69,7 @@ where
             let rows = request_array_with_request(
                 &mut request_json,
                 Method::GET,
-                "/api/v1/provisioning/contact-points",
+                routes::CONTACT_POINTS,
                 None,
                 "Unexpected contact-point list response from Grafana.",
             )?;
@@ -106,7 +92,7 @@ where
             let rows = request_array_with_request(
                 &mut request_json,
                 Method::GET,
-                "/api/v1/provisioning/mute-timings",
+                routes::MUTE_TIMINGS,
                 None,
                 "Unexpected mute-timing list response from Grafana.",
             )?;
@@ -124,23 +110,19 @@ where
         }
         TEMPLATE_KIND => {
             let name = string_field(payload, "name", "");
-            Ok(request_optional_object_with_request(
-                &mut request_json,
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
-                None,
-            )?
-            .map(|remote| build_compare_document(kind, &normalize_compare_payload(kind, &remote))))
+            Ok(
+                request_optional_object(&mut request_json, OptionalAlertRead::Template(&name))?
+                    .map(|remote| {
+                        build_compare_document(kind, &normalize_compare_payload(kind, &remote))
+                    }),
+            )
         }
         POLICIES_KIND => {
             // A desired policy requires the singleton, even when inventory is optional.
             let remote = request_object_with_request(
                 &mut request_json,
                 Method::GET,
-                "/api/v1/provisioning/policies",
+                routes::POLICIES,
                 None,
                 "Unexpected notification policy response from Grafana.",
             )?;
@@ -169,17 +151,7 @@ where
             if uid.is_empty() {
                 return Ok("would-create");
             }
-            if request_optional_object_with_request(
-                &mut request_json,
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/alert-rules/{}",
-                    encode_resource_path_segment(&uid)
-                ),
-                None,
-            )?
-            .is_some()
-            {
+            if find_rule_with_request(&mut request_json, &uid)?.is_some() {
                 if replace_existing {
                     Ok("would-update")
                 } else {
@@ -194,7 +166,7 @@ where
             let exists = request_array_with_request(
                 &mut request_json,
                 Method::GET,
-                "/api/v1/provisioning/contact-points",
+                routes::CONTACT_POINTS,
                 None,
                 "Unexpected contact-point list response from Grafana.",
             )?
@@ -215,7 +187,7 @@ where
             let exists = request_array_with_request(
                 &mut request_json,
                 Method::GET,
-                "/api/v1/provisioning/mute-timings",
+                routes::MUTE_TIMINGS,
                 None,
                 "Unexpected mute-timing list response from Grafana.",
             )?
@@ -233,16 +205,9 @@ where
         }
         TEMPLATE_KIND => {
             let name = string_field(payload, "name", "");
-            let exists = request_optional_object_with_request(
-                &mut request_json,
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
-                None,
-            )?
-            .is_some();
+            let exists =
+                request_optional_object(&mut request_json, OptionalAlertRead::Template(&name))?
+                    .is_some();
             if exists {
                 if replace_existing {
                     Ok("would-update")
@@ -273,24 +238,12 @@ where
             let uid = string_field(payload, "uid", "");
             if replace_existing
                 && !uid.is_empty()
-                && request_optional_object_with_request(
-                    &mut request_json,
-                    Method::GET,
-                    &format!(
-                        "/api/v1/provisioning/alert-rules/{}",
-                        encode_resource_path_segment(&uid)
-                    ),
-                    None,
-                )?
-                .is_some()
+                && find_rule_with_request(&mut request_json, &uid)?.is_some()
             {
                 let result = request_object_with_request(
                     &mut request_json,
                     Method::PUT,
-                    &format!(
-                        "/api/v1/provisioning/alert-rules/{}",
-                        encode_resource_path_segment(&uid)
-                    ),
+                    &routes::item(routes::RULES, &uid)?,
                     Some(&Value::Object(payload.clone())),
                     "Unexpected alert-rule update response from Grafana.",
                 )?;
@@ -299,7 +252,7 @@ where
             let result = request_object_with_request(
                 &mut request_json,
                 Method::POST,
-                "/api/v1/provisioning/alert-rules",
+                routes::RULES,
                 Some(&Value::Object(payload.clone())),
                 "Unexpected alert-rule create response from Grafana.",
             )?;
@@ -311,7 +264,7 @@ where
                 let existing: Vec<String> = request_array_with_request(
                     &mut request_json,
                     Method::GET,
-                    "/api/v1/provisioning/contact-points",
+                    routes::CONTACT_POINTS,
                     None,
                     "Unexpected contact-point list response from Grafana.",
                 )?
@@ -322,10 +275,7 @@ where
                     let result = request_object_with_request(
                         &mut request_json,
                         Method::PUT,
-                        &format!(
-                            "/api/v1/provisioning/contact-points/{}",
-                            encode_resource_path_segment(&uid)
-                        ),
+                        &routes::item(routes::CONTACT_POINTS, &uid)?,
                         Some(&Value::Object(payload.clone())),
                         "Unexpected contact-point update response from Grafana.",
                     )?;
@@ -335,7 +285,7 @@ where
             let result = request_object_with_request(
                 &mut request_json,
                 Method::POST,
-                "/api/v1/provisioning/contact-points",
+                routes::CONTACT_POINTS,
                 Some(&Value::Object(payload.clone())),
                 "Unexpected contact-point create response from Grafana.",
             )?;
@@ -347,7 +297,7 @@ where
                 let existing: Vec<String> = request_array_with_request(
                     &mut request_json,
                     Method::GET,
-                    "/api/v1/provisioning/mute-timings",
+                    routes::MUTE_TIMINGS,
                     None,
                     "Unexpected mute-timing list response from Grafana.",
                 )?
@@ -358,10 +308,7 @@ where
                     let result = request_object_with_request(
                         &mut request_json,
                         Method::PUT,
-                        &format!(
-                            "/api/v1/provisioning/mute-timings/{}",
-                            encode_resource_path_segment(&name)
-                        ),
+                        &routes::item(routes::MUTE_TIMINGS, &name)?,
                         Some(&Value::Object(payload.clone())),
                         "Unexpected mute-timing update response from Grafana.",
                     )?;
@@ -371,7 +318,7 @@ where
             let result = request_object_with_request(
                 &mut request_json,
                 Method::POST,
-                "/api/v1/provisioning/mute-timings",
+                routes::MUTE_TIMINGS,
                 Some(&Value::Object(payload.clone())),
                 "Unexpected mute-timing create response from Grafana.",
             )?;
@@ -379,15 +326,8 @@ where
         }
         TEMPLATE_KIND => {
             let name = string_field(payload, "name", "");
-            let existing = request_optional_object_with_request(
-                &mut request_json,
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
-                None,
-            )?;
+            let existing =
+                request_optional_object(&mut request_json, OptionalAlertRead::Template(&name))?;
             if existing.is_some() && !replace_existing {
                 return Err(message(format!(
                     "Template {name:?} already exists. Preview updates with --overwrite --dry-run."
@@ -407,10 +347,7 @@ where
             let result = request_object_with_request(
                 &mut request_json,
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
+                &routes::item(routes::TEMPLATES, &name)?,
                 Some(&Value::Object(body)),
                 "Unexpected template update response from Grafana.",
             )?;
@@ -430,7 +367,7 @@ where
             let result = request_object_with_request(
                 &mut request_json,
                 Method::PUT,
-                "/api/v1/provisioning/policies",
+                routes::POLICIES,
                 Some(&Value::Object(payload.clone())),
                 "Unexpected notification policy update response from Grafana.",
             )?;
@@ -454,30 +391,28 @@ where
         RULE_KIND => request_array_with_request(
             request_json,
             Method::GET,
-            "/api/v1/provisioning/alert-rules",
+            routes::RULES,
             None,
             "Unexpected alert-rule list response from Grafana.",
         ),
         CONTACT_POINT_KIND => request_array_with_request(
             request_json,
             Method::GET,
-            "/api/v1/provisioning/contact-points",
+            routes::CONTACT_POINTS,
             None,
             "Unexpected contact-point list response from Grafana.",
         ),
         MUTE_TIMING_KIND => request_array_with_request(
             request_json,
             Method::GET,
-            "/api/v1/provisioning/mute-timings",
+            routes::MUTE_TIMINGS,
             None,
             "Unexpected mute-timing list response from Grafana.",
         ),
         TEMPLATE_KIND => request_template_list_with_request(request_json),
-        POLICIES_KIND => Ok(request_optional_object_with_request(
+        POLICIES_KIND => Ok(request_optional_object(
             request_json,
-            Method::GET,
-            "/api/v1/provisioning/policies",
-            None,
+            OptionalAlertRead::PolicyInventory,
         )?
         .into_iter()
         .collect()),
@@ -485,6 +420,7 @@ where
     }
 }
 
+#[cfg(test)]
 pub(crate) fn apply_create_with_request<F>(
     request_json: &mut F,
     kind: &str,
@@ -496,21 +432,21 @@ where
     match kind {
         RULE_KIND => Ok(request_json(
             Method::POST,
-            "/api/v1/provisioning/alert-rules",
+            routes::RULES,
             &[],
             Some(&Value::Object(build_rule_import_payload(payload)?)),
         )?
         .unwrap_or(Value::Null)),
         CONTACT_POINT_KIND => Ok(request_json(
             Method::POST,
-            "/api/v1/provisioning/contact-points",
+            routes::CONTACT_POINTS,
             &[],
             Some(&Value::Object(build_contact_point_import_payload(payload)?)),
         )?
         .unwrap_or(Value::Null)),
         MUTE_TIMING_KIND => Ok(request_json(
             Method::POST,
-            "/api/v1/provisioning/mute-timings",
+            routes::MUTE_TIMINGS,
             &[],
             Some(&Value::Object(build_mute_timing_import_payload(payload)?)),
         )?
@@ -522,10 +458,7 @@ where
             template_payload.remove("name");
             Ok(request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
+                &routes::item(routes::TEMPLATES, &name)?,
                 &[],
                 Some(&Value::Object(template_payload)),
             )?
@@ -533,7 +466,7 @@ where
         }
         POLICIES_KIND => Ok(request_json(
             Method::PUT,
-            "/api/v1/provisioning/policies",
+            routes::POLICIES,
             &[],
             Some(&Value::Object(build_policies_import_payload(payload)?)),
         )?
@@ -552,16 +485,14 @@ where
 {
     Ok(request_json(
         Method::PUT,
-        &format!(
-            "/api/v1/provisioning/alert-rules/{}",
-            encode_resource_path_segment(uid)
-        ),
+        &routes::item(routes::RULES, uid)?,
         &[],
         Some(&Value::Object(payload.clone())),
     )?
     .unwrap_or(Value::Null))
 }
 
+#[cfg(test)]
 pub(crate) fn apply_update_with_request<F>(
     request_json: &mut F,
     kind: &str,
@@ -588,10 +519,7 @@ where
             let uid = string_field(&body, "uid", identity);
             Ok(request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/contact-points/{}",
-                    encode_resource_path_segment(&uid)
-                ),
+                &routes::item(routes::CONTACT_POINTS, &uid)?,
                 &[],
                 Some(&Value::Object(body)),
             )?
@@ -602,10 +530,7 @@ where
             let name = string_field(&body, "name", identity);
             Ok(request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/mute-timings/{}",
-                    encode_resource_path_segment(&name)
-                ),
+                &routes::item(routes::MUTE_TIMINGS, &name)?,
                 &[],
                 Some(&Value::Object(body)),
             )?
@@ -614,15 +539,8 @@ where
         TEMPLATE_KIND => {
             let mut body = build_template_import_payload(payload)?;
             let name = string_field(&body, "name", identity);
-            let existing = request_optional_object_with_request(
-                &mut *request_json,
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
-                None,
-            )?;
+            let existing =
+                request_optional_object(&mut *request_json, OptionalAlertRead::Template(&name))?;
             body.insert(
                 "version".to_string(),
                 Value::String(
@@ -635,10 +553,7 @@ where
             body.remove("name");
             Ok(request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(&name)
-                ),
+                &routes::item(routes::TEMPLATES, &name)?,
                 &[],
                 Some(&Value::Object(body)),
             )?
@@ -646,7 +561,7 @@ where
         }
         POLICIES_KIND => Ok(request_json(
             Method::PUT,
-            "/api/v1/provisioning/policies",
+            routes::POLICIES,
             &[],
             Some(&Value::Object(build_policies_import_payload(payload)?)),
         )?
@@ -655,6 +570,7 @@ where
     }
 }
 
+#[cfg(test)]
 pub(crate) fn apply_delete_with_request<F>(
     request_json: &mut F,
     kind: &str,
@@ -667,40 +583,28 @@ where
     match kind {
         RULE_KIND => Ok(request_json(
             Method::DELETE,
-            &format!(
-                "/api/v1/provisioning/alert-rules/{}",
-                encode_resource_path_segment(identity)
-            ),
+            &routes::item(routes::RULES, identity)?,
             &[],
             None,
         )?
         .unwrap_or(Value::Null)),
         CONTACT_POINT_KIND => Ok(request_json(
             Method::DELETE,
-            &format!(
-                "/api/v1/provisioning/contact-points/{}",
-                encode_resource_path_segment(identity)
-            ),
+            &routes::item(routes::CONTACT_POINTS, identity)?,
             &[],
             None,
         )?
         .unwrap_or(Value::Null)),
         MUTE_TIMING_KIND => Ok(request_json(
             Method::DELETE,
-            &format!(
-                "/api/v1/provisioning/mute-timings/{}",
-                encode_resource_path_segment(identity)
-            ),
+            &routes::item(routes::MUTE_TIMINGS, identity)?,
             &[("version".to_string(), String::new())],
             None,
         )?
         .unwrap_or(Value::Null)),
         TEMPLATE_KIND => Ok(request_json(
             Method::DELETE,
-            &format!(
-                "/api/v1/provisioning/templates/{}",
-                encode_resource_path_segment(identity)
-            ),
+            &routes::item(routes::TEMPLATES, identity)?,
             &[("version".to_string(), String::new())],
             None,
         )?
@@ -711,10 +615,7 @@ where
                     "Refusing live notification policy reset without --allow-policy-reset.",
                 ));
             }
-            Ok(
-                request_json(Method::DELETE, "/api/v1/provisioning/policies", &[], None)?
-                    .unwrap_or(Value::Null),
-            )
+            Ok(request_json(Method::DELETE, routes::POLICIES, &[], None)?.unwrap_or(Value::Null))
         }
         _ => Err(message(format!("Unsupported alert delete kind {kind}."))),
     }

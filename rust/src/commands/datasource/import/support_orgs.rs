@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::common::{message, Result};
-use crate::dashboard::DEFAULT_ORG_ID;
+use crate::connection::DEFAULT_ORG_ID;
 use crate::http::JsonHttpClient;
 
 use super::datasource_import_export_support_io::{

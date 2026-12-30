@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use crate::common::{
     message, sanitize_path_component, string_field, tool_version, write_json_file, Result,
 };
-use crate::dashboard::{
+use crate::connection::{
     build_auth_context, build_http_client, build_http_client_for_org, CommonCliArgs, DEFAULT_ORG_ID,
 };
 use crate::datasource_secret::{

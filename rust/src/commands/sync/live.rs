@@ -1,60 +1,31 @@
 //! Request-backed sync transport wiring.
 //!
 //! This layer chooses the Grafana client once and then forwards work into the
-//! shared `grafana_api::sync_live_*` workflow helpers. Apply-intent parsing
-//! lives in `live_intent.rs` so this module stays transport-focused.
+//! shared sync transport helpers. Apply-intent parsing lives in apply_contract.rs.
 
 use crate::common::Result;
-use crate::dashboard::{CommonCliArgs, DEFAULT_TIMEOUT, DEFAULT_URL};
-use crate::grafana_api::{
-    execute_sync_live_apply_with_client, fetch_sync_live_availability_with_client,
-    fetch_sync_live_resource_specs_with_client, merge_sync_live_availability, AuthInputs,
-    GrafanaApiClient, GrafanaConnection, SyncLiveClient,
-};
-use crate::profile_config::ConnectionMergeInput;
+use crate::connection::{build_api_client, CommonCliArgs};
+use crate::grafana_api::GrafanaApiClient;
 use serde_json::Value;
 
 pub(crate) use super::apply_contract::{load_apply_intent_operations, SyncApplyOperation};
-#[cfg(test)]
-pub(crate) use crate::grafana_api::{
-    execute_sync_live_apply_with_request as execute_live_apply_with_request,
-    fetch_sync_live_availability_with_request as fetch_live_availability_with_request,
-    fetch_sync_live_resource_specs_with_request as fetch_live_resource_specs_with_request,
+use super::transport::{
+    execute_live_apply_with_client as execute_sync_live_apply_with_client,
+    fetch_live_availability_with_client as fetch_sync_live_availability_with_client,
+    fetch_live_resource_specs_with_client as fetch_sync_live_resource_specs_with_client,
+    merge_availability as merge_sync_live_availability, SyncLiveClient,
 };
-
-fn build_sync_api_client(common: &CommonCliArgs) -> Result<GrafanaApiClient> {
-    let connection = GrafanaConnection::resolve(
-        common.profile.as_deref(),
-        ConnectionMergeInput {
-            url: &common.url,
-            url_default: DEFAULT_URL,
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
-            org_id: None,
-            timeout: common.timeout,
-            timeout_default: DEFAULT_TIMEOUT,
-            verify_ssl: common.verify_ssl,
-            insecure: false,
-            ca_cert: None,
-        },
-        AuthInputs {
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
-            prompt_password: common.prompt_password,
-            prompt_token: common.prompt_token,
-        },
-        false,
-    )?;
-    GrafanaApiClient::from_connection(connection)
-}
+#[cfg(test)]
+pub(crate) use super::transport::{
+    execute_live_apply_with_request, fetch_live_availability_with_request,
+    fetch_live_resource_specs_with_request,
+};
 
 fn build_sync_scoped_api_client(
     common: &CommonCliArgs,
     org_id: Option<i64>,
 ) -> Result<GrafanaApiClient> {
-    let api = build_sync_api_client(common)?;
+    let api = build_api_client(common)?;
     match org_id {
         Some(org_id) => api.scoped_to_org(org_id),
         None => Ok(api),

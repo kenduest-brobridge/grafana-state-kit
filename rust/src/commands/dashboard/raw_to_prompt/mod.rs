@@ -158,7 +158,7 @@ pub(crate) fn run_raw_to_prompt(args: &RawToPromptArgs) -> Result<()> {
 
     if summary.failed > 0 {
         return Err(message(format!(
-            "dashboard raw-to-prompt completed with {} failure(s).",
+            "dashboard convert raw-to-prompt completed with {} failure(s).",
             summary.failed
         )));
     }

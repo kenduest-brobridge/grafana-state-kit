@@ -14,8 +14,8 @@
 //!   maintainer entrypoints without an explicit docs update.
 //!
 //! Non-obvious relationships:
-//! - `datasource` reuses dashboard auth/client helpers instead of owning a
-//!   separate transport/auth stack.
+//! - Dashboard, datasource, resource and workspace share connection options
+//!   and client construction in `commands/connection.rs`.
 //! - `sync` composes staged document builders with `alert_sync`,
 //!   `datasource_provider`, and `datasource_secret` assessments.
 //! - Interactive/TUI flows stay inside their owning domains, with shared shell
@@ -52,6 +52,8 @@ pub(crate) mod cli_help_examples;
 /// Shared error, auth, JSON, and filesystem helpers reused across domains.
 #[path = "common/mod.rs"]
 pub mod common;
+#[path = "commands/connection.rs"]
+pub(crate) mod connection;
 /// Dashboard export/import/inspect/topology workflows.
 #[path = "commands/dashboard/mod.rs"]
 pub mod dashboard;
@@ -136,6 +138,8 @@ pub mod project_status_command;
 /// Shared freshness helpers for live status stamping.
 #[path = "commands/status/freshness.rs"]
 pub(crate) mod project_status_freshness;
+#[path = "commands/status/project_status_live.rs"]
+pub(crate) mod project_status_live;
 /// Internal runtime for live project-status aggregation and per-domain fanout.
 #[path = "commands/status/live.rs"]
 pub(crate) mod project_status_live_runtime;

@@ -5,13 +5,14 @@ use serde_json::{Map, Value};
 use std::path::Path;
 
 use crate::common::{string_field, Result};
-use crate::dashboard::{list_datasources, DEFAULT_ORG_ID};
+use crate::connection::DEFAULT_ORG_ID;
 use crate::datasource::fetch_datasource_by_uid_if_exists;
 use crate::datasource_secret::{
     build_inline_secret_placeholder_token, inline_secret_provider_contract,
     summarize_secret_provider_contract,
 };
 use crate::export_metadata::{build_export_metadata_common, export_metadata_common_map};
+use crate::grafana_api::DatasourceResourceClient;
 
 use super::super::datasource_import_export_support::{
     fetch_current_org, DatasourceImportRecord, DATASOURCE_EXPORT_FILENAME,
@@ -388,7 +389,7 @@ pub(crate) fn build_list_records(
         .get("id")
         .map(|value| value.to_string())
         .unwrap_or_else(|| DEFAULT_ORG_ID.to_string());
-    let datasources = list_datasources(client)?;
+    let datasources = DatasourceResourceClient::new(client).list_datasources()?;
     Ok(datasources
         .into_iter()
         .map(|mut datasource| {
@@ -408,7 +409,7 @@ pub(crate) fn build_export_records(
         .get("id")
         .map(|value| value.to_string())
         .unwrap_or_else(|| DEFAULT_ORG_ID.to_string());
-    let datasources = list_datasources(client)?;
+    let datasources = DatasourceResourceClient::new(client).list_datasources()?;
     let mut records = Vec::with_capacity(datasources.len());
     for datasource in datasources {
         let resolved = datasource

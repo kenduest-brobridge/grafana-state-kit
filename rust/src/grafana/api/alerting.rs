@@ -4,6 +4,30 @@ use serde_json::{Map, Value};
 use crate::common::{encode_resource_path_segment, message, Result};
 use crate::http::JsonHttpClient;
 
+pub(crate) mod routes {
+    use crate::common::{encode_resource_path_segment, message, Result};
+
+    pub(crate) const RULES: &str = "/api/v1/provisioning/alert-rules";
+    pub(crate) const CONTACT_POINTS: &str = "/api/v1/provisioning/contact-points";
+    pub(crate) const MUTE_TIMINGS: &str = "/api/v1/provisioning/mute-timings";
+    pub(crate) const TEMPLATES: &str = "/api/v1/provisioning/templates";
+    pub(crate) const POLICIES: &str = "/api/v1/provisioning/policies";
+
+    pub(crate) fn item(collection: &str, identity: &str) -> Result<String> {
+        if identity.trim().is_empty() {
+            return Err(message("Missing alert resource identity."));
+        }
+        // URL parsers collapse dot segments before sending the request.
+        if matches!(identity, "." | "..") {
+            return Err(message("Invalid alert resource path segment."));
+        }
+        Ok(format!(
+            "{collection}/{}",
+            encode_resource_path_segment(identity)
+        ))
+    }
+}
+
 pub(crate) struct AlertingResourceClient<'a> {
     http: &'a JsonHttpClient,
 }
@@ -25,7 +49,7 @@ impl<'a> AlertingResourceClient<'a> {
 
     pub(crate) fn list_alert_rules(&self) -> Result<Vec<Map<String, Value>>> {
         expect_object_list(
-            self.request_json(Method::GET, "/api/v1/provisioning/alert-rules", &[], None)?,
+            self.request_json(Method::GET, routes::RULES, &[], None)?,
             "Unexpected alert-rule list response from Grafana.",
         )
     }
@@ -66,15 +90,7 @@ impl<'a> AlertingResourceClient<'a> {
 
     pub(crate) fn get_alert_rule(&self, uid: &str) -> Result<Map<String, Value>> {
         expect_object(
-            self.request_json(
-                Method::GET,
-                &format!(
-                    "/api/v1/provisioning/alert-rules/{}",
-                    encode_resource_path_segment(uid)
-                ),
-                &[],
-                None,
-            )?,
+            self.request_json(Method::GET, &routes::item(routes::RULES, uid)?, &[], None)?,
             &format!("Unexpected alert-rule payload for UID {uid}."),
         )
     }
@@ -86,7 +102,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::POST,
-                "/api/v1/provisioning/alert-rules",
+                routes::RULES,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -102,10 +118,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/alert-rules/{}",
-                    encode_resource_path_segment(uid)
-                ),
+                &routes::item(routes::RULES, uid)?,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -115,12 +128,7 @@ impl<'a> AlertingResourceClient<'a> {
 
     pub(crate) fn list_contact_points(&self) -> Result<Vec<Map<String, Value>>> {
         expect_object_list(
-            self.request_json(
-                Method::GET,
-                "/api/v1/provisioning/contact-points",
-                &[],
-                None,
-            )?,
+            self.request_json(Method::GET, routes::CONTACT_POINTS, &[], None)?,
             "Unexpected contact-point list response from Grafana.",
         )
     }
@@ -132,7 +140,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::POST,
-                "/api/v1/provisioning/contact-points",
+                routes::CONTACT_POINTS,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -148,10 +156,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/contact-points/{}",
-                    encode_resource_path_segment(uid)
-                ),
+                &routes::item(routes::CONTACT_POINTS, uid)?,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -161,7 +166,7 @@ impl<'a> AlertingResourceClient<'a> {
 
     pub(crate) fn list_mute_timings(&self) -> Result<Vec<Map<String, Value>>> {
         expect_object_list(
-            self.request_json(Method::GET, "/api/v1/provisioning/mute-timings", &[], None)?,
+            self.request_json(Method::GET, routes::MUTE_TIMINGS, &[], None)?,
             "Unexpected mute-timing list response from Grafana.",
         )
     }
@@ -173,7 +178,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::POST,
-                "/api/v1/provisioning/mute-timings",
+                routes::MUTE_TIMINGS,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -189,10 +194,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/mute-timings/{}",
-                    encode_resource_path_segment(name)
-                ),
+                &routes::item(routes::MUTE_TIMINGS, name)?,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -202,7 +204,7 @@ impl<'a> AlertingResourceClient<'a> {
 
     pub(crate) fn get_notification_policies(&self) -> Result<Map<String, Value>> {
         expect_object(
-            self.request_json(Method::GET, "/api/v1/provisioning/policies", &[], None)?,
+            self.request_json(Method::GET, routes::POLICIES, &[], None)?,
             "Unexpected notification policy response from Grafana.",
         )
     }
@@ -214,7 +216,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::PUT,
-                "/api/v1/provisioning/policies",
+                routes::POLICIES,
                 &[],
                 Some(&Value::Object(payload.clone())),
             )?,
@@ -224,14 +226,14 @@ impl<'a> AlertingResourceClient<'a> {
 
     pub(crate) fn delete_notification_policies(&self) -> Result<Value> {
         Ok(self
-            .request_json(Method::DELETE, "/api/v1/provisioning/policies", &[], None)?
+            .request_json(Method::DELETE, routes::POLICIES, &[], None)?
             .unwrap_or(Value::Null))
     }
 
     pub(crate) fn list_templates(&self) -> Result<Vec<Map<String, Value>>> {
         parse_template_list_response(self.request_json(
             Method::GET,
-            "/api/v1/provisioning/templates",
+            routes::TEMPLATES,
             &[],
             None,
         )?)
@@ -241,10 +243,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::GET,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(name)
-                ),
+                &routes::item(routes::TEMPLATES, name)?,
                 &[],
                 None,
             )?,
@@ -262,10 +261,7 @@ impl<'a> AlertingResourceClient<'a> {
         expect_object(
             self.request_json(
                 Method::PUT,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(name)
-                ),
+                &routes::item(routes::TEMPLATES, name)?,
                 &[],
                 Some(&Value::Object(body)),
             )?,
@@ -277,10 +273,7 @@ impl<'a> AlertingResourceClient<'a> {
         Ok(self
             .request_json(
                 Method::DELETE,
-                &format!(
-                    "/api/v1/provisioning/alert-rules/{}",
-                    encode_resource_path_segment(uid)
-                ),
+                &routes::item(routes::RULES, uid)?,
                 &[],
                 None,
             )?
@@ -291,10 +284,7 @@ impl<'a> AlertingResourceClient<'a> {
         Ok(self
             .request_json(
                 Method::DELETE,
-                &format!(
-                    "/api/v1/provisioning/contact-points/{}",
-                    encode_resource_path_segment(uid)
-                ),
+                &routes::item(routes::CONTACT_POINTS, uid)?,
                 &[],
                 None,
             )?
@@ -305,10 +295,7 @@ impl<'a> AlertingResourceClient<'a> {
         Ok(self
             .request_json(
                 Method::DELETE,
-                &format!(
-                    "/api/v1/provisioning/mute-timings/{}",
-                    encode_resource_path_segment(name)
-                ),
+                &routes::item(routes::MUTE_TIMINGS, name)?,
                 &[("version".to_string(), String::new())],
                 None,
             )?
@@ -319,10 +306,7 @@ impl<'a> AlertingResourceClient<'a> {
         Ok(self
             .request_json(
                 Method::DELETE,
-                &format!(
-                    "/api/v1/provisioning/templates/{}",
-                    encode_resource_path_segment(name)
-                ),
+                &routes::item(routes::TEMPLATES, name)?,
                 &[("version".to_string(), String::new())],
                 None,
             )?
@@ -359,52 +343,47 @@ where
     expect_object_list(request_json(method, path, &[], payload)?, error_message)
 }
 
-pub(crate) fn request_optional_object_with_request<F>(
-    request_json: F,
-    method: Method,
-    path: &str,
-    payload: Option<&Value>,
-) -> Result<Option<Map<String, Value>>>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    request_optional_object(request_json, method, path, payload, None)
-}
-
 // One read-only preview on one target. Never share this index with apply.
 #[derive(Default)]
 pub(crate) struct RulePreviewIndex(Option<std::collections::HashSet<String>>);
 
-pub(super) fn request_optional_object<F>(
+pub(crate) enum OptionalAlertRead<'a> {
+    Rule(&'a str, Option<&'a mut RulePreviewIndex>),
+    Template(&'a str),
+    // Optional plan inventory only. A 404 contributes no prune candidates
+    // and does not establish that a policy can be created or replaced.
+    PolicyInventory,
+}
+
+pub(crate) fn request_optional_object<F>(
     mut request_json: F,
-    method: Method,
-    path: &str,
-    payload: Option<&Value>,
-    preview: Option<&mut RulePreviewIndex>,
+    resource: OptionalAlertRead<'_>,
 ) -> Result<Option<Map<String, Value>>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let item = match path.rsplit_once('/') {
-        Some((base @ "/api/v1/provisioning/alert-rules", id)) => Some((base, id, "uid")),
-        Some((base @ "/api/v1/provisioning/templates", id)) => Some((base, id, "name")),
-        _ => None,
-    };
-    let is_get = method == Method::GET;
-    if item.is_some_and(|(_, id, _)| id.is_empty()) {
-        return Err(message("Missing alert resource identity."));
-    }
-    let value = match request_json(method, path, &[], payload) {
-        Ok(value) => value,
-        Err(error) if is_get && error.status_code() == Some(404) => {
-            if path == "/api/v1/provisioning/policies" {
-                return Ok(None);
-            }
-            // A removed provisioning route also returns 404 for every item.
-            let Some((base, id, field)) = item else {
-                return Err(error);
+    let (base, id, field, preview, accepts_null_list) = match resource {
+        OptionalAlertRead::Rule(uid, preview) => (routes::RULES, uid, "uid", preview, false),
+        OptionalAlertRead::Template(name) => (routes::TEMPLATES, name, "name", None, true),
+        OptionalAlertRead::PolicyInventory => {
+            return match request_json(Method::GET, routes::POLICIES, &[], None) {
+                Err(error) if error.status_code() == Some(404) => Ok(None),
+                Ok(None) => Ok(None),
+                Ok(Some(Value::Object(object))) => Ok(Some(object)),
+                Ok(Some(_)) => Err(message("Unexpected alert request object response.")),
+                Err(error) => Err(error),
             };
-            let preview = preview.filter(|_| field == "uid");
+        }
+    };
+    match request_json(Method::GET, &routes::item(base, id)?, &[], None) {
+        Ok(Some(Value::Object(row))) if row.get(field).and_then(Value::as_str) == Some(id) => {
+            Ok(Some(row))
+        }
+        Ok(_) => Err(message(format!(
+            "Missing or mismatched {field} in {base} detail response."
+        ))),
+        Err(error) if error.status_code() == Some(404) => {
+            // A removed provisioning route also returns 404 for every item.
             if let Some(ids) = preview.as_ref().and_then(|index| index.0.as_ref()) {
                 if ids.contains(id) {
                     return Err(error.with_context(
@@ -415,7 +394,7 @@ where
             }
             let result = request_json(Method::GET, base, &[], None)?;
             let rows = match result {
-                Some(Value::Null) if field == "name" => return Ok(None),
+                Some(Value::Null) if accepts_null_list => return Ok(None),
                 Some(Value::Array(rows)) => rows,
                 _ => {
                     return Err(message(format!(
@@ -430,41 +409,22 @@ where
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| message(format!("Missing {field} in {base}.")))?;
-                let encoded = encode_resource_path_segment(key);
-                if encoded == id {
+                if key == id {
                     return Err(error.with_context(
                         "Grafana lists the requested item but its detail endpoint returned 404",
                     ));
                 }
                 if preview.is_some() {
-                    keys.insert(encoded);
+                    keys.insert(key.to_owned());
                 }
             }
             if let Some(index) = preview {
                 index.0 = Some(keys);
             }
-            return Ok(None);
+            Ok(None)
         }
-        Err(error) => return Err(error),
-    };
-    if let Some((base, id, field)) = item {
-        let key = value
-            .as_ref()
-            .and_then(|row| row.get(field))
-            .and_then(Value::as_str);
-        if !key.is_some_and(|key| !key.trim().is_empty() && encode_resource_path_segment(key) == id)
-        {
-            return Err(message(format!(
-                "Missing or mismatched {field} in {base} detail response."
-            )));
-        }
+        Err(error) => Err(error),
     }
-    let Some(value) = value else {
-        return Ok(None);
-    };
-    Ok(Some(value.as_object().cloned().ok_or_else(|| {
-        message("Unexpected alert request object response.")
-    })?))
 }
 
 pub(crate) fn expect_object(

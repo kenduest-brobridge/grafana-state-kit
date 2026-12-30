@@ -1,3 +1,5 @@
+#[cfg(test)]
+use crate::grafana_api::alerting::routes;
 use serde_json::Value;
 
 use crate::alert::{
@@ -163,7 +165,7 @@ where
                 }
                 Ok(request_json(
                     reqwest::Method::DELETE,
-                    &format!("/api/v1/provisioning/alert-rules/{identity}"),
+                    &routes::item(routes::RULES, identity)?,
                     &[],
                     None,
                 )?
@@ -171,32 +173,31 @@ where
             }
             "alert-contact-point" => Ok(request_json(
                 reqwest::Method::DELETE,
-                &format!("/api/v1/provisioning/contact-points/{identity}"),
+                &routes::item(routes::CONTACT_POINTS, identity)?,
                 &[],
                 None,
             )?
             .unwrap_or(Value::Null)),
             "alert-mute-timing" => Ok(request_json(
                 reqwest::Method::DELETE,
-                &format!("/api/v1/provisioning/mute-timings/{identity}"),
+                &routes::item(routes::MUTE_TIMINGS, identity)?,
                 &[("version".to_string(), String::new())],
                 None,
             )?
             .unwrap_or(Value::Null)),
             "alert-template" => Ok(request_json(
                 reqwest::Method::DELETE,
-                &format!("/api/v1/provisioning/templates/{identity}"),
+                &routes::item(routes::TEMPLATES, identity)?,
                 &[("version".to_string(), String::new())],
                 None,
             )?
             .unwrap_or(Value::Null)),
-            "alert-policy" => Ok(request_json(
-                reqwest::Method::DELETE,
-                "/api/v1/provisioning/policies",
-                &[],
-                None,
-            )?
-            .unwrap_or(Value::Null)),
+            "alert-policy" => {
+                Ok(
+                    request_json(reqwest::Method::DELETE, routes::POLICIES, &[], None)?
+                        .unwrap_or(Value::Null),
+                )
+            }
             _ => Err(unsupported_alert_sync_kind(kind)),
         },
         REVIEW_ACTION_WOULD_CREATE | REVIEW_ACTION_WOULD_UPDATE => match kind {
@@ -217,9 +218,9 @@ where
                     reqwest::Method::PUT
                 };
                 let path = if action == REVIEW_ACTION_WOULD_CREATE {
-                    "/api/v1/provisioning/alert-rules".to_string()
+                    routes::RULES.to_string()
                 } else {
-                    format!("/api/v1/provisioning/alert-rules/{uid}")
+                    routes::item(routes::RULES, uid)?
                 };
                 Ok(
                     request_json(method, &path, &[], Some(&Value::Object(payload)))?
@@ -237,9 +238,9 @@ where
                     reqwest::Method::PUT
                 };
                 let path = if action == REVIEW_ACTION_WOULD_CREATE {
-                    "/api/v1/provisioning/contact-points".to_string()
+                    routes::CONTACT_POINTS.to_string()
                 } else {
-                    format!("/api/v1/provisioning/contact-points/{identity}")
+                    routes::item(routes::CONTACT_POINTS, identity)?
                 };
                 Ok(
                     request_json(method, &path, &[], Some(&Value::Object(payload)))?
@@ -260,9 +261,9 @@ where
                     reqwest::Method::PUT
                 };
                 let path = if action == REVIEW_ACTION_WOULD_CREATE {
-                    "/api/v1/provisioning/mute-timings".to_string()
+                    routes::MUTE_TIMINGS.to_string()
                 } else {
-                    format!("/api/v1/provisioning/mute-timings/{name}")
+                    routes::item(routes::MUTE_TIMINGS, name)?
                 };
                 Ok(
                     request_json(method, &path, &[], Some(&Value::Object(payload)))?
@@ -273,7 +274,7 @@ where
                 let payload = build_policies_import_payload(desired)?;
                 Ok(request_json(
                     reqwest::Method::PUT,
-                    "/api/v1/provisioning/policies",
+                    routes::POLICIES,
                     &[],
                     Some(&Value::Object(payload)),
                 )?
@@ -291,7 +292,7 @@ where
                 payload.remove("name");
                 Ok(request_json(
                     reqwest::Method::PUT,
-                    &format!("/api/v1/provisioning/templates/{name}"),
+                    &routes::item(routes::TEMPLATES, &name)?,
                     &[],
                     Some(&Value::Object(payload)),
                 )?

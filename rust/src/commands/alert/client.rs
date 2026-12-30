@@ -60,9 +60,9 @@ impl GrafanaAlertClient {
     pub(super) fn find_rule(
         &self,
         uid: &str,
-        preview: Option<&mut crate::grafana_api::alert_live::RulePreviewIndex>,
+        preview: Option<&mut crate::alert::live::RulePreviewIndex>,
     ) -> Result<Option<Map<String, Value>>> {
-        crate::grafana_api::alert_live::find_rule_for_import(
+        crate::alert::live::find_rule_for_import(
             |method, path, params, body| self.alerting().request_json(method, path, params, body),
             uid,
             preview,

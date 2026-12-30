@@ -1,8 +1,8 @@
 //! CLI definitions for Core command surface and option compatibility behavior.
 
 use super::*;
-use crate::dashboard::SimpleOutputFormat;
 use crate::datasource::DatasourceGroupCommand;
+use crate::tabular_output::SimpleOutputFormat;
 use std::path::Path;
 
 #[test]

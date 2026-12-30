@@ -3,9 +3,8 @@
 use serde_json::Value;
 
 use crate::common::{message, render_json_value, string_field, Result};
-use crate::dashboard::{
+use crate::connection::{
     build_api_client, build_auth_context, build_http_client, build_http_client_for_org_from_api,
-    SimpleOutputFormat,
 };
 use crate::datasource_catalog::{
     render_supported_datasource_catalog_csv, render_supported_datasource_catalog_json,
@@ -14,6 +13,7 @@ use crate::datasource_catalog::{
 };
 use crate::grafana_api::DatasourceResourceClient;
 use crate::tabular_output::render_yaml;
+use crate::tabular_output::SimpleOutputFormat;
 
 pub(super) fn run_datasource_types(args: super::DatasourceTypesArgs) -> Result<()> {
     match args.output_format {

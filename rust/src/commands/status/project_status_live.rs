@@ -304,7 +304,7 @@ pub(crate) fn list_visible_orgs_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    super::list_org_pages(request_json)
+    crate::grafana_api::list_org_pages(request_json)
 }
 
 #[cfg(test)]
@@ -407,38 +407,36 @@ pub(crate) fn load_alert_surface_documents_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    use crate::grafana_api::alerting::routes;
     let mut errors = Vec::new();
-    let mut read = |resource: &str| {
-        let path = format!("/api/v1/provisioning/{resource}");
-        match request_json(Method::GET, &path, &[], None) {
-            Ok(Some(Value::Null)) if resource == "templates" => None,
-            Ok(Some(value))
-                if match resource {
-                    "policies" => value.is_object(),
-                    _ => value
-                        .as_array()
-                        .is_some_and(|rows| rows.iter().all(Value::is_object)),
-                } =>
-            {
-                Some(value)
-            }
-            Err(error) if error.status_code() == Some(404) => None,
-            Err(error) => {
-                errors.push(format!("{path}: {}", read_diagnostic(&error)));
-                None
-            }
-            Ok(_) => {
-                errors.push(format!("{path}: unexpected Grafana response"));
-                None
-            }
+    let mut read = |path: &str| match request_json(Method::GET, path, &[], None) {
+        Ok(Some(Value::Null)) if path == routes::TEMPLATES => None,
+        Ok(Some(value))
+            if match path {
+                routes::POLICIES => value.is_object(),
+                _ => value
+                    .as_array()
+                    .is_some_and(|rows| rows.iter().all(Value::is_object)),
+            } =>
+        {
+            Some(value)
+        }
+        Err(error) if error.status_code() == Some(404) => None,
+        Err(error) => {
+            errors.push(format!("{path}: {}", read_diagnostic(&error)));
+            None
+        }
+        Ok(_) => {
+            errors.push(format!("{path}: unexpected Grafana response"));
+            None
         }
     };
     ProjectStatusAlertSurfaceDocuments {
-        rules: read("alert-rules"),
-        contact_points: read("contact-points"),
-        mute_timings: read("mute-timings"),
-        policies: read("policies"),
-        templates: read("templates"),
+        rules: read(routes::RULES),
+        contact_points: read(routes::CONTACT_POINTS),
+        mute_timings: read(routes::MUTE_TIMINGS),
+        policies: read(routes::POLICIES),
+        templates: read(routes::TEMPLATES),
         errors,
     }
 }

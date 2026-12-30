@@ -5,7 +5,7 @@
 //! - Resolve all existing org scopes and save their snapshots before writing.
 
 use crate::common::{message, Result};
-use crate::dashboard::{build_api_client, build_http_client_for_org_from_api};
+use crate::connection::{build_api_client, build_http_client_for_org_from_api};
 use crate::http::JsonHttpClient;
 use datasource_import_dry_run::{review, Review};
 

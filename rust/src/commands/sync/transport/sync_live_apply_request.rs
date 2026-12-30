@@ -1,3 +1,4 @@
+use crate::grafana_api::alerting::routes;
 use reqwest::Method;
 use serde_json::Value;
 
@@ -33,12 +34,7 @@ where
         request_json,
         |request| {
             crate::grafana_api::expect_object_list(
-                request(
-                    Method::GET,
-                    "/api/v1/provisioning/contact-points",
-                    &[],
-                    None,
-                )?,
+                request(Method::GET, routes::CONTACT_POINTS, &[], None)?,
                 "Unexpected contact-point list response from Grafana.",
             )
         },

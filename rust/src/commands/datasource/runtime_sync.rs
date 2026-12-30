@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::common::{message, string_field, Result};
-use crate::dashboard::{
+use crate::connection::{
     build_api_client, build_auth_context, build_http_client, build_http_client_for_org_from_api,
 };
 use crate::grafana_api::DatasourceResourceClient;

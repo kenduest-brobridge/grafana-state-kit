@@ -7,13 +7,17 @@ use std::time::Duration;
 
 use crate::grafana_api::connection::auth_mode_from_headers;
 use crate::grafana_api::{
-    execute_sync_live_apply_with_client, fetch_sync_live_availability_with_client,
     AccessResourceClient, AlertingResourceClient, AppPlatformApiVersion, AppPlatformResource,
     AuthInputs, DashboardResourceApiVersion, DatasourceResourceClient, GrafanaApiClient,
-    GrafanaConnection, SyncLiveClient,
+    GrafanaConnection,
 };
 use crate::profile_config::ConnectionMergeInput;
 use crate::sync::live::SyncApplyOperation;
+use crate::sync::transport::{
+    execute_live_apply_with_client as execute_sync_live_apply_with_client,
+    fetch_live_availability_with_client as fetch_sync_live_availability_with_client,
+    SyncLiveClient,
+};
 use serde_json::json;
 
 type SequenceServer = (String, Arc<Mutex<Vec<String>>>, thread::JoinHandle<()>);

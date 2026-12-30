@@ -6,7 +6,7 @@
 //! - Keep output serialization (`table`/`csv`/`json`/`yaml`) selection centralized.
 //!
 //! Flow:
-//! - Parse args from `dashboard`-shared auth/common CLI types where possible.
+//! - Parse shared connection arguments from `crate::connection`.
 //! - Normalize command variants before branching by subcommand.
 //! - Build client and route execution to list/export/import/diff helpers.
 //!
@@ -14,7 +14,7 @@
 //! - Keep API-field compatibility logic in `datasource_diff.rs` and import/export helpers.
 //! - Avoid side effects in normalization helpers; keep them as pure value transforms.
 pub(crate) use crate::common::write_json_file;
-pub use crate::dashboard::CommonCliArgs;
+pub use crate::connection::CommonCliArgs;
 
 #[path = "browse/mod.rs"]
 mod datasource_browse;

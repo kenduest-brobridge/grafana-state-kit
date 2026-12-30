@@ -246,7 +246,7 @@ fn fetch_live_compare_document(
     kind: &str,
     payload: &Map<String, Value>,
 ) -> Result<Option<Value>> {
-    crate::grafana_api::alert_live::fetch_live_compare_document_with_request(
+    crate::alert::live::fetch_live_compare_document_with_request(
         |method, path, params, body| client.alerting().request_json(method, path, params, body),
         kind,
         payload,
@@ -449,7 +449,7 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let mut blocked = std::collections::BTreeMap::new();
     let mut preview = args
         .dry_run
-        .then(crate::grafana_api::alert_live::RulePreviewIndex::default);
+        .then(crate::alert::live::RulePreviewIndex::default);
     for (path, document, kind, key, payload) in inputs {
         let live = if !restore
             && kind == CONTACT_POINT_KIND

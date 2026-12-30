@@ -9,7 +9,7 @@ use crate::grafana_api::{DashboardResourceClient, DatasourceResourceClient};
 use super::super::{
     build_datasource_catalog, build_datasource_inventory_record, build_external_export_document,
     build_http_client, build_http_client_for_org, load_json_file, CommonCliArgs,
-    DatasourceInventoryItem, RawToPromptArgs, RawToPromptResolution, DEFAULT_TIMEOUT, DEFAULT_URL,
+    DatasourceInventoryItem, RawToPromptArgs, RawToPromptResolution, DEFAULT_TIMEOUT,
 };
 pub(crate) use super::raw_to_prompt_datasource_resolution::load_datasource_mapping;
 use super::raw_to_prompt_datasource_resolution::{
@@ -31,18 +31,7 @@ pub(crate) fn load_live_datasource_inventory(
     if !raw_to_prompt_live_lookup_requested(args) {
         return Ok(Vec::new());
     }
-    let common = CommonCliArgs {
-        color: args.color,
-        profile: args.profile.clone(),
-        url: args.url.clone().unwrap_or_else(|| DEFAULT_URL.to_string()),
-        api_token: args.api_token.clone(),
-        username: args.username.clone(),
-        password: args.password.clone(),
-        prompt_password: args.prompt_password,
-        prompt_token: args.prompt_token,
-        timeout: args.timeout.unwrap_or(DEFAULT_TIMEOUT),
-        verify_ssl: args.verify_ssl,
-    };
+    let common = CommonCliArgs::from(args);
     let client = match args.org_id {
         Some(org_id) => build_http_client_for_org(&common, org_id)?,
         None => build_http_client(&common)?,
@@ -57,6 +46,23 @@ pub(crate) fn load_live_datasource_inventory(
         .collect())
 }
 
+impl From<&RawToPromptArgs> for CommonCliArgs {
+    fn from(args: &RawToPromptArgs) -> Self {
+        Self {
+            color: args.color,
+            profile: args.profile.clone(),
+            url: args.url.clone().unwrap_or_default(),
+            api_token: args.api_token.clone(),
+            username: args.username.clone(),
+            password: args.password.clone(),
+            prompt_password: args.prompt_password,
+            prompt_token: args.prompt_token,
+            timeout: args.timeout.unwrap_or(DEFAULT_TIMEOUT),
+            verify_ssl: args.verify_ssl,
+        }
+    }
+}
+
 pub(crate) fn convert_raw_dashboard_file(
     input_path: &Path,
     datasource_inventory: &[DatasourceInventoryItem],
@@ -67,7 +73,7 @@ pub(crate) fn convert_raw_dashboard_file(
     let payload = load_json_file(input_path)?;
     if is_dashboard_v2_payload(&payload) {
         return Err(message(
-            "dashboard raw-to-prompt does not support Grafana dashboard v2 resources yet; export classic dashboard JSON for the prompt lane.",
+            "dashboard convert raw-to-prompt does not support Grafana dashboard v2 resources yet; export classic dashboard JSON for the prompt lane.",
         ));
     }
     let mut dashboard = super::super::build_preserved_web_import_document(&payload)?;

@@ -1,26 +1,15 @@
 //! Parser/runtime helpers for dashboard CLI commands.
 use clap::Parser;
-use rpassword::prompt_password;
 
-use crate::common::{GrafanaCliError, Result};
-use crate::dashboard::DEFAULT_TIMEOUT;
-use crate::grafana_api::{AuthInputs, GrafanaApiClient, GrafanaConnection};
-use crate::http::JsonHttpClient;
-use crate::profile_config::ConnectionMergeInput;
-
-use super::{
-    CommonCliArgs, DashboardCliArgs, DashboardCommand, DryRunOutputFormat, SimpleOutputFormat,
+use super::{DashboardCliArgs, DashboardCommand, DryRunOutputFormat, SimpleOutputFormat};
+pub(crate) use crate::connection::{
+    build_api_client, build_http_client_for_org_from_api,
+    materialize_common_auth as materialize_dashboard_common_auth,
 };
-
-/// Shared Grafana connection/authentication runtime state for dashboard commands.
-#[derive(Debug, Clone)]
-pub struct DashboardAuthContext {
-    pub url: String,
-    pub timeout: u64,
-    pub verify_ssl: bool,
-    pub auth_mode: String,
-    pub headers: Vec<(String, String)>,
-}
+pub use crate::connection::{
+    build_auth_context, build_http_client, build_http_client_for_org,
+    AuthContext as DashboardAuthContext,
+};
 
 /// Parse dashboard CLI argv and normalize output-format aliases to keep
 /// downstream handlers deterministic.
@@ -209,7 +198,7 @@ pub fn normalize_dashboard_cli_args(mut args: DashboardCliArgs) -> DashboardCliA
             list_args.output_format,
         ),
         DashboardCommand::Import(import_args) => {
-            import_args.dry_run |= !import_args.yes && !import_args.replace_existing;
+            import_args.normalize_execution();
             normalize_dry_run_output_format(
                 &mut import_args.table,
                 &mut import_args.json,
@@ -235,133 +224,4 @@ pub fn normalize_dashboard_cli_args(mut args: DashboardCliArgs) -> DashboardCliA
         _ => {}
     }
     args
-}
-
-pub fn build_auth_context(common: &CommonCliArgs) -> Result<DashboardAuthContext> {
-    let connection = build_connection(common)?;
-    Ok(DashboardAuthContext {
-        url: connection.base_url,
-        timeout: connection.timeout_secs,
-        verify_ssl: connection.verify_ssl,
-        auth_mode: connection.auth_mode,
-        headers: connection.headers,
-    })
-}
-
-pub(crate) fn materialize_dashboard_common_auth_with_prompt<F, G>(
-    mut common: CommonCliArgs,
-    mut prompt_password_reader: F,
-    mut prompt_token_reader: G,
-) -> Result<CommonCliArgs>
-where
-    F: FnMut() -> Result<String>,
-    G: FnMut() -> Result<String>,
-{
-    if common.prompt_password && common.password.is_none() {
-        common.password = Some(prompt_password_reader()?);
-    }
-    if common.prompt_token && common.api_token.is_none() {
-        common.api_token = Some(prompt_token_reader()?);
-    }
-    common.prompt_password = false;
-    common.prompt_token = false;
-    Ok(common)
-}
-
-pub(crate) fn materialize_dashboard_common_auth(common: CommonCliArgs) -> Result<CommonCliArgs> {
-    materialize_dashboard_common_auth_with_prompt(
-        common,
-        || prompt_password("Grafana Basic auth password: ").map_err(GrafanaCliError::from),
-        || prompt_password("Grafana API token: ").map_err(GrafanaCliError::from),
-    )
-}
-
-pub fn build_http_client(common: &CommonCliArgs) -> Result<JsonHttpClient> {
-    Ok(build_api_client(common)?.into_http_client())
-}
-
-pub fn build_http_client_for_org(common: &CommonCliArgs, org_id: i64) -> Result<JsonHttpClient> {
-    Ok(build_api_client(common)?
-        .scoped_to_org(org_id)?
-        .into_http_client())
-}
-
-pub(crate) fn build_api_client(common: &CommonCliArgs) -> Result<GrafanaApiClient> {
-    let connection = build_connection(common)?;
-    GrafanaApiClient::from_connection(connection)
-}
-
-pub(crate) fn build_http_client_for_org_from_api(
-    api: &GrafanaApiClient,
-    org_id: i64,
-) -> Result<JsonHttpClient> {
-    Ok(api.scoped_to_org(org_id)?.into_http_client())
-}
-
-fn build_connection(common: &CommonCliArgs) -> Result<GrafanaConnection> {
-    // Internal client boundary: keep connection/profile merge rules in one place
-    // so dashboard commands stay focused on command semantics.
-    GrafanaConnection::resolve(
-        common.profile.as_deref(),
-        ConnectionMergeInput {
-            url: &common.url,
-            url_default: "",
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
-            org_id: None,
-            timeout: common.timeout,
-            timeout_default: DEFAULT_TIMEOUT,
-            verify_ssl: common.verify_ssl,
-            insecure: false,
-            ca_cert: None,
-        },
-        AuthInputs {
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
-            prompt_password: common.prompt_password,
-            prompt_token: common.prompt_token,
-        },
-        false,
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn make_common() -> CommonCliArgs {
-        CommonCliArgs {
-            color: crate::common::CliColorChoice::Auto,
-            profile: None,
-            url: "http://127.0.0.1:3000".to_string(),
-            api_token: None,
-            username: Some("admin".to_string()),
-            password: None,
-            prompt_password: true,
-            prompt_token: false,
-            timeout: DEFAULT_TIMEOUT,
-            verify_ssl: false,
-        }
-    }
-
-    #[test]
-    fn materialize_dashboard_common_auth_prompts_password_once_and_clears_prompt_flags() {
-        let mut prompts = 0usize;
-        let resolved = materialize_dashboard_common_auth_with_prompt(
-            make_common(),
-            || {
-                prompts += 1;
-                Ok("prompted-password".to_string())
-            },
-            || panic!("token prompt should not be used"),
-        )
-        .unwrap();
-
-        assert_eq!(prompts, 1);
-        assert_eq!(resolved.password.as_deref(), Some("prompted-password"));
-        assert!(!resolved.prompt_password);
-        assert!(!resolved.prompt_token);
-    }
 }

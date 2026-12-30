@@ -1,6 +1,6 @@
 use clap::{ArgAction, Args};
 
-use crate::dashboard::CommonCliArgs;
+use crate::connection::CommonCliArgs;
 use crate::datasource_catalog::DatasourcePresetProfile;
 
 use super::{parse_bool_choice, DryRunOutputFormat};

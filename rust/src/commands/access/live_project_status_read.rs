@@ -2,10 +2,9 @@ use reqwest::Method;
 use serde_json::{Map, Value};
 
 use crate::common::Result;
-use crate::grafana_api::{
-    project_status_live as project_status_live_support, AccessResourceClient,
-};
+use crate::grafana_api::AccessResourceClient;
 use crate::http::JsonHttpClient;
+use crate::project_status_live as project_status_live_support;
 
 use super::build_service_account_review_signals;
 use super::build_team_review_signals;

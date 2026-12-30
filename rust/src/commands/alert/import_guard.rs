@@ -166,7 +166,7 @@ pub(super) fn read_live(
     client: &GrafanaAlertClient,
     kind: &str,
     key: &str,
-    preview: Option<&mut crate::grafana_api::alert_live::RulePreviewIndex>,
+    preview: Option<&mut crate::alert::live::RulePreviewIndex>,
 ) -> Result<Option<Payload>> {
     if key.is_empty() {
         return Ok(None);

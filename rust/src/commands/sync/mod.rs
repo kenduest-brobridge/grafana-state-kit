@@ -5,7 +5,7 @@
 //!   workspace scan, test, preview, package, review, audit, and apply
 //!   documents are built.
 //! - Local contract changes usually start in `sync/workbench.rs`; live request
-//!   mapping starts in `sync/live.rs` and `grafana/api/sync_live*.rs`; routing
+//!   mapping starts in `sync/live.rs` and `sync/transport/`; routing
 //!   stays in `sync/cli.rs`.
 //! - Keep dry-run/reviewable workspace artifacts available even when optional
 //!   live fetch/apply wiring is enabled.
@@ -48,6 +48,8 @@ pub mod review_tui;
 mod staged_documents;
 mod summary_builder;
 mod task_first;
+#[path = "transport/sync_live.rs"]
+pub(crate) mod transport;
 pub mod workbench;
 mod workspace_discovery;
 pub(crate) mod workspace_preview_contract;

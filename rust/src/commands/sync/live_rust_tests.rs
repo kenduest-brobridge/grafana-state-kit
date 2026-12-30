@@ -854,7 +854,7 @@ fn execute_live_apply_with_request_supports_non_rule_alert_resources() {
                 (Method::PUT, "/api/v1/provisioning/contact-points/cp-main") => {
                     Ok(Some(json!({"uid": "cp-main", "status": "updated"})))
                 }
-                (Method::PUT, "/api/v1/provisioning/mute-timings/Off Hours") => {
+                (Method::PUT, "/api/v1/provisioning/mute-timings/Off%20Hours") => {
                     Ok(Some(json!({"name": "Off Hours", "status": "updated"})))
                 }
                 (Method::PUT, "/api/v1/provisioning/policies") => Ok(Some(
@@ -877,7 +877,7 @@ fn execute_live_apply_with_request_supports_non_rule_alert_resources() {
     assert!(calls.iter().any(|(method, path, _)| *method == Method::PUT
         && path == "/api/v1/provisioning/contact-points/cp-main"));
     assert!(calls.iter().any(|(method, path, _)| *method == Method::PUT
-        && path == "/api/v1/provisioning/mute-timings/Off Hours"));
+        && path == "/api/v1/provisioning/mute-timings/Off%20Hours"));
     assert!(
         calls
             .iter()
@@ -919,7 +919,7 @@ fn execute_live_apply_with_request_supports_non_rule_alert_deletes() {
             calls.push((method.clone(), path.to_string(), params.to_vec()));
             match (method, path) {
                 (Method::DELETE, "/api/v1/provisioning/contact-points/cp-main") => Ok(None),
-                (Method::DELETE, "/api/v1/provisioning/mute-timings/Off Hours") => Ok(None),
+                (Method::DELETE, "/api/v1/provisioning/mute-timings/Off%20Hours") => Ok(None),
                 (Method::DELETE, "/api/v1/provisioning/templates/slack.default") => Ok(None),
                 _ => Err(crate::common::message("unexpected request")),
             }
@@ -938,7 +938,7 @@ fn execute_live_apply_with_request_supports_non_rule_alert_deletes() {
     assert!(calls
         .iter()
         .any(|(method, path, params)| *method == Method::DELETE
-            && path == "/api/v1/provisioning/mute-timings/Off Hours"
+            && path == "/api/v1/provisioning/mute-timings/Off%20Hours"
             && params
                 .iter()
                 .any(|(key, value)| key == "version" && value.is_empty())));

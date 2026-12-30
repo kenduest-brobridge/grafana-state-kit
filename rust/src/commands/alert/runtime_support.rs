@@ -58,12 +58,9 @@ fn path_string(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
 
-#[allow(unused_imports)]
-use crate::grafana_api::alert_live::{
-    apply_create_with_request, apply_delete_with_request, apply_prepared_rule_update_with_request,
-    apply_update_with_request, fetch_live_compare_document_with_request,
-    request_array_with_request, request_live_resources_by_kind_with_request,
-    request_optional_object_with_request,
+use crate::alert::live::{
+    apply_prepared_rule_update_with_request, fetch_live_compare_document_with_request,
+    request_live_resources_by_kind_with_request,
 };
 
 pub fn load_alert_desired_operations(dir: &Path) -> Result<Vec<AlertDesiredOperation>> {

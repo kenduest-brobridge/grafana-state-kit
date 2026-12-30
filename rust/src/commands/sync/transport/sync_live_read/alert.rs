@@ -1,3 +1,4 @@
+use crate::grafana_api::alerting::routes;
 use rayon::prelude::*;
 use rayon::ThreadPoolBuilder;
 #[cfg(test)]
@@ -56,7 +57,7 @@ pub(super) fn append_alert_resource_specs_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    match request_json(Method::GET, "/api/v1/provisioning/alert-rules", &[], None)? {
+    match request_json(Method::GET, routes::RULES, &[], None)? {
         Some(Value::Array(rules)) => {
             for rule in rules {
                 let object = require_json_object(&rule, "Grafana alert-rule payload")?;
@@ -67,12 +68,7 @@ where
         None => {}
     }
 
-    match request_json(
-        Method::GET,
-        "/api/v1/provisioning/contact-points",
-        &[],
-        None,
-    )? {
+    match request_json(Method::GET, routes::CONTACT_POINTS, &[], None)? {
         Some(Value::Array(contact_points)) => {
             for contact_point in contact_points {
                 let object = require_json_object(&contact_point, "Grafana contact-point payload")?;
@@ -90,7 +86,7 @@ where
         None => {}
     }
 
-    match request_json(Method::GET, "/api/v1/provisioning/mute-timings", &[], None)? {
+    match request_json(Method::GET, routes::MUTE_TIMINGS, &[], None)? {
         Some(Value::Array(mute_timings)) => {
             for mute_timing in mute_timings {
                 let object = require_json_object(&mute_timing, "Grafana mute-timing payload")?;
@@ -108,7 +104,7 @@ where
         None => {}
     }
 
-    match request_json(Method::GET, "/api/v1/provisioning/policies", &[], None)? {
+    match request_json(Method::GET, routes::POLICIES, &[], None)? {
         Some(Value::Object(policies)) => {
             specs.push(build_live_alert_resource_spec(
                 "alert-policy",
@@ -123,14 +119,14 @@ where
         None => {}
     }
 
-    match request_json(Method::GET, "/api/v1/provisioning/templates", &[], None)? {
+    match request_json(Method::GET, routes::TEMPLATES, &[], None)? {
         Some(Value::Array(templates)) => {
             for template in templates {
                 let object = require_json_object(&template, "Grafana template summary payload")?;
                 let name = template_name(object)?;
                 let template_payload = match request_json(
                     Method::GET,
-                    &format!("/api/v1/provisioning/templates/{name}"),
+                    &routes::item(routes::TEMPLATES, name)?,
                     &[],
                     None,
                 )? {
@@ -239,8 +235,9 @@ where
         .collect::<Vec<_>>();
     if !failures.is_empty() {
         return Err(message(format!(
-            "Failed to fetch {} alert template detail(s) after /api/v1/provisioning/templates: {}",
+            "Failed to fetch {} alert template detail(s) after {}: {}",
             failures.len(),
+            routes::TEMPLATES,
             failures.join("; ")
         )));
     }

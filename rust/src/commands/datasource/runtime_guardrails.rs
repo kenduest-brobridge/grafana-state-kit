@@ -1,7 +1,7 @@
 //! Datasource runtime validation, early exits, and auth materialization.
 
 use crate::common::{message, print_supported_columns, Result};
-use crate::dashboard::materialize_dashboard_common_auth;
+use crate::connection::materialize_common_auth;
 
 use super::DatasourceGroupCommand;
 
@@ -110,31 +110,31 @@ pub(super) fn materialize_datasource_command_auth(
 ) -> Result<DatasourceGroupCommand> {
     match &mut command {
         DatasourceGroupCommand::List(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Add(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Modify(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Delete(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Export(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Import(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Diff(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Plan(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Browse(inner) => {
-            inner.common = materialize_dashboard_common_auth(inner.common.clone())?;
+            inner.common = materialize_common_auth(inner.common.clone())?;
         }
         DatasourceGroupCommand::Types(_) => {}
     }

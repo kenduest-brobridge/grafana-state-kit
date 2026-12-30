@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::common::{message, render_json_value, string_field, Result};
-use crate::dashboard::build_http_client;
+use crate::connection::build_http_client;
 use crate::grafana_api::DatasourceResourceClient;
 
 pub(super) fn run_datasource_add(args: super::DatasourceAddArgs) -> Result<()> {

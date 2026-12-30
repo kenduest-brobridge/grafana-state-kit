@@ -1,7 +1,8 @@
 use clap::{Args, ValueEnum};
 use std::path::PathBuf;
 
-use crate::dashboard::{CommonCliArgs, SimpleOutputFormat};
+use crate::connection::CommonCliArgs;
+use crate::tabular_output::SimpleOutputFormat;
 
 use super::{parse_datasource_list_output_column, DatasourceImportInputFormat, ListOutputFormat};
 

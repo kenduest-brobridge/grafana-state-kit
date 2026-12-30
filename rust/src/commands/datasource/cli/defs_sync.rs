@@ -2,7 +2,7 @@ use clap::Args;
 use std::path::PathBuf;
 
 use crate::common::DiffOutputFormat;
-use crate::dashboard::CommonCliArgs;
+use crate::connection::CommonCliArgs;
 
 use super::{
     parse_datasource_import_output_column, parse_datasource_plan_output_column, ArtifactRunMode,

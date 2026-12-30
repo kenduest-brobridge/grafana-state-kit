@@ -24,7 +24,7 @@ fn alert_collections_require_a_response_body() {
 
 #[test]
 fn rule_preview_reuses_only_validated_collection_and_apply_reads_again() {
-    use crate::grafana_api::alert_live::{find_rule_for_import, RulePreviewIndex};
+    use crate::alert::live::{find_rule_for_import, RulePreviewIndex};
     let mut lists = 0;
     let mut get = |_: Method, path: &str, _: &[(String, String)], _: Option<&Value>| {
         if path.ends_with("/alert-rules") {
@@ -189,7 +189,7 @@ fn alert_payloads() -> Vec<(&'static str, &'static str, Map<String, Value>)> {
 
 #[test]
 fn alert_apply_routes_encode_identity_and_preserve_body() {
-    use crate::grafana_api::alert_live::{
+    use crate::alert::live::{
         apply_create_with_request, apply_delete_with_request, apply_update_with_request,
     };
     for (kind, route, payload) in alert_payloads() {
@@ -247,7 +247,7 @@ fn alert_apply_routes_encode_identity_and_preserve_body() {
 
 #[test]
 fn alert_import_and_compare_routes_encode_identity() {
-    use crate::grafana_api::alert_live::{
+    use crate::alert::live::{
         determine_import_action_with_request, fetch_live_compare_document_with_request,
         import_resource_document_with_request,
     };

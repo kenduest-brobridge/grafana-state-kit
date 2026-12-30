@@ -1,8 +1,8 @@
 use reqwest::Method;
 use serde_json::{Map, Value};
 
-use super::GrafanaApiClient;
 use crate::common::{message, Result};
+use crate::grafana_api::GrafanaApiClient;
 use crate::sync::{append_unique_strings, require_json_object};
 
 #[path = "sync_live_apply.rs"]

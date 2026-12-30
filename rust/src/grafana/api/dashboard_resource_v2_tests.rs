@@ -335,7 +335,7 @@ fn classic_dashboard_api_encodes_reserved_uid_delimiters() {
     dashboard.delete_dashboard_request(uid).unwrap();
     dashboard.delete_folder_request(uid).unwrap();
     assert_eq!(
-        crate::grafana_api::project_status_live::latest_dashboard_version_timestamp_with_request(
+        crate::project_status_live::latest_dashboard_version_timestamp_with_request(
             |method, path, params, payload| dashboard.request_json(method, path, params, payload),
             &[json!({"uid": uid}).as_object().unwrap().clone()],
         )

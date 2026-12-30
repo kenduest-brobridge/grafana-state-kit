@@ -5,11 +5,11 @@
 //! - Resolve per-org connection settings and default behavior for live runs.
 
 use crate::common::Result as CommonResult;
-pub(crate) use crate::grafana_api::project_status_live;
 use crate::grafana_api::{AuthInputs, GrafanaApiClient, GrafanaConnection};
 use crate::http::JsonHttpClient;
 use crate::profile_config::ConnectionMergeInput;
 use crate::project_status_command::ProjectStatusLiveArgs;
+pub(crate) use crate::project_status_live;
 
 fn resolve_live_project_status_connection(
     args: &ProjectStatusLiveArgs,
