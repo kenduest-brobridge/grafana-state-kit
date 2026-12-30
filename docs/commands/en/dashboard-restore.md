@@ -21,9 +21,11 @@ Use a Classic or native v2 file or directory to undo an overwrite. Check subsequ
 ## Examples
 
 ```bash
+# Save a recovery preview for dashboards.
 grafana-util dashboard restore ./before --profile dev --json > preview.json
 # Review preview.json outside the input directory before writing.
 grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir "$HOME/dashboards-current" --yes
+# Preview recovery in each original organization.
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org
 ```
 

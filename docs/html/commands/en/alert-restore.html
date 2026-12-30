@@ -958,9 +958,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="key-flags">Key flags</h2>
 <ul><li><code>--json</code> prints the preview to stdout. Redirect it to a file outside the backup.</li><li><code>--yes</code> requires <code>--if-match @preview.json</code> or the raw SHA-256 fingerprint from the preview’s top-level <code>ifMatch</code>. Use a fresh restore preview even if you have the original import preview.</li><li>Before overwriting, the CLI creates a <code>before-*</code> directory (owner-only on Unix) beside the input or its enclosing indexed export. Use <code>--backup-dir</code> to choose a new directory outside the input. Preview creates no backup.</li></ul>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util alert restore ./alerts-before --profile dev --json &gt; preview.json</code></pre>
+<pre><code># Save a recovery preview for alerting resources.
+grafana-util alert restore ./alerts-before --profile dev --json &gt; preview.json</code></pre>
 <p>Review the resources and skipped items in <code>preview.json</code> before continuing.</p>
-<pre><code>grafana-util alert restore ./alerts-before --profile dev --if-match @preview.json --yes</code></pre>
+<pre><code># Restore alerting resources using the reviewed preview.
+grafana-util alert restore ./alerts-before --profile dev --if-match @preview.json --yes</code></pre>
 <h2 id="failure-checks">Failure checks</h2>
 <p>The CLI rechecks visible contact point settings before each update. If they changed, compare the source and backup separately with <code>alert diff</code> on the same target and preview again. Earlier updates may have succeeded. A change after the final check or behind an unchanged mask may go undetected.</p>
 <h2 id="related-commands">Related commands</h2>

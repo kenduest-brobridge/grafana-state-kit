@@ -44,12 +44,14 @@
 若要在輸入或目標變動時停止寫入，請將 JSON 預覽存到輸入目錄外。核對後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`，保留 `--overwrite` 寫入。
 
 ```bash
+# 預覽服務帳號的變更。
 grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite --dry-run --json > preview.json
 ```
 
 若已確認要直接寫入，可省略預覽檔和指紋檢查。
 
 ```bash
+# 立即寫入服務帳號的變更。
 grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite
 ```
 
@@ -60,10 +62,12 @@ grafana-util access service-account import --profile admin --input-dir ./access-
 請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。
 
 ```bash
+# 比對線上服務帳號與備份的差異。
 grafana-util access service-account diff --profile admin --diff-dir ./before
 ```
 
 ```bash
+# 預覽服務帳號的還原結果。
 grafana-util access service-account import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
 # 先核對預覽再寫入。
 grafana-util access service-account import --input-dir ./before --profile admin --overwrite --if-match @recovery.json

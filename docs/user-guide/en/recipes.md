@@ -62,8 +62,11 @@ For `(path omitted) route=…`, compare the short code with previous write summa
 Imports do not roll back automatically after an interruption. Before mutating matched records, every overwrite import saves the previous state into a private `before-*` sibling directory or the new `--backup-dir ./before` path. Start by comparing that backup against live Grafana. For dashboards, alerts, and datasources, `diff` exits `0` when equal, `1` when changed, and `2` on error. Access user, team, org and service-account each have a `diff` command. Access returns `0` after a successful comparison even when items differ, and `1` on a runtime error. Read the differences and preview the import to confirm which records would change. Choose the command for your backup below.
 
 ```bash
+# Compare dashboard content without revision numbers.
 grafana-util dashboard diff ./before --profile dev --ignore-version
+# Compare live alerting resources with the local files.
 grafana-util alert diff ./before --profile dev
+# Compare live data sources with the local files.
 grafana-util datasource diff ./before --profile dev
 ```
 
@@ -76,6 +79,7 @@ All imports preview by default while `--overwrite` writes directly. Preview the 
 Write every preview to a fresh file outside the input directory, then check the profile, organization and proposed changes. The write summary on stderr shows the server origin without the URL path. Alert overwrites and restores require `--if-match`, while dashboard, datasource, and access accept it optionally. If `--if-match` rejects a stale digest or recovery stops on a missing identity or destination mismatch, re-diff, inspect live changes, and generate a new preview before writing.
 
 ```bash
+# Save a recovery preview for dashboards.
 grafana-util dashboard restore ./before --profile dev --json > dashboard-recovery.json
 # Check the dashboard preview before writing.
 grafana-util dashboard restore ./before --profile dev --yes --if-match @dashboard-recovery.json
@@ -96,6 +100,7 @@ grafana-util datasource import ./before --profile dev --overwrite --if-match @ds
 For an Access team backup, use the original organization. Compare the preview with the live roster. If the write summary says `(path omitted)`, verify the full path in the profile, especially when several instances share a host. Use the fingerprint in shared environments and automation.
 
 ```bash
+# Preview recovery of teams and memberships.
 grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
 # Check the proposed removals before using --yes.
 grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes
@@ -112,7 +117,9 @@ Recovery never removes newly created records and never restores datasource secre
 Use a Classic export directory for the CLI. The `prompt/` files are for Grafana's web importer. The examples assume two configured profiles, `dev` and `stage`. Keep the destination profile explicit when switching servers.
 
 ```bash
+# Export dashboards from dev to a local directory.
 grafana-util dashboard export --profile dev --output-dir ./dev-assets
+# Preview the import into staging.
 grafana-util dashboard import ./dev-assets --profile stage --dry-run
 ```
 
@@ -123,6 +130,7 @@ Check the target, dashboard UIDs and folders. If the preview is correct, replace
 This example preserves exported folders and maps the source UID to a verified target UID. Omit `--ensure-folders` if everything belongs in General. Omit `--map-datasource` if the UIDs already match.
 
 ```bash
+# Preview folder creation and the staging data source mapping.
 grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run
 ```
 

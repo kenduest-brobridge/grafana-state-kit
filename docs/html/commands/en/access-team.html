@@ -965,14 +965,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="overwrite-and-backup">Overwrite and backup</h2>
 <p>On export, <code>--overwrite</code> replaces local files. On import, it writes to Grafana. Before updating matching records, the CLI saves their current values in <code>teams.json</code> in a private <code>before-*</code> directory beside the input. Use <code>--backup-dir NEW</code> to choose an unused directory outside the input.</p>
 <p>To stop the write if the input or target changes, save a JSON preview outside the input. Review it, then replace <code>--dry-run --json &gt; preview.json</code> with <code>--if-match @preview.json</code> and keep <code>--overwrite</code> to write.</p>
-<pre><code>grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
+<pre><code># Preview changes to teams and memberships.
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
 <p>To write directly without checking a saved preview, use the following command.</p>
-<pre><code>grafana-util access team import --profile admin --input-dir ./access-teams --overwrite</code></pre>
+<pre><code># Apply changes to teams and memberships now.
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite</code></pre>
 <h2 id="import-recovery">Import recovery</h2>
 <p>Reimport the team backup in the original organization. Compare the proposed membership with the live roster. Include <code>--yes</code> only after checking removals. The optional fingerprint detects changes since preview. If a team identity is missing or different, stop and investigate. Recovery leaves new teams in place.</p>
 <p>Replace <code>./before</code> with the actual backup directory. <code>diff</code> lists live records outside the backup as <code>extra-live</code>. Reimport leaves those records in place. If all membership lists in the backup are empty, <code>diff</code> skips membership comparisons. Check the import preview for removals.</p>
-<pre><code>grafana-util access team diff --profile admin --diff-dir ./before</code></pre>
-<pre><code>grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; recovery.json
+<pre><code># Compare live teams and memberships with the backup.
+grafana-util access team diff --profile admin --diff-dir ./before</code></pre>
+<pre><code># Preview recovery of teams and memberships.
+grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; recovery.json
 # Review the preview before writing.
 grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes</code></pre>
 <h2 id="key-flags">Key flags</h2>

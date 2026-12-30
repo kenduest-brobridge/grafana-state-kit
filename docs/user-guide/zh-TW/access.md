@@ -65,6 +65,7 @@ Access 子命令要先按「影響誰」分類，而不是按你手上有哪個 
 以下以團隊為例，先將匯入預覽存到輸入目錄外。
 
 ```bash
+# 預覽團隊和成員的變更。
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
 ```
 
@@ -78,7 +79,9 @@ grafana-util access team import --profile admin --input-dir ./access-teams --ove
 復原時請沿用原本的 profile 和組織，依資源種類選用對應的 `diff` 和 `import` 指令。使用者也要沿用原本的 `--scope`。請將 `./before` 換成寫入時產生的備份目錄。
 
 ```bash
+# 比對線上團隊和成員與備份的差異。
 grafana-util access team diff --profile admin --diff-dir ./before
+# 預覽團隊和成員的還原結果。
 grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run
 ```
 

@@ -45,6 +45,11 @@ grafana-util dashboard restore ./before --profile dev --if-match @preview.json -
 .PP
 grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.
 .EX
+# Preview recovery in each original organization.
+.EE
+.PP
+grafana\-util dashboard restore ./before \-\-profile dev previews updates to existing dashboards. It skips missing UIDs. To restore a single Grafana revision instead, see dashboard history.
+.EX
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org
 .EE
 .SH SEE ALSO

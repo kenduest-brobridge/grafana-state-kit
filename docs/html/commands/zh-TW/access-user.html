@@ -965,14 +965,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="覆寫與備份">覆寫與備份</h2>
 <p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 <code>before-*</code>，檔名為 <code>users.json</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
 <p>若要在輸入或目標變動時停止寫入，請將 JSON 預覽存到輸入目錄外。核對後，把 <code>--dry-run --json &gt; preview.json</code> 換成 <code>--if-match @preview.json</code>，保留 <code>--overwrite</code> 寫入。</p>
-<pre><code>grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite --dry-run --json &gt; preview.json</code></pre>
+<pre><code># 預覽組織使用者和角色的變更。
+grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite --dry-run --json &gt; preview.json</code></pre>
 <p>若已確認要直接寫入，可省略預覽檔和指紋檢查。</p>
-<pre><code>grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite</code></pre>
+<pre><code># 立即寫入組織使用者和角色的變更。
+grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite</code></pre>
 <h2 id="復原使用者存取變更">復原使用者存取變更</h2>
 <p>在原目標重新匯入備份，沿用原本的 <code>--scope org</code> 或 <code>--scope global</code>。組織使用者備份記錄團隊成員關係，未保存 Team Admin 角色。要保留該角色，請事先用 <code>access team export --with-members</code> 備份。若會移除成員，請核對名單才加 <code>--yes</code>。識別資料缺漏或不符會中止復原，新增的使用者會保留。備份不含密碼。</p>
 <p>請將 <code>./before</code> 換成實際備份目錄。<code>diff</code> 會列出備份範圍外的線上資料（<code>extra-live</code>），重新匯入會保留這些資料。若備份中的成員關係清單全空，<code>diff</code> 會略過成員比對。請另看匯入預覽，確認是否會移除成員。</p>
-<pre><code>grafana-util access user diff --profile admin --diff-dir ./before --scope org</code></pre>
-<pre><code>grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --dry-run --json &gt; recovery.json
+<pre><code># 比對線上組織使用者和角色與備份的差異。
+grafana-util access user diff --profile admin --diff-dir ./before --scope org</code></pre>
+<pre><code># 預覽組織使用者和角色的還原結果。
+grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --dry-run --json &gt; recovery.json
 # 先核對預覽再寫入。
 grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --if-match @recovery.json --yes</code></pre>
 <h2 id="主要旗標">主要旗標</h2>

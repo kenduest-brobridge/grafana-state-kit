@@ -21,12 +21,14 @@
 ## 範例
 
 ```bash
+# 儲存告警資源的還原預覽。
 grafana-util alert restore ./alerts-before --profile dev --json > preview.json
 ```
 
 核對 `preview.json` 中要更新及略過的項目，再執行下列命令。
 
 ```bash
+# 依核對過的預覽還原告警資源。
 grafana-util alert restore ./alerts-before --profile dev --if-match @preview.json --yes
 ```
 

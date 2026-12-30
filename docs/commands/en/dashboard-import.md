@@ -15,7 +15,9 @@ Preview with `grafana-util dashboard import ./dashboards --profile dev`. Use `gr
 For one dashboard, pass a Classic JSON file with a UID or a native v2 Dashboard with a name. The CLI isolates the file from its neighbors. Resolve external datasource placeholders in Grafana first.
 
 ```bash
+# Preview a single Classic dashboard import.
 grafana-util dashboard import ./one/share/cpu.classic.json --profile dev
+# Select dashboards to overwrite and confirm the changes.
 grafana-util dashboard import ./dashboards --profile dev --overwrite --interactive --backup-dir ./before
 ```
 
@@ -98,6 +100,7 @@ Do not use this command to bypass source-owned dashboards. If the target dashboa
 Compare the backup with the live dashboards. Use `--ignore-version` to focus on content. `restore` updates matching dashboards and skips missing UIDs. Check for edits made after the overwrite before using the optional fingerprint. If you also need deleted dashboards, use the following commands to review and recreate missing UIDs.
 
 ```bash
+# Preview which dashboards are missing.
 grafana-util dashboard import ./before --profile dev --missing-only
 # Review the preview before writing.
 grafana-util dashboard import ./before --profile dev --missing-only --yes

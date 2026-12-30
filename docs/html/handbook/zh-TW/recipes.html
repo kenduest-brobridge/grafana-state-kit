@@ -956,14 +956,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>若出現 <code>(path omitted) route=…</code>，請比對同一站點過去的寫入摘要和紀錄檔。短碼可區分同主機的子路徑，不含帳密或查詢參數，不能代替核對完整設定檔。</p>
 <h3 id="檢查狀態並比對備份">檢查狀態並比對備份</h3>
 <p>匯入中斷後不會自動回滾。覆寫匯入在修改已比對的既有紀錄前，會先把先前狀態備份到私有的 <code>before-*</code> 同層目錄或新的 <code>--backup-dir ./before</code> 路徑。請先將該備份與線上 Grafana 比對。面板、告警與資料來源的 <code>diff</code> 在相符時回傳結束代碼 <code>0</code>，有變更時回傳 <code>1</code>，發生錯誤時回傳 <code>2</code>。Access 的 user、team、org 與 service-account 都有 <code>diff</code>。比對完成即回傳 <code>0</code>，即使有差異也一樣，錯誤回傳 <code>1</code>。請讀取差異內容，再用匯入預覽確認會寫入哪些項目。以下按備份類型選一行執行。</p>
-<pre><code>grafana-util dashboard diff ./before --profile dev --ignore-version
+<pre><code># 比對面板內容，忽略修訂版號。
+grafana-util dashboard diff ./before --profile dev --ignore-version
+# 比對線上告警資源與本機檔案。
 grafana-util alert diff ./before --profile dev
+# 比對線上資料來源與本機檔案。
 grafana-util datasource diff ./before --profile dev</code></pre>
 <h3 id="決定重試或復原">決定重試或復原</h3>
 <p>所有匯入預設皆為預覽，加上 <code>--overwrite</code> 才會直接寫入。先重新預覽原始匯入，確認不會覆蓋其他人的修改再重試。若線上紀錄出現非預期變更而需回到先前狀態，請改以 <code>./before</code> 進行復原。面板與告警使用 <code>restore</code> 復原既有紀錄，支援的遺失資源則先以 <code>import --missing-only</code> 預覽後再確認重建。資料來源與存取資源沒有 <code>restore</code> 指令，建議先以 <code>--overwrite --dry-run</code> 預覽再執行 <code>--overwrite</code> 重新匯入 <code>./before</code>。</p>
 <h3 id="解決漂移衝突">解決漂移衝突</h3>
 <p>每次預覽都應輸出到輸入目錄之外的新檔案，再核對設定檔、組織與預計變更。寫入時 stderr 的目的地摘要只顯示站點，不含 URL 路徑。告警的覆寫匯入與還原必須提供 <code>--if-match</code>，面板、資料來源與存取資源則為選填。若 <code>--if-match</code> 拒絕過期摘要，或復原因目標不相符與識別不存在而中止，請重新比對並檢視線上變更，產生新的預覽後再寫入。</p>
-<pre><code>grafana-util dashboard restore ./before --profile dev --json &gt; dashboard-recovery.json
+<pre><code># 儲存面板的還原預覽。
+grafana-util dashboard restore ./before --profile dev --json &gt; dashboard-recovery.json
 # 先核對面板預覽再寫入。
 grafana-util dashboard restore ./before --profile dev --yes --if-match @dashboard-recovery.json
 
@@ -978,7 +982,8 @@ grafana-util datasource import ./before --profile dev --overwrite --dry-run --js
 grafana-util datasource import ./before --profile dev --overwrite --if-match @ds-recovery.json</code></pre>
 <h3 id="復原團隊成員">復原團隊成員</h3>
 <p>請在原組織匯入 Access 團隊備份，並比對預覽與線上名單。寫入摘要若出現 <code>(path omitted)</code>，表示網址路徑已隱藏。同一主機有多套 Grafana 時，請先核對設定檔的完整路徑。多人操作或自動化時建議使用指紋。</p>
-<pre><code>grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; recovery.json
+<pre><code># 預覽團隊和成員的還原結果。
+grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; recovery.json
 # 確認要移除的成員後才加 --yes。
 grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes</code></pre>
 <p>沒有移除成員時可省略 <code>--yes</code>。其他備份請參閱<a href="../../commands/zh-TW/access-user.html">使用者</a>、<a href="../../commands/zh-TW/access-org.html">組織</a>和<a href="../../commands/zh-TW/access-service-account.html">服務帳戶</a>。</p>
@@ -986,12 +991,15 @@ grafana-util access team import --input-dir ./before --profile admin --overwrite
 <p>復原不會移除新建立的紀錄，也不會還原資料來源機密或服務帳戶權杖。資料來源復原會保留現有機密，組織範圍的使用者復原不含 Team Admin 角色，且移除團隊成員須先核對受影響成員再加 <code>--yes</code>。請讀取 <code>diff</code> 內容核對殘留差異，尤其是 Access。</p>
 <h2 id="錦囊-1跨環境搬移面板">錦囊 1：跨環境搬移面板</h2>
 <p>CLI 搬移請使用 Classic 匯出目錄，<code>prompt/</code> 檔案供 Grafana 網頁匯入。以下假設已設定 <code>dev</code> 和 <code>stage</code> 兩個 profile。切換環境時，請明確指定目的端。</p>
-<pre><code>grafana-util dashboard export --profile dev --output-dir ./dev-assets
+<pre><code># 將 dev 的面板匯出至本機目錄。
+grafana-util dashboard export --profile dev --output-dir ./dev-assets
+# 預覽匯入測試環境的結果。
 grafana-util dashboard import ./dev-assets --profile stage --dry-run</code></pre>
 <p>核對目的端、面板 UID 和資料夾後，將 <code>--dry-run</code> 換成 <code>--yes</code> 再執行匯入。預設不覆寫既有 UID。使用預設目錄時，匯出可省略 <code>--output-dir</code>，匯入則指定 <code>./dashboards</code>。若要保留每次備份，請使用不同目錄。</p>
 <h3 id="資料夾或資料來源-uid-不同時">資料夾或資料來源 UID 不同時</h3>
 <p>以下範例會沿用來源資料夾結構，並把來源 UID 對應到已核對的目標 UID。面板都要放進 General 時可省略 <code>--ensure-folders</code>，UID 相同時可省略 <code>--map-datasource</code>。</p>
-<pre><code>grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run</code></pre>
+<pre><code># 預覽建立資料夾與測試環境的資料來源對應。
+grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run</code></pre>
 <p>寫入時沿用相同選項。若使用混合格式備份且要保留 Classic 資料夾，比對與匯入都指定 <code>--input-format raw</code>，並從標準錯誤輸出的 <code>selected=</code> 確認格式。另需比對內容時，可執行 <code>grafana-util dashboard diff ./dev-assets --profile stage --map-datasource prom-dev=prom-stage</code>。</p>
 <h3 id="更新既有面板">更新既有面板</h3>
 <p>備份後印出的復原預覽指令會保留原本指定的目的端 <code>--profile</code>。執行前請核對目標，沿用同一份設定檔和連線覆寫參數。指令會省略網址和憑證。</p>

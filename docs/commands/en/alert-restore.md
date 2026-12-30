@@ -21,12 +21,14 @@ Use the backup from an overwrite to recover earlier settings. Check for later ed
 ## Examples
 
 ```bash
+# Save a recovery preview for alerting resources.
 grafana-util alert restore ./alerts-before --profile dev --json > preview.json
 ```
 
 Review the resources and skipped items in `preview.json` before continuing.
 
 ```bash
+# Restore alerting resources using the reviewed preview.
 grafana-util alert restore ./alerts-before --profile dev --if-match @preview.json --yes
 ```
 

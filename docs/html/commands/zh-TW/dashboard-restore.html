@@ -957,9 +957,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="重點旗標">重點旗標</h2>
 <ul><li><code>--output-format</code> 可選 table（預設）、text 或 json，也可用 <code>--json</code>。一個或多個既有組織的 JSON 預覽會在頂層 <code>ifMatch</code> 回傳與標準錯誤輸出相同的指紋。</li><li><code>--yes</code> 只寫入現有面板。</li><li><code>--if-match @preview.json</code> 可選用，會讀取頂層 <code>ifMatch</code> 比對整批選取項目。也可直接傳入 SHA-256 指紋。</li><li>覆寫前會在輸入路徑或所屬匯出目錄（含索引）旁自動建立獨立的 <code>before-*</code> 私人備份目錄。可用 <code>--backup-dir</code> 自訂位置。預覽不建立備份。</li><li><code>--use-export-org</code> 使用 Basic auth 將 Classic 備份還原至既有組織。</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util dashboard restore ./before --profile dev --json &gt; preview.json
+<pre><code># 儲存面板的還原預覽。
+grafana-util dashboard restore ./before --profile dev --json &gt; preview.json
 # 將 preview.json 存在輸入目錄外，核對後再寫入。
 grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir &quot;$HOME/dashboards-current&quot; --yes
+# 依原始組織分別預覽還原結果。
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code></pre>
 <h2 id="失敗檢查">失敗檢查</h2>
 <p>此捷徑沿用 <code>import --update-existing-only</code>，未加 <code>--yes</code> 時只預覽。執行預覽列出的 import 指令前，先確認是否含 <code>--yes</code>。多組織備份請用 Basic auth 執行 <code>grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code>，核對組織後再加上 <code>--yes</code>。還原不會刪除新面板、重建資料夾或復原權限。</p>

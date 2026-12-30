@@ -93,6 +93,7 @@ Data source 變更要先從 inventory 開始。`datasource types` 讓你確認�
 匯出時，`--overwrite` 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新前，CLI 會自動將符合的既有資料來源設定存到輸入目錄旁的私人備份目錄 `before-*`。可用 `--backup-dir NEW` 指定輸入目錄外尚未存在的目錄。
 
 ```bash
+# 預覽既有資料來源的更新。
 grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json > preview.json
 ```
 

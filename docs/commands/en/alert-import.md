@@ -44,6 +44,7 @@ Import alerting resource JSON files through the Grafana API.
 Alert overwrite and restore each require their own preview fingerprint. If the input or live state changes, inspect the differences and preview again. The example saves existing resources in a new directory. To undo this overwrite, preview `alert restore ./before` on the same target. Restore skips missing resources. Preview `import --missing-only` separately for supported creations.
 
 ```bash
+# Preview updates to existing alerting resources.
 grafana-util alert import ./alerts --profile dev --overwrite --dry-run --backup-dir ./before --json > preview.json
 # Review the preview before writing.
 grafana-util alert import ./alerts --profile dev --overwrite --backup-dir ./before --if-match @preview.json

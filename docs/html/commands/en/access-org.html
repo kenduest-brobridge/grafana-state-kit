@@ -963,14 +963,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="overwrite-and-backup">Overwrite and backup</h2>
 <p>On export, <code>--overwrite</code> replaces local files. On import, it writes to Grafana. Before updating matching records, the CLI saves their current values in <code>orgs.json</code> in a private <code>before-*</code> directory beside the input. Use <code>--backup-dir NEW</code> to choose an unused directory outside the input.</p>
 <p>Use <code>--overwrite --dry-run --json</code> to save the proposed changes and fingerprint. A text preview also prints the fingerprint on stderr.</p>
-<pre><code>grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run</code></pre>
+<pre><code># Preview changes to organizations.
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run</code></pre>
 <p>To write directly without checking a saved preview, use the following command.</p>
-<pre><code>grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite</code></pre>
+<pre><code># Apply changes to organizations now.
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite</code></pre>
 <h2 id="import-recovery">Import recovery</h2>
 <p>Pass the saved preview with <code>--if-match @org-preview.json</code>. If it expires because the input or target changed, review the changes and preview again. Reimporting the backup requires the original target and matching identities. It does not delete new organizations. Added organization memberships remain in place.</p>
 <p>Replace <code>./before</code> with the actual backup directory. <code>diff</code> lists live records outside the backup as <code>extra-live</code>. Reimport leaves those records in place.</p>
-<pre><code>grafana-util access org diff --profile admin --diff-dir ./before</code></pre>
-<pre><code>grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; org-preview.json
+<pre><code># Compare live organizations with the backup.
+grafana-util access org diff --profile admin --diff-dir ./before</code></pre>
+<pre><code># Preview recovery of organizations.
+grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; org-preview.json
 # Review the preview before writing.
 grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json</code></pre>
 <h2 id="key-flags">Key flags</h2>

@@ -63,6 +63,7 @@ On export, `--overwrite` replaces local files. On import, it writes to Grafana. 
 For example, preview a team import and save the report outside the bundle.
 
 ```bash
+# Preview changes to teams and memberships.
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
 ```
 
@@ -76,7 +77,9 @@ grafana-util access team import --profile admin --input-dir ./access-teams --ove
 To recover, compare the backup against the original organization using the same profile. Use the matching resource command and keep the original `--scope` for users. Replace `./before` with the backup directory from the write.
 
 ```bash
+# Compare live teams and memberships with the backup.
 grafana-util access team diff --profile admin --diff-dir ./before
+# Preview recovery of teams and memberships.
 grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run
 ```
 

@@ -44,12 +44,14 @@ On export, `--overwrite` replaces local files. On import, it writes to Grafana. 
 To stop the write if the input or target changes, save a JSON preview outside the input. Review it, then replace `--dry-run --json > preview.json` with `--if-match @preview.json` and keep `--overwrite` to write.
 
 ```bash
+# Preview changes to service accounts.
 grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite --dry-run --json > preview.json
 ```
 
 To write directly without checking a saved preview, use the following command.
 
 ```bash
+# Apply changes to service accounts now.
 grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite
 ```
 
@@ -60,10 +62,12 @@ Reimport the backup in the original organization. Check the role and disabled st
 Replace `./before` with the actual backup directory. `diff` lists live records outside the backup as `extra-live`. Reimport leaves those records in place.
 
 ```bash
+# Compare live service accounts with the backup.
 grafana-util access service-account diff --profile admin --diff-dir ./before
 ```
 
 ```bash
+# Preview recovery of service accounts.
 grafana-util access service-account import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
 # Review the preview before writing.
 grafana-util access service-account import --input-dir ./before --profile admin --overwrite --if-match @recovery.json

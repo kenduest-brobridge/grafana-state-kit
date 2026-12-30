@@ -956,7 +956,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>標準錯誤輸出的 <code>selected=</code> 顯示實際使用格式。若 Classic 預覽提示新面板會放入 General，請加上 <code>--ensure-folders</code> 再預覽，以便在寫入前核對原有資料夾結構。此操作需要非空的資料夾清單。若 <code>folders.json</code> 是空陣列，且預計放入 General，請省略 <code>--ensure-folders</code>。混合備份搭配 <code>--ensure-folders</code> 時，比對和匯入都指定 <code>--input-format raw</code>。</p>
 <p>用 <code>grafana-util dashboard import ./dashboards --profile dev</code> 預覽，完整選項請看 <code>grafana-util dashboard import --help-full</code>。備份完成後，標準錯誤輸出會列出還原預覽指令。執行時請沿用原本的 profile 與組織。</p>
 <p>只搬一張面板時，可指定含 UID 的 Classic JSON 或具有名稱的原生 v2 Dashboard。相鄰檔案不會一併匯入。外部分享檔的資料來源佔位符請先在 Grafana 解析。</p>
-<pre><code>grafana-util dashboard import ./one/share/cpu.classic.json --profile dev
+<pre><code># 預覽匯入單一 Classic 面板。
+grafana-util dashboard import ./one/share/cpu.classic.json --profile dev
+# 選取要覆寫的面板並確認變更。
 grafana-util dashboard import ./dashboards --profile dev --overwrite --interactive --backup-dir ./before</code></pre>
 <p>在終端機核對要更新的面板。取消時不寫入 Grafana，也不建立備份。Classic 請逐一檢視選取項目再按 Enter，v2 用方向鍵移動、空白鍵勾選，按 Enter 後用 <code>y</code> 確認。只備份和寫入選取的面板。分次執行的 <code>--if-match</code> 限非互動匯入。</p>
 <p>多組織使用 Basic auth，先執行 <code>grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before</code>。加上 <code>--yes</code> 後會先把所有符合的既有面板存到 <code>before/orgs/org_&lt;id&gt;/raw/</code>，完成後才開始寫入。此 Classic 流程限既有組織，不可搭配 <code>--create-missing-orgs</code> 或 <code>--interactive</code>。寫入中斷時，前面的組織可能已更新。請在同一站台用 <code>grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only</code> 預覽還原，先確認有無後續編輯。</p>
@@ -996,7 +998,8 @@ grafana-util dashboard import ./dashboards --profile stage --map-datasource prom
 <ul><li><strong>採用前</strong>：匯入比較像盲目 replay，folder、org 或 schema 問題往往要打到 live 後才知道。</li><li><strong>採用後</strong>：用 <code>--overwrite --dry-run</code> 核對變更，移除 <code>--dry-run</code> 即寫入。</li></ul>
 <h2 id="復原儀表板覆寫">復原儀表板覆寫</h2>
 <p>先比對備份與線上面板。使用 <code>--ignore-version</code> 可忽略版本號差異。<code>restore</code> 只更新仍存在的面板，略過找不到的 UID。先確認覆寫後有沒有人修改面板，再用選用的指紋保護這次還原。若還需要補回已刪除的面板，才執行以下命令，並在寫入前核對缺少的 UID。</p>
-<pre><code>grafana-util dashboard import ./before --profile dev --missing-only
+<pre><code># 預覽哪些面板需要補回。
+grafana-util dashboard import ./before --profile dev --missing-only
 # 先核對預覽再寫入。
 grafana-util dashboard import ./before --profile dev --missing-only --yes</code></pre>
 <h2 id="重點旗標">重點旗標</h2>

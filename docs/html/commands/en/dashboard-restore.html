@@ -957,9 +957,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="key-flags">Key flags</h2>
 <ul><li><code>--output-format</code> selects table (default), text or JSON for the preview. <code>--json</code> is a shortcut. For one or more existing organizations, the preview returns the same fingerprint in JSON <code>ifMatch</code> and on stderr.</li><li><code>--yes</code> writes existing dashboards only.</li><li>The optional <code>--if-match @preview.json</code> reads the top-level <code>ifMatch</code> for the entire selection. You can also pass the raw SHA-256 fingerprint.</li><li>Before overwriting, the CLI creates a private, uniquely named <code>before-*</code> backup beside the input or its enclosing indexed export. <code>--backup-dir</code> selects a custom location. Preview creates no backup.</li><li><code>--use-export-org</code> routes a Classic backup to existing organizations with Basic auth.</li></ul>
 <h2 id="examples">Examples</h2>
-<pre><code>grafana-util dashboard restore ./before --profile dev --json &gt; preview.json
+<pre><code># Save a recovery preview for dashboards.
+grafana-util dashboard restore ./before --profile dev --json &gt; preview.json
 # Review preview.json outside the input directory before writing.
 grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir &quot;$HOME/dashboards-current&quot; --yes
+# Preview recovery in each original organization.
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code></pre>
 <h2 id="failure-checks">Failure checks</h2>
 <p>The shortcut runs <code>import --update-existing-only</code> with a preview unless you pass <code>--yes</code>. Check for <code>--yes</code> in the suggested import command before running it. For a multi-organization copy use <code>grafana-util dashboard restore ./before/orgs --profile admin --use-export-org</code> with Basic auth. Verify the organizations before adding <code>--yes</code>. Restoration does not delete new dashboards, rebuild folders or recover permissions.</p>

@@ -28,6 +28,7 @@ grafana-util datasource import ./datasources --profile dev --overwrite --if-matc
 回復時，請在同一目標以清單格式匯入備份根目錄，沿用原本的組織選擇。若備份是依匯出組織分別保存，請保留 `--use-export-org`。寫入前先另存新的預覽。
 
 ```bash
+# 儲存資料來源的還原預覽。
 grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
 ```
 
@@ -46,6 +47,7 @@ grafana-util datasource import ./before --profile dev --overwrite --dry-run --js
 先比對備份與 Grafana，再將備份重新匯入原目標。合併匯出時，兩次匯入都要保留 `--use-export-org`。選用的 `--if-match` 不可與 `--create-missing-orgs` 併用。若目標或識別資料不符，復原會中止。現有密碼會保留，先前新增的資料來源也會留下。
 
 ```bash
+# 儲存資料來源的還原預覽。
 grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
 # 先核對預覽再寫入。
 grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json

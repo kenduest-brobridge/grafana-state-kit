@@ -967,7 +967,8 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="備份與回放datasourcesjson-才是主契約">備份與回放：datasources.json 才是主契約</h2>
 <p><code>datasource export</code> 的主產物是 <code>datasources.json</code>。它保留足夠的結構讓你 diff、dry-run import 或做災難恢復，同時避免把 secret 明文放進 Git。<code>provisioning/datasources.yaml</code> 則是部署投影，適合交給 Grafana provisioning lane，但不應該變成 review 的唯一來源。</p>
 <p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新前，CLI 會自動將符合的既有資料來源設定存到輸入目錄旁的私人備份目錄 <code>before-*</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
-<pre><code>grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json &gt; preview.json</code></pre>
+<pre><code># 預覽既有資料來源的更新。
+grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json &gt; preview.json</code></pre>
 <p>請逐筆核對 UID、名稱、類型和組織。若要檢查預覽後是否有變動，請保留 <code>--overwrite</code>，將 <code>--dry-run --json &gt; preview.json</code> 換成 <code>--if-match @preview.json</code>。這項選用檢查不涵蓋機密值。一般匯出檔若有機密占位符，請另行提供必要的值。</p>
 <p>回復時，請在同一目標改用備份目錄作為輸入，沿用原本的組織選擇。若備份依匯出組織分別保存，請保留 <code>--use-export-org</code>。先用 <code>--overwrite --dry-run</code> 預覽，再用 <code>--overwrite</code> 匯入。回復不會刪除新增的資料來源，也無法還原密碼或 token。用備份更新時會保留目前的機密值。完整範例見 <a href="../../commands/zh-TW/datasource-import.html">datasource import</a>。</p>
 <h2 id="diff先看漂移再決定要修誰">Diff：先看漂移，再決定要修誰</h2>

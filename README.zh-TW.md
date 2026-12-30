@@ -18,9 +18,13 @@
 先在 shell 設定 `GRAFANA_API_TOKEN`。以下只保存變數名稱，匯出後可直接比對並預覽匯入。
 
 ```bash
+# 在 dev 設定檔記錄權杖的環境變數名稱。
 grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN
+# 將 dev 的面板匯出至本機目錄。
 grafana-util dashboard export --profile dev --output-dir ./dashboards
+# 比對線上面板與本機檔案。
 grafana-util dashboard diff ./dashboards --profile dev
+# 預覽既有面板的更新。
 grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run
 ```
 

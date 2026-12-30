@@ -961,7 +961,8 @@ grafana-util datasource import ./datasources --profile dev --overwrite --dry-run
 <pre><code># Write after review, using a new backup directory.
 grafana-util datasource import ./datasources --profile dev --overwrite --if-match @preview.json --backup-dir ./before</code></pre>
 <p>To recover, import the backup root as inventory on the same target. Keep the original organization selection, including <code>--use-export-org</code> for a routed backup. Preview with a fresh file before writing.</p>
-<pre><code>grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json</code></pre>
+<pre><code># Save a recovery preview for data sources.
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json</code></pre>
 <p>After review, replace <code>--dry-run --json &gt; recovery.json</code> with <code>--if-match @recovery.json</code> and keep <code>--overwrite</code>. Recovery leaves newly created datasources in place. It stops if a saved target is missing or the original server, organization or datasource identity no longer matches.</p>
 <p>The backup excludes passwords and tokens. Updates from it keep current secrets unless you supply replacements. For a regular export with placeholders, supply all required values separately.</p>
 <h2 id="purpose">Purpose</h2>
@@ -970,7 +971,8 @@ grafana-util datasource import ./datasources --profile dev --overwrite --if-matc
 <p>Use this when you have a local datasource bundle or provisioning tree and want to push it into Grafana, either live or as a dry run.</p>
 <h2 id="import-recovery">Import recovery</h2>
 <p>Compare the backup with Grafana, then reimport it on the original target. For a combined export, keep <code>--use-export-org</code> on both import commands. The optional <code>--if-match</code> cannot be combined with <code>--create-missing-orgs</code>. Recovery stops on a target or identity mismatch. It keeps current secrets and leaves newly created datasources intact.</p>
-<pre><code>grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json
+<pre><code># Save a recovery preview for data sources.
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json
 # Review the preview before writing.
 grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json</code></pre>
 <h2 id="key-flags">Key flags</h2>

@@ -62,8 +62,11 @@
 匯入中斷後不會自動回滾。覆寫匯入在修改已比對的既有紀錄前，會先把先前狀態備份到私有的 `before-*` 同層目錄或新的 `--backup-dir ./before` 路徑。請先將該備份與線上 Grafana 比對。面板、告警與資料來源的 `diff` 在相符時回傳結束代碼 `0`，有變更時回傳 `1`，發生錯誤時回傳 `2`。Access 的 user、team、org 與 service-account 都有 `diff`。比對完成即回傳 `0`，即使有差異也一樣，錯誤回傳 `1`。請讀取差異內容，再用匯入預覽確認會寫入哪些項目。以下按備份類型選一行執行。
 
 ```bash
+# 比對面板內容，忽略修訂版號。
 grafana-util dashboard diff ./before --profile dev --ignore-version
+# 比對線上告警資源與本機檔案。
 grafana-util alert diff ./before --profile dev
+# 比對線上資料來源與本機檔案。
 grafana-util datasource diff ./before --profile dev
 ```
 
@@ -76,6 +79,7 @@ grafana-util datasource diff ./before --profile dev
 每次預覽都應輸出到輸入目錄之外的新檔案，再核對設定檔、組織與預計變更。寫入時 stderr 的目的地摘要只顯示站點，不含 URL 路徑。告警的覆寫匯入與還原必須提供 `--if-match`，面板、資料來源與存取資源則為選填。若 `--if-match` 拒絕過期摘要，或復原因目標不相符與識別不存在而中止，請重新比對並檢視線上變更，產生新的預覽後再寫入。
 
 ```bash
+# 儲存面板的還原預覽。
 grafana-util dashboard restore ./before --profile dev --json > dashboard-recovery.json
 # 先核對面板預覽再寫入。
 grafana-util dashboard restore ./before --profile dev --yes --if-match @dashboard-recovery.json
@@ -96,6 +100,7 @@ grafana-util datasource import ./before --profile dev --overwrite --if-match @ds
 請在原組織匯入 Access 團隊備份，並比對預覽與線上名單。寫入摘要若出現 `(path omitted)`，表示網址路徑已隱藏。同一主機有多套 Grafana 時，請先核對設定檔的完整路徑。多人操作或自動化時建議使用指紋。
 
 ```bash
+# 預覽團隊和成員的還原結果。
 grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
 # 確認要移除的成員後才加 --yes。
 grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes
@@ -112,7 +117,9 @@ grafana-util access team import --input-dir ./before --profile admin --overwrite
 CLI 搬移請使用 Classic 匯出目錄，`prompt/` 檔案供 Grafana 網頁匯入。以下假設已設定 `dev` 和 `stage` 兩個 profile。切換環境時，請明確指定目的端。
 
 ```bash
+# 將 dev 的面板匯出至本機目錄。
 grafana-util dashboard export --profile dev --output-dir ./dev-assets
+# 預覽匯入測試環境的結果。
 grafana-util dashboard import ./dev-assets --profile stage --dry-run
 ```
 
@@ -123,6 +130,7 @@ grafana-util dashboard import ./dev-assets --profile stage --dry-run
 以下範例會沿用來源資料夾結構，並把來源 UID 對應到已核對的目標 UID。面板都要放進 General 時可省略 `--ensure-folders`，UID 相同時可省略 `--map-datasource`。
 
 ```bash
+# 預覽建立資料夾與測試環境的資料來源對應。
 grafana-util dashboard import ./dev-assets --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --dry-run
 ```
 

@@ -44,6 +44,7 @@ grafana-util alert import ./alerts --profile dev --output-format json
 告警覆寫與還原各自需要一次預覽指紋。輸入或線上狀態有變時，先比對再重新預覽。範例將現有資源備份到新目錄。若需撤銷覆寫，請在同一目標預覽 `alert restore ./before`。還原會略過缺項，支援重建的資源可另用 `import --missing-only` 預覽。
 
 ```bash
+# 預覽既有告警資源的更新。
 grafana-util alert import ./alerts --profile dev --overwrite --dry-run --backup-dir ./before --json > preview.json
 # 先核對預覽再寫入。
 grafana-util alert import ./alerts --profile dev --overwrite --backup-dir ./before --if-match @preview.json

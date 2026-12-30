@@ -961,7 +961,8 @@ grafana-util datasource import ./datasources --profile dev --overwrite --dry-run
 <pre><code># 核對後寫入，並指定新的備份目錄。
 grafana-util datasource import ./datasources --profile dev --overwrite --if-match @preview.json --backup-dir ./before</code></pre>
 <p>回復時，請在同一目標以清單格式匯入備份根目錄，沿用原本的組織選擇。若備份是依匯出組織分別保存，請保留 <code>--use-export-org</code>。寫入前先另存新的預覽。</p>
-<pre><code>grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json</code></pre>
+<pre><code># 儲存資料來源的還原預覽。
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json</code></pre>
 <p>核對後，保留 <code>--overwrite</code>，將 <code>--dry-run --json &gt; recovery.json</code> 換成 <code>--if-match @recovery.json</code> 寫入。回復不會刪除先前新增的資料來源。若備份中的目標已不存在，或原伺服器、組織或資料來源身分不符，回復會停止。</p>
 <p>備份不含密碼或 token。用備份更新時，若未另行提供新值，會保留目標目前的機密值。若匯入一般匯出檔且檔案含有占位符，仍須另外提供所有必要的機密值。</p>
 <h2 id="用途">用途</h2>
@@ -970,7 +971,8 @@ grafana-util datasource import ./datasources --profile dev --overwrite --if-matc
 <p>當您有本地 dataworkspace package 或 provisioning 樹，想把它推進 Grafana，無論是實際執行或 dry run，都可以使用這個指令。</p>
 <h2 id="安全復原資料來源備份">安全復原資料來源備份</h2>
 <p>先比對備份與 Grafana，再將備份重新匯入原目標。合併匯出時，兩次匯入都要保留 <code>--use-export-org</code>。選用的 <code>--if-match</code> 不可與 <code>--create-missing-orgs</code> 併用。若目標或識別資料不符，復原會中止。現有密碼會保留，先前新增的資料來源也會留下。</p>
-<pre><code>grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json
+<pre><code># 儲存資料來源的還原預覽。
+grafana-util datasource import ./before --profile dev --overwrite --dry-run --json &gt; recovery.json
 # 先核對預覽再寫入。
 grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json</code></pre>
 <h2 id="重點旗標">重點旗標</h2>

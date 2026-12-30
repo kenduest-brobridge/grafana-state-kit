@@ -963,14 +963,18 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="覆寫與備份">覆寫與備份</h2>
 <p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。覆寫前，CLI 會把符合的既有記錄存入輸入目錄旁的私人備份目錄 <code>before-*</code>，檔名為 <code>orgs.json</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
 <p>用 <code>--overwrite --dry-run --json</code> 儲存預計異動和指紋。文字預覽也會將指紋印在 stderr。</p>
-<pre><code>grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run</code></pre>
+<pre><code># 預覽組織的變更。
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run</code></pre>
 <p>若已確認要直接寫入，可省略預覽檔和指紋檢查。</p>
-<pre><code>grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite</code></pre>
+<pre><code># 立即寫入組織的變更。
+grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite</code></pre>
 <h2 id="復原組織狀態">復原組織狀態</h2>
 <p>可用 <code>--if-match @org-preview.json</code> 指定預覽檔。若輸入或目標變動使指紋失效，請核對差異後重新預覽。重新匯入備份時，原目標與識別資料都必須相符。復原不會刪除新增的組織。新增的組織成員也會保留。</p>
 <p>請將 <code>./before</code> 換成實際備份目錄。<code>diff</code> 會列出備份範圍外的線上資料（<code>extra-live</code>），重新匯入會保留這些資料。</p>
-<pre><code>grafana-util access org diff --profile admin --diff-dir ./before</code></pre>
-<pre><code>grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; org-preview.json
+<pre><code># 比對線上組織與備份的差異。
+grafana-util access org diff --profile admin --diff-dir ./before</code></pre>
+<pre><code># 預覽組織的還原結果。
+grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json &gt; org-preview.json
 # 先核對預覽再寫入。
 grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json</code></pre>
 <h2 id="主要旗標">主要旗標</h2>

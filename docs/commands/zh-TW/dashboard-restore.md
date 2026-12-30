@@ -21,9 +21,11 @@
 ## 範例
 
 ```bash
+# 儲存面板的還原預覽。
 grafana-util dashboard restore ./before --profile dev --json > preview.json
 # 將 preview.json 存在輸入目錄外，核對後再寫入。
 grafana-util dashboard restore ./before --profile dev --if-match @preview.json --backup-dir "$HOME/dashboards-current" --yes
+# 依原始組織分別預覽還原結果。
 grafana-util dashboard restore ./before/orgs --profile admin --use-export-org
 ```
 

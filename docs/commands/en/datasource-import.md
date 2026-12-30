@@ -28,6 +28,7 @@ grafana-util datasource import ./datasources --profile dev --overwrite --if-matc
 To recover, import the backup root as inventory on the same target. Keep the original organization selection, including `--use-export-org` for a routed backup. Preview with a fresh file before writing.
 
 ```bash
+# Save a recovery preview for data sources.
 grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
 ```
 
@@ -46,6 +47,7 @@ Use this when you have a local datasource bundle or provisioning tree and want t
 Compare the backup with Grafana, then reimport it on the original target. For a combined export, keep `--use-export-org` on both import commands. The optional `--if-match` cannot be combined with `--create-missing-orgs`. Recovery stops on a target or identity mismatch. It keeps current secrets and leaves newly created datasources intact.
 
 ```bash
+# Save a recovery preview for data sources.
 grafana-util datasource import ./before --profile dev --overwrite --dry-run --json > recovery.json
 # Review the preview before writing.
 grafana-util datasource import ./before --profile dev --overwrite --if-match @recovery.json

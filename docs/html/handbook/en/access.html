@@ -956,12 +956,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="recover-an-access-import">Recover an access import</h2>
 <p>On export, <code>--overwrite</code> replaces local files. On import, it writes to Grafana. Before updating matched users, teams, organizations or service accounts, the CLI automatically saves their current records in a private <code>before-*</code> directory beside the input. Use <code>--backup-dir NEW</code> to choose an unused directory outside the input.</p>
 <p>For example, preview a team import and save the report outside the bundle.</p>
-<pre><code>grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
+<pre><code># Preview changes to teams and memberships.
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
 <p>Check the target and membership changes. The optional <code>--if-match @preview.json</code> checks for changes since review. User, organization and service-account imports support the same JSON preview workflow.</p>
 <pre><code># Write reviewed team changes and save the previous records.
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --if-match @preview.json --backup-dir ./before</code></pre>
 <p>To recover, compare the backup against the original organization using the same profile. Use the matching resource command and keep the original <code>--scope</code> for users. Replace <code>./before</code> with the backup directory from the write.</p>
-<pre><code>grafana-util access team diff --profile admin --diff-dir ./before
+<pre><code># Compare live teams and memberships with the backup.
+grafana-util access team diff --profile admin --diff-dir ./before
+# Preview recovery of teams and memberships.
 grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run</code></pre>
 <p>Check changed fields for later edits. Investigate missing or renamed identities before writing. The backup covers only matched records, so <code>extra-live</code> may include unrelated teams. If all saved rosters are empty, <code>diff</code> skips membership comparisons. Check the import preview for removals even if the diff shows no changes.</p>
 <p>Remove <code>--dry-run</code> to reimport. If you use a fingerprint, take it from the recovery preview. Removing team memberships still requires <code>--yes</code>. Recovery cannot delete newly created resources, undo added organization memberships or restore passwords and tokens.</p>

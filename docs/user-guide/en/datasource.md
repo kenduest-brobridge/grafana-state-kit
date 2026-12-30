@@ -94,6 +94,7 @@ The main product of `datasource export` is `datasources.json`. It keeps enough s
 On export, `--overwrite` replaces local files. On import, it writes to Grafana. Before updating matched datasources, the CLI saves their current settings in a private `before-*` directory beside the input. Use `--backup-dir NEW` to choose an unused directory outside the input.
 
 ```bash
+# Preview updates to existing data sources.
 grafana-util datasource import ./datasources --profile dev --overwrite --dry-run --json > preview.json
 ```
 

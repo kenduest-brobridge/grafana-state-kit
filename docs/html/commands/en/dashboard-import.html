@@ -956,7 +956,9 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <p>Check <code>selected=</code> on stderr for the format in use. If the Classic preview says new dashboards will go to General, repeat the preview with <code>--ensure-folders</code> to check the exported folder layout before writing. This requires a nonempty folder inventory. If <code>folders.json</code> is empty and General is intended, omit <code>--ensure-folders</code>. For mixed backups with <code>--ensure-folders</code>, use <code>--input-format raw</code> for both diff and import.</p>
 <p>Preview with <code>grafana-util dashboard import ./dashboards --profile dev</code>. Use <code>grafana-util dashboard import --help-full</code> for all options. After saving a backup, the CLI prints a recovery preview to stderr. Use the same profile and organization when running it.</p>
 <p>For one dashboard, pass a Classic JSON file with a UID or a native v2 Dashboard with a name. The CLI isolates the file from its neighbors. Resolve external datasource placeholders in Grafana first.</p>
-<pre><code>grafana-util dashboard import ./one/share/cpu.classic.json --profile dev
+<pre><code># Preview a single Classic dashboard import.
+grafana-util dashboard import ./one/share/cpu.classic.json --profile dev
+# Select dashboards to overwrite and confirm the changes.
 grafana-util dashboard import ./dashboards --profile dev --overwrite --interactive --backup-dir ./before</code></pre>
 <p>In the terminal, review and select the dashboards to write. Cancel to leave Grafana and the backup path untouched. For Classic, review each selected item before pressing Enter. For v2, move with the arrows, toggle a dashboard with Space, then press Enter and confirm with <code>y</code>. Only selected dashboards are backed up and written. Use <code>--if-match</code> for separate non-interactive runs.</p>
 <p>For a combined export, use Basic auth and existing organizations. Preview with <code>grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before</code>. Add <code>--yes</code> to save all matching dashboards under <code>before/orgs/org_&lt;id&gt;/raw/</code> before the first write. This Classic workflow rejects <code>--create-missing-orgs</code> and <code>--interactive</code>. A failure after writing starts may leave earlier organizations updated. Preview recovery on the same server with <code>grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only</code>. Check later edits before restoring.</p>
@@ -996,7 +998,8 @@ grafana-util dashboard import ./dashboards --profile stage --map-datasource prom
 <ul><li><strong>Before</strong>: import is a blind replay step, and you find folder, org, or schema problems only after the live call.</li><li><strong>After</strong>: review the proposed overwrites with <code>--overwrite --dry-run</code>. Remove <code>--dry-run</code> to write.</li></ul>
 <h2 id="import-recovery">Import recovery</h2>
 <p>Compare the backup with the live dashboards. Use <code>--ignore-version</code> to focus on content. <code>restore</code> updates matching dashboards and skips missing UIDs. Check for edits made after the overwrite before using the optional fingerprint. If you also need deleted dashboards, use the following commands to review and recreate missing UIDs.</p>
-<pre><code>grafana-util dashboard import ./before --profile dev --missing-only
+<pre><code># Preview which dashboards are missing.
+grafana-util dashboard import ./before --profile dev --missing-only
 # Review the preview before writing.
 grafana-util dashboard import ./before --profile dev --missing-only --yes</code></pre>
 <h2 id="key-flags">Key flags</h2>

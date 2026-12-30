@@ -957,12 +957,15 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="回復存取權限匯入前的狀態">回復存取權限匯入前的狀態</h2>
 <p>匯出時，<code>--overwrite</code> 只取代本機檔案。匯入時，它會直接寫入 Grafana。更新使用者、團隊、組織或服務帳號前，CLI 會自動將符合的既有記錄存到輸入目錄旁的私人備份目錄 <code>before-*</code>。可用 <code>--backup-dir NEW</code> 指定輸入目錄外尚未存在的目錄。</p>
 <p>以下以團隊為例，先將匯入預覽存到輸入目錄外。</p>
-<pre><code>grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
+<pre><code># 預覽團隊和成員的變更。
+grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json &gt; preview.json</code></pre>
 <p>請核對目標和成員異動。寫入時可選用 <code>--if-match @preview.json</code>，檢查預覽後是否有變動。使用者、組織與服務帳號都可使用相同的 JSON 預覽流程。</p>
 <pre><code># 核對後寫入團隊變更，並保留原有記錄。
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --if-match @preview.json --backup-dir ./before</code></pre>
 <p>復原時請沿用原本的 profile 和組織，依資源種類選用對應的 <code>diff</code> 和 <code>import</code> 指令。使用者也要沿用原本的 <code>--scope</code>。請將 <code>./before</code> 換成寫入時產生的備份目錄。</p>
-<pre><code>grafana-util access team diff --profile admin --diff-dir ./before
+<pre><code># 比對線上團隊和成員與備份的差異。
+grafana-util access team diff --profile admin --diff-dir ./before
+# 預覽團隊和成員的還原結果。
 grafana-util access team import --profile admin --input-dir ./before --overwrite --dry-run</code></pre>
 <p>先核對備份後有哪些欄位被修改。若找不到原有記錄或名稱已變更，請先查明原因。備份只包含當時符合的記錄，因此 <code>extra-live</code> 可能包含其他團隊。若備份中的成員名單全空，<code>diff</code> 會略過成員比對。即使沒有差異，也要從匯入預覽確認是否會移除成員。</p>
 <p>核對後移除 <code>--dry-run</code> 即可重新匯入。若要核對指紋，請使用本次復原預覽的新指紋。移除團隊成員仍須加上 <code>--yes</code>。復原不會刪除新增的資源或移除後來加入組織的成員，也無法還原密碼和 token。</p>

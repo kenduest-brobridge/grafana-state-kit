@@ -16,9 +16,13 @@ For batches, the optional review-first workflow uses `workspace preview` to insp
 With `GRAFANA_API_TOKEN` set in your shell, save its variable name and preview a round trip:
 
 ```bash
+# Save the token variable name in the dev profile.
 grafana-util config profile add dev --url https://grafana.example.com --token-env GRAFANA_API_TOKEN
+# Export dashboards from dev to a local directory.
 grafana-util dashboard export --profile dev --output-dir ./dashboards
+# Compare live dashboards with the local files.
 grafana-util dashboard diff ./dashboards --profile dev
+# Preview updates to existing dashboards.
 grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run
 ```
 

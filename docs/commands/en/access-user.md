@@ -46,12 +46,14 @@ On export, `--overwrite` replaces local files. On import, it writes to Grafana. 
 To stop the write if the input or target changes, save a JSON preview outside the input. Review it, then replace `--dry-run --json > preview.json` with `--if-match @preview.json` and keep `--overwrite` to write.
 
 ```bash
+# Preview changes to organization users and roles.
 grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite --dry-run --json > preview.json
 ```
 
 To write directly without checking a saved preview, use the following command.
 
 ```bash
+# Apply changes to organization users and roles now.
 grafana-util access user import --profile admin --input-dir ./access-users --scope org --overwrite
 ```
 
@@ -62,10 +64,12 @@ Reimport the backup on the original target with the same `--scope org` or `--sco
 Replace `./before` with the actual backup directory. `diff` lists live records outside the backup as `extra-live`. Reimport leaves those records in place. If all membership lists in the backup are empty, `diff` skips membership comparisons. Check the import preview for removals.
 
 ```bash
+# Compare live organization users and roles with the backup.
 grafana-util access user diff --profile admin --diff-dir ./before --scope org
 ```
 
 ```bash
+# Preview recovery of organization users and roles.
 grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --dry-run --json > recovery.json
 # Review the preview before writing.
 grafana-util access user import --input-dir ./before --profile admin --scope org --overwrite --if-match @recovery.json --yes

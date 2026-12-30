@@ -38,12 +38,14 @@
 用 `--overwrite --dry-run --json` 儲存預計異動和指紋。文字預覽也會將指紋印在 stderr。
 
 ```bash
+# 預覽組織的變更。
 grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run
 ```
 
 若已確認要直接寫入，可省略預覽檔和指紋檢查。
 
 ```bash
+# 立即寫入組織的變更。
 grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite
 ```
 
@@ -54,10 +56,12 @@ grafana-util access org import --profile admin --input-dir ./access-orgs --overw
 請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。
 
 ```bash
+# 比對線上組織與備份的差異。
 grafana-util access org diff --profile admin --diff-dir ./before
 ```
 
 ```bash
+# 預覽組織的還原結果。
 grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json > org-preview.json
 # 先核對預覽再寫入。
 grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json

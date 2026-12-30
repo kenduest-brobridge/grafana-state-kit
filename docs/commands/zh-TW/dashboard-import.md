@@ -15,7 +15,9 @@
 只搬一張面板時，可指定含 UID 的 Classic JSON 或具有名稱的原生 v2 Dashboard。相鄰檔案不會一併匯入。外部分享檔的資料來源佔位符請先在 Grafana 解析。
 
 ```bash
+# 預覽匯入單一 Classic 面板。
 grafana-util dashboard import ./one/share/cpu.classic.json --profile dev
+# 選取要覆寫的面板並確認變更。
 grafana-util dashboard import ./dashboards --profile dev --overwrite --interactive --backup-dir ./before
 ```
 
@@ -99,6 +101,7 @@ Classic 使用 `--overwrite` 或 `--update-existing-only` 更新時，若內容�
 先比對備份與線上面板。使用 `--ignore-version` 可忽略版本號差異。`restore` 只更新仍存在的面板，略過找不到的 UID。先確認覆寫後有沒有人修改面板，再用選用的指紋保護這次還原。若還需要補回已刪除的面板，才執行以下命令，並在寫入前核對缺少的 UID。
 
 ```bash
+# 預覽哪些面板需要補回。
 grafana-util dashboard import ./before --profile dev --missing-only
 # 先核對預覽再寫入。
 grafana-util dashboard import ./before --profile dev --missing-only --yes

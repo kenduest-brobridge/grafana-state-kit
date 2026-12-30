@@ -958,9 +958,11 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <h2 id="重點旗標">重點旗標</h2>
 <ul><li><code>--json</code> 將預覽輸出至標準輸出。請把結果存到備份目錄外的檔案。</li><li>加上 <code>--yes</code> 寫入時，須用 <code>--if-match @preview.json</code> 讀取預覽頂層的 <code>ifMatch</code>，或直接傳入 SHA-256 指紋。請重新預覽還原操作，不要沿用匯入時的指紋。</li><li>覆寫前會在輸入路徑旁自動建立<code>before-*</code> 備份目錄（Unix 上限擁有者存取）。若輸入位於有索引的匯出目錄內，備份會放在該匯出目錄旁。可用 <code>--backup-dir</code> 指定輸入目錄外的新目錄。預覽不建立備份。</li></ul>
 <h2 id="範例">範例</h2>
-<pre><code>grafana-util alert restore ./alerts-before --profile dev --json &gt; preview.json</code></pre>
+<pre><code># 儲存告警資源的還原預覽。
+grafana-util alert restore ./alerts-before --profile dev --json &gt; preview.json</code></pre>
 <p>核對 <code>preview.json</code> 中要更新及略過的項目，再執行下列命令。</p>
-<pre><code>grafana-util alert restore ./alerts-before --profile dev --if-match @preview.json --yes</code></pre>
+<pre><code># 依核對過的預覽還原告警資源。
+grafana-util alert restore ./alerts-before --profile dev --if-match @preview.json --yes</code></pre>
 <h2 id="失敗檢查">失敗檢查</h2>
 <p>每筆聯絡點更新前會重新檢查可見設定。若有變動，請在相同目標用 <code>alert diff</code> 分別比對輸入及備份，再重新預覽。前面的寫入可能已成功。最後檢查之後的變更及同一遮蔽標記背後的機密變更仍可能無法偵測。</p>
 <h2 id="相關命令">相關命令</h2>

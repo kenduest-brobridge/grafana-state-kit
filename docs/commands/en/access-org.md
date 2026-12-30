@@ -38,12 +38,14 @@ On export, `--overwrite` replaces local files. On import, it writes to Grafana. 
 Use `--overwrite --dry-run --json` to save the proposed changes and fingerprint. A text preview also prints the fingerprint on stderr.
 
 ```bash
+# Preview changes to organizations.
 grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run
 ```
 
 To write directly without checking a saved preview, use the following command.
 
 ```bash
+# Apply changes to organizations now.
 grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite
 ```
 
@@ -54,10 +56,12 @@ Pass the saved preview with `--if-match @org-preview.json`. If it expires becaus
 Replace `./before` with the actual backup directory. `diff` lists live records outside the backup as `extra-live`. Reimport leaves those records in place.
 
 ```bash
+# Compare live organizations with the backup.
 grafana-util access org diff --profile admin --diff-dir ./before
 ```
 
 ```bash
+# Preview recovery of organizations.
 grafana-util access org import --input-dir ./before --profile admin --overwrite --dry-run --json > org-preview.json
 # Review the preview before writing.
 grafana-util access org import --input-dir ./before --profile admin --overwrite --if-match @org-preview.json

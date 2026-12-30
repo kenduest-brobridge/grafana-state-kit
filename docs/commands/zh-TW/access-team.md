@@ -44,12 +44,14 @@
 若要在輸入或目標變動時停止寫入，請將 JSON 預覽存到輸入目錄外。核對後，把 `--dry-run --json > preview.json` 換成 `--if-match @preview.json`，保留 `--overwrite` 寫入。
 
 ```bash
+# 預覽團隊和成員的變更。
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
 ```
 
 若已確認要直接寫入，可省略預覽檔和指紋檢查。
 
 ```bash
+# 立即寫入團隊和成員的變更。
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite
 ```
 
@@ -60,10 +62,12 @@ grafana-util access team import --profile admin --input-dir ./access-teams --ove
 請將 `./before` 換成實際備份目錄。`diff` 會列出備份範圍外的線上資料（`extra-live`），重新匯入會保留這些資料。若備份中的成員關係清單全空，`diff` 會略過成員比對。請另看匯入預覽，確認是否會移除成員。
 
 ```bash
+# 比對線上團隊和成員與備份的差異。
 grafana-util access team diff --profile admin --diff-dir ./before
 ```
 
 ```bash
+# 預覽團隊和成員的還原結果。
 grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
 # 先核對預覽再寫入。
 grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes

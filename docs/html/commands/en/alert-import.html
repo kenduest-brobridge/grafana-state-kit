@@ -968,7 +968,8 @@ grafana-util alert import ./alerts --profile dev --output-format json</code></pr
 <ul><li>Recreate an exported alert bundle in Grafana.</li><li>Update existing alert resources with <code>--overwrite</code>.</li><li>Preview import actions before making changes.</li></ul>
 <h2 id="import-recovery">Import recovery</h2>
 <p>Alert overwrite and restore each require their own preview fingerprint. If the input or live state changes, inspect the differences and preview again. The example saves existing resources in a new directory. To undo this overwrite, preview <code>alert restore ./before</code> on the same target. Restore skips missing resources. Preview <code>import --missing-only</code> separately for supported creations.</p>
-<pre><code>grafana-util alert import ./alerts --profile dev --overwrite --dry-run --backup-dir ./before --json &gt; preview.json
+<pre><code># Preview updates to existing alerting resources.
+grafana-util alert import ./alerts --profile dev --overwrite --dry-run --backup-dir ./before --json &gt; preview.json
 # Review the preview before writing.
 grafana-util alert import ./alerts --profile dev --overwrite --backup-dir ./before --if-match @preview.json</code></pre>
 <h2 id="key-flags">Key flags</h2>

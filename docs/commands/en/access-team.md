@@ -44,12 +44,14 @@ On export, `--overwrite` replaces local files. On import, it writes to Grafana. 
 To stop the write if the input or target changes, save a JSON preview outside the input. Review it, then replace `--dry-run --json > preview.json` with `--if-match @preview.json` and keep `--overwrite` to write.
 
 ```bash
+# Preview changes to teams and memberships.
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
 ```
 
 To write directly without checking a saved preview, use the following command.
 
 ```bash
+# Apply changes to teams and memberships now.
 grafana-util access team import --profile admin --input-dir ./access-teams --overwrite
 ```
 
@@ -60,10 +62,12 @@ Reimport the team backup in the original organization. Compare the proposed memb
 Replace `./before` with the actual backup directory. `diff` lists live records outside the backup as `extra-live`. Reimport leaves those records in place. If all membership lists in the backup are empty, `diff` skips membership comparisons. Check the import preview for removals.
 
 ```bash
+# Compare live teams and memberships with the backup.
 grafana-util access team diff --profile admin --diff-dir ./before
 ```
 
 ```bash
+# Preview recovery of teams and memberships.
 grafana-util access team import --input-dir ./before --profile admin --overwrite --dry-run --json > recovery.json
 # Review the preview before writing.
 grafana-util access team import --input-dir ./before --profile admin --overwrite --if-match @recovery.json --yes
