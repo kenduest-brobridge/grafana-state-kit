@@ -1,6 +1,8 @@
 # ai-changes.md
 
 Current AI change log only.
+- Added a validated dashboard import context and write gate, extracted Classic progress rendering, typed optional alert reads and corrected wrapped detail scroll limits.
+- Shared connection resolution, dashboard import orchestration and viewport paging. Moved live status, sync and alert workflows out of the Grafana client layer.
 - Updated terminal browsers and status overview with adaptive panes, read-only controls, cell-aware truncation and centered search.
 - Moved creation journals out of temporary storage, paired intents and confirmations by operation, and added a route identifier for hidden URL paths.
 - Added organization JSON previews, creation receipts and pre-write drift checks. Verify with scripts/test-rust-live-import-recovery.py.

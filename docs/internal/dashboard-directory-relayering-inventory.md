@@ -69,8 +69,7 @@ pick one stable responsibility boundary per commit and keep
   contract loading, interactive/non-interactive dispatch, rendering selection,
   and output writing; its `topology/{build,render,browser,types}.rs` internals
   are already a good split.
-- `rust/src/grafana/api/project_status_live.rs` is workflow-level status
-  collection but currently lives in the generic Grafana API namespace.
+- Workflow-level status collection moved to the status command in December.
 
 ## Candidate Next Moves
 
@@ -121,10 +120,10 @@ Suggested validation:
 - `cargo test --manifest-path rust/Cargo.toml --quiet resolve_dashboard_review_`
 - `cargo test --manifest-path rust/Cargo.toml --quiet`
 
-### 3. Status Live Collector Namespace Move
+### 3. Status Live Collector Namespace Move - Done 2026-12-30
 
-Move `rust/src/grafana/api/project_status_live.rs` under the status runtime or
-support layer, for example `rust/src/commands/status/project_status_live.rs`.
+Moved the collector and its tests to `rust/src/commands/status/`.
+`project_status_live.rs` now owns the workflow and calls Grafana API clients.
 
 Evidence:
 

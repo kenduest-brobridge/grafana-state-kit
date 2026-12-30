@@ -1,6 +1,8 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Dashboard Classic and V2 writes require LiveImport. Keep the original input path for single-file output and recovery. Recheck wrapped detail scrolling when upgrading Ratatui.
+- Keep command workflows outside Grafana API clients. Run `cargo test --test architecture` in `rust/` to check direct imports.
 - Browser layouts use the shared TUI shell. Check narrow and wide frames, focus, local read-only and modal key labels when changing browser actions.
 - Organization overwrite previews support JSON and @FILE. Imports sync creation intents and acknowledgments to a private journal under the user state directory. Unconfirmed requests need live readback. Use scripts/test-rust-live-create-interruption.py and scripts/test-rust-live-import-recovery.py.
 - Datasource and access imports save matched targets before overwrite. Re-import with the original scope to recover visible state. Verify with scripts/test-rust-live-import-recovery.py and the access and restore scopes in scripts/test-rust-live-grafana.sh.

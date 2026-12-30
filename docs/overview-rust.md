@@ -17,6 +17,17 @@
 
 `common/` 提供錯誤、輸出、檔案和驗證工具。`grafana/http.rs` 負責 HTTP 傳輸，`grafana/api/` 負責 Grafana API。跨資源的批次流程不影響直接匯出與匯入。
 
+### 修改共用行為時的入口
+
+- Dashboard、Datasource、Resource 和 Workspace 共用 `commands/connection.rs`。明確的 URL 優先於環境變數，其次是 Profile。三者都沒有時拒絕連線。各命令仍須明確選擇是否帶入組織標頭。
+- Dashboard 匯入從 `commands/dashboard/import_policy.rs` 判斷執行模式與寫入範圍。`import/apply.rs` 的 `run_import` 共用輸入驗證、備份目的地檢查與格式選擇，後端處理讀取及互動選取。Classic 限制由自動選擇和明確指定格式共用。
+- `ImportContext` 保存選定的格式、執行模式、寫入策略及原始輸入。Classic 與 V2 寫入入口都要求 `LiveImport`，預覽無法轉成這個型別。Classic 的進度與摘要由 `import/apply_live_render.rs` 輸出，單檔操作顯示原始檔名。
+- 原生 V2 在 `import/resource_v2.rs` 建立計畫、檢查相依性並產生指紋。`resource_v2_preview.rs` 只呈現計畫，`resource_v2_execute.rs` 負責備份、目標複查、寫入與中斷回報。
+- Alert 路徑由 `grafana/api/alerting.rs` 管理。比較與寫入規則位於 `commands/alert/live.rs`，跨資源狀態由 `commands/status/project_status_live.rs` 組合。API client 不依賴命令流程。
+- `OptionalAlertRead` 區分規則、範本與通知政策清單。規則或範本明細回傳 404 時要核對清單，規則索引僅供同一目標的一次預覽使用。
+- TUI 詳細內容由 `common/tui/shell.rs` 使用 Ratatui 的 `Paragraph::line_count` 計算換行後的列數。升級 Ratatui 時須檢查 `unstable-rendered-line-info`，並驗證有邊框與無邊框的視窗。
+- 在 `rust/` 執行 `cargo test --test architecture` 檢查直接依賴，另以資源測試驗證執行結果。
+
 `grafana-util status overview` 的資料流見 [Overview 架構](internal/overview-architecture.md)。
 
 如果要規劃「整個專案」的概觀看進度、跨 domain status contract、或 project-home /
@@ -61,14 +72,14 @@ execution plans、gap lists、或 progress snapshots，改到 `docs/internal/arc
 - `rust/src/commands/sync/mod.rs`
   - 處理公開的 `workspace` 命令入口、staged document builder、review/audit/bundle workflow，並把 JSON、bundle inputs、staged document、以及 live fetch/apply helpers 分別收在 `sync/json.rs`、`sync/bundle_inputs.rs`、`sync/staged_documents.rs`、`sync/cli.rs`、`sync/live.rs`。
   - `run_sync_cli` 主要負責 normalize、document routing 與可選 live wiring 的分派。
-  - `sync/apply_contract.rs` 現在承接 apply-intent 這種 repo-owned envelope；`apply_builder.rs` 負責建構它，`live.rs` 與 `grafana/api/sync_live*.rs` 消費它。
+  - `sync/apply_contract.rs` 定義 apply-intent，`apply_builder.rs` 負責建構，`live.rs` 與 `sync/transport/` 負責執行。
   - Sync data contract is intentionally narrow:
     1. Input contract: the CLI accepts raw JSON arrays or objects from `--desired-file`, `--live-file`, `--lock-file`, `--availability-file`, `--source-bundle`, and `--target-inventory`; live-backed commands only consult Grafana when `--fetch-live` is set and they reuse `CommonCliArgs` plus optional `--org-id` / `--page-size`.
     2. Normalized internal model: `normalize_resource_spec` collapses staged resources into `SyncResourceSpec { kind, identity, title, body, managed_fields, source_path }`; `kind` is lower-cased, `identity` is derived from `uid/name/title/path`, and alert-like resources must keep `managedFields` so ownership stays explicit.
     3. Output contract: the staged builders emit stable JSON envelopes such as `grafana-utils-sync-summary`, `grafana-utils-sync-plan`, `grafana-utils-sync-apply-intent`, `grafana-utils-sync-source-bundle`, `grafana-utils-sync-preflight`, `grafana-utils-sync-lock`, and `grafana-utils-sync-audit`, each with fixed summary and lineage metadata that later stages validate.
   - Shortest modification path:
     - Change local resource shape or compare/apply semantics: start in `rust/src/commands/sync/workbench.rs`.
-    - Change Grafana request mapping or live endpoint handling: start in `rust/src/commands/sync/live.rs` and `rust/src/grafana/api/sync_live*.rs`.
+    - Change Grafana request mapping or live endpoint handling in `rust/src/commands/sync/live.rs` and `rust/src/commands/sync/transport/`.
     - Change command routing or live-vs-local selection: start in `rust/src/commands/sync/cli.rs`.
     - Change staged lineage/review metadata: start in `rust/src/commands/sync/staged_documents.rs`.
     - Keep offline contract tests in `rust/src/commands/sync/rust_tests.rs` and request-backed live tests in `rust/src/commands/sync/live_rust_tests.rs`.
