@@ -396,6 +396,8 @@ fn team_import_rejects_kind_mismatch_and_future_version_bundle_contract() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: false,
@@ -424,6 +426,60 @@ fn team_import_rejects_kind_mismatch_and_future_version_bundle_contract() {
 }
 
 #[test]
+fn team_import_skips_implicit_creator_and_applies_exported_roles() {
+    let temp_dir = tempdir().unwrap();
+    fs::write(
+        temp_dir.path().join("teams.json"),
+        r#"[{"name":"Ops","members":["alice"],"admins":["bob"]}]"#,
+    )
+    .unwrap();
+    let args = TeamImportArgs {
+        common: super::make_token_common(),
+        input_dir: temp_dir.path().to_path_buf(),
+        local: false,
+        run: None,
+        run_id: None,
+        replace_existing: false,
+        if_match: None,
+        backup_dir: None,
+        dry_run: false,
+        table: false,
+        json: false,
+        output_format: DryRunOutputFormat::Text,
+        yes: true,
+    };
+    let mut writes = Vec::new();
+    import_teams_with_request(
+        |method, path, _params, payload| match (method, path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
+            (Method::GET, "/api/org/users") => Ok(Some(json!([
+                {"userId": 7, "login": "alice", "email": "alice@example.com"},
+                {"userId": 8, "login": "bob", "email": "bob@example.com"}
+            ]))),
+            (Method::GET, "/api/teams/search") => Ok(Some(json!({"teams": []}))),
+            (Method::POST, "/api/teams") => Ok(Some(json!({"teamId": 3}))),
+            (Method::GET, "/api/teams/3/members") => {
+                Ok(Some(json!([{"userId": 7, "permission": 4}])))
+            }
+            (Method::POST | Method::PUT, "/api/teams/3/members") => {
+                writes.push(payload.unwrap().clone());
+                Ok(Some(json!({"message": "ok"})))
+            }
+            _ => panic!("unexpected path {path}"),
+        },
+        &args,
+    )
+    .unwrap();
+    assert_eq!(
+        writes,
+        [
+            json!({"userId": 8}),
+            json!({"members": ["alice@example.com"], "admins": ["bob@example.com"]}),
+        ]
+    );
+}
+
+#[test]
 fn team_import_resolves_members_to_email_for_bulk_update() {
     let temp_dir = tempdir().unwrap();
     fs::write(
@@ -438,6 +494,7 @@ fn team_import_resolves_members_to_email_for_bulk_update() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = TeamImportArgs {
         common: super::make_token_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -445,6 +502,8 @@ fn team_import_resolves_members_to_email_for_bulk_update() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -452,10 +511,12 @@ fn team_import_resolves_members_to_email_for_bulk_update() {
         yes: false,
     };
     let mut calls = Vec::new();
+    let mut members = Vec::new();
     let result = import_teams_with_request(
         |method, path, _params, payload| {
             calls.push((method.to_string(), path.to_string(), payload.cloned()));
             match (method.clone(), path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/org/users") => Ok(Some(json!([
                     {"userId": 7, "login": "alice", "email": "alice@example.com"},
                     {"userId": 8, "login": "bob", "email": "bob@example.com"}
@@ -463,8 +524,17 @@ fn team_import_resolves_members_to_email_for_bulk_update() {
                 (Method::GET, "/api/teams/search") => Ok(Some(json!({
                     "teams": [{"id": 3, "uid": "team-ops", "name": "Ops", "email": "ops@example.com"}]
                 }))),
-                (Method::GET, "/api/teams/3/members") => Ok(Some(json!([]))),
-                (Method::POST, "/api/teams/3/members") => Ok(Some(json!({"message": "ok"}))),
+                (Method::GET, "/api/teams/3/members") => Ok(Some(json!(members))),
+                (Method::POST, "/api/teams/3/members") => {
+                    let id = &payload.unwrap()["userId"];
+                    let email = if id == 7 {
+                        "alice@example.com"
+                    } else {
+                        "bob@example.com"
+                    };
+                    members.push(json!({"userId": id, "email": email, "permission": 0}));
+                    Ok(Some(json!({"message": "ok"})))
+                }
                 (Method::PUT, "/api/teams/3/members") => Ok(Some(json!({"message": "ok"}))),
                 _ => panic!("unexpected path {path} {method:?}"),
             }
@@ -489,6 +559,66 @@ fn team_import_resolves_members_to_email_for_bulk_update() {
 }
 
 #[test]
+fn team_import_refuses_membership_drift_before_or_during_update() {
+    for drift_at in [2, 3] {
+        let temp_dir = tempdir().unwrap();
+        fs::write(
+            temp_dir.path().join("teams.json"),
+            r#"[{"name":"Ops","members":["alice"]}]"#,
+        )
+        .unwrap();
+        let backup_root = tempdir().unwrap();
+        let args = TeamImportArgs {
+            common: super::make_token_common(),
+            input_dir: temp_dir.path().to_path_buf(),
+            local: false,
+            run: None,
+            run_id: None,
+            replace_existing: true,
+            if_match: None,
+            backup_dir: Some(backup_root.path().join("backup")),
+            dry_run: false,
+            table: false,
+            json: false,
+            output_format: DryRunOutputFormat::Text,
+            yes: true,
+        };
+        let mut reads = 0;
+        let mut added = false;
+        let error = import_teams_with_request(
+            |method, path, _, _| match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
+                (Method::GET, "/api/org/users") => Ok(Some(json!([
+                    {"userId": 7, "login":"alice", "email":"alice@example.com"}
+                ]))),
+                (Method::GET, "/api/teams/search") => {
+                    Ok(Some(json!({"teams":[{"id":3,"name":"Ops"}]})))
+                }
+                (Method::GET, "/api/teams/3/members") => {
+                    reads += 1;
+                    if reads == drift_at {
+                        Ok(Some(
+                            json!([{"userId": 7, "email": "alice@example.com", "permission": 4}]),
+                        ))
+                    } else {
+                        Ok(Some(json!([])))
+                    }
+                }
+                (Method::POST, "/api/teams/3/members") => {
+                    added = true;
+                    Ok(Some(json!({"message":"ok"})))
+                }
+                _ => panic!("unexpected write or read {path}"),
+            },
+            &args,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("changed after preflight"));
+        assert_eq!(added, drift_at == 3);
+    }
+}
+
+#[test]
 fn team_import_blocks_bulk_update_when_identity_has_no_email() {
     let temp_dir = tempdir().unwrap();
     fs::write(
@@ -503,6 +633,7 @@ fn team_import_blocks_bulk_update_when_identity_has_no_email() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = TeamImportArgs {
         common: super::make_token_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -510,6 +641,8 @@ fn team_import_blocks_bulk_update_when_identity_has_no_email() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -518,6 +651,8 @@ fn team_import_blocks_bulk_update_when_identity_has_no_email() {
     };
     let error = import_teams_with_request(
         |method, path, _params, _payload| match (method.clone(), path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
+            (Method::GET, "/api/teams/search") => Ok(Some(json!({"teams": []}))),
             (Method::GET, "/api/org/users") => Ok(Some(json!([
                 {"userId": 7, "login": "alice"}
             ]))),
@@ -552,6 +687,8 @@ fn team_import_dry_run_blocks_provisioned_team_membership_updates() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: true,
         json: false,
@@ -563,6 +700,7 @@ fn team_import_dry_run_blocks_provisioned_team_membership_updates() {
         |method, path, _params, payload| {
             calls.push((method.to_string(), path.to_string(), payload.cloned()));
             match (method.clone(), path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/org/users") => Ok(Some(json!([
                     {"userId": 7, "login": "alice", "email": "alice@example.com"}
                 ]))),

@@ -216,7 +216,7 @@ pub struct ProfileAddArgs {
     )]
     pub set_default: bool,
     #[arg(
-        long,
+        long = "overwrite",
         default_value_t = false,
         help = "Replace an existing profile with the same name."
     )]

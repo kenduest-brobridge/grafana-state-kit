@@ -30,7 +30,7 @@ pub struct AlertExportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Overwrite existing exported files."
+        help = "Overwrite local export files. Grafana stays unchanged."
     )]
     pub overwrite: bool,
 }
@@ -43,7 +43,7 @@ pub struct AlertImportArgs {
     #[arg(
         value_name = "PATH",
         conflicts_with = "input_dir",
-        help = "Complete indexed alert export or its raw/ directory."
+        help = "Indexed alert export, raw/ or a resource directory such as raw/rules."
     )]
     pub path: Option<PathBuf>,
     #[arg(
@@ -55,27 +55,56 @@ pub struct AlertImportArgs {
     #[arg(
         long,
         value_enum,
-        requires = "dry_run",
-        conflicts_with = "json",
-        help = "Render the dry run as text or JSON."
+        conflicts_with_all = ["json", "yes"],
+        help = "Render the preview as text or JSON.",
+        help_heading = "Output Options"
     )]
     pub output_format: Option<AlertCommandOutputFormat>,
     #[arg(
-        long,
+        long = "overwrite",
         default_value_t = false,
-        help = "Update existing resources with the same identity instead of failing on import."
+        help = "Write to Grafana, including the policy tree. Preview with --dry-run first. Writing requires --if-match and backs up existing resources."
     )]
     pub replace_existing: bool,
     #[arg(
         long,
+        conflicts_with_all = ["replace_existing", "if_match", "backup_dir"],
+        help = "Create only missing rules, contact points and mute timings. Skip existing resources. Missing templates block the write."
+    )]
+    pub missing_only: bool,
+    #[arg(
+        long,
         default_value_t = false,
-        help = "Show whether each import file would create or update resources without changing Grafana."
+        help = "Preview without writing, including when using --overwrite."
     )]
     pub dry_run: bool,
     #[arg(
         long,
+        conflicts_with = "dry_run",
+        help = "Write a create-only import. Optional with --overwrite."
+    )]
+    pub yes: bool,
+    #[arg(
+        long,
+        requires = "replace_existing",
+        value_name = "DIR",
+        help = "Override the automatic backup location with a new private directory."
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "replace_existing",
+        value_name = "SHA256|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Required when writing with --overwrite. Use the preview fingerprint or @preview.json."
+    )]
+    pub if_match: Option<String>,
+    #[arg(
+        long,
         default_value_t = false,
-        help = "Render dry-run import output as structured JSON. Only supported with --dry-run."
+        conflicts_with = "yes",
+        help = "Shortcut for --output-format json (preview only).",
+        help_heading = "Output Options"
     )]
     pub json: bool,
     #[arg(
@@ -90,6 +119,68 @@ pub struct AlertImportArgs {
     pub panel_id_map: Option<PathBuf>,
 }
 
+/// Restore only resources that still exist on the target.
+#[derive(Debug, Clone, Args)]
+pub struct AlertRestoreArgs {
+    #[command(flatten)]
+    pub common: AlertCommonArgs,
+    #[arg(
+        value_name = "PATH",
+        help = "Classic alert backup, export or resource directory."
+    )]
+    pub path: PathBuf,
+    #[arg(
+        long,
+        conflicts_with = "yes",
+        help = "Preview updates without writing (default)."
+    )]
+    pub dry_run: bool,
+    #[arg(
+        long,
+        requires = "if_match",
+        help = "Back up and update existing resources."
+    )]
+    pub yes: bool,
+    #[arg(
+        long,
+        value_name = "DIR",
+        help = "Override the automatic backup location with a new private directory."
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "SHA256|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Required with --yes. Use @preview.json or the ifMatch fingerprint from the restore preview."
+    )]
+    pub if_match: Option<String>,
+    #[arg(
+        long,
+        value_enum,
+        conflicts_with_all = ["json", "yes"],
+        help = "Render the preview as text or JSON.",
+        help_heading = "Output Options"
+    )]
+    pub output_format: Option<AlertCommandOutputFormat>,
+    #[arg(
+        long,
+        conflicts_with = "yes",
+        help = "Shortcut for --output-format json (preview only).",
+        help_heading = "Output Options"
+    )]
+    pub json: bool,
+    #[arg(
+        long,
+        help = "JSON map of source to target dashboard UIDs for linked rules."
+    )]
+    pub dashboard_uid_map: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "JSON map of source dashboard UIDs and panel IDs to target panel IDs."
+    )]
+    pub panel_id_map: Option<PathBuf>,
+}
+
 /// Arguments for diffing local alert exports against live Grafana state.
 #[derive(Debug, Clone, Args)]
 pub struct AlertDiffArgs {
@@ -98,7 +189,7 @@ pub struct AlertDiffArgs {
     #[arg(
         value_name = "PATH",
         conflicts_with = "diff_dir",
-        help = "Complete indexed alert export or its raw/ directory."
+        help = "Indexed alert export, raw/ or a resource directory such as raw/rules."
     )]
     pub path: Option<PathBuf>,
     #[arg(
@@ -110,24 +201,27 @@ pub struct AlertDiffArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Deprecated compatibility flag. Equivalent to --output-format json."
+        conflicts_with = "output_format",
+        help = "Shortcut for --output-format json.",
+        help_heading = "Output Options"
     )]
     pub json: bool,
     #[arg(
         long = "output-format",
         value_enum,
         default_value_t = DiffOutputFormat::Text,
-        help = "Render diff output as text or json."
+        help = "Render diff output as text or JSON.",
+        help_heading = "Output Options"
     )]
     pub output_format: DiffOutputFormat,
     #[arg(
         long,
-        help = "JSON file that maps source dashboard UIDs to target dashboard UIDs for linked alert-rule repair during import."
+        help = "Map source dashboard UIDs to target UIDs for comparison using a JSON file."
     )]
     pub dashboard_uid_map: Option<PathBuf>,
     #[arg(
         long,
-        help = "JSON file that maps source dashboard UID and source panel ID to a target panel ID for linked alert-rule repair during import."
+        help = "Map source dashboard UIDs and panel IDs to target panel IDs for comparison using a JSON file."
     )]
     pub panel_id_map: Option<PathBuf>,
 }

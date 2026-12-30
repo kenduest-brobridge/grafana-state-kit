@@ -5,6 +5,12 @@ use thiserror::Error;
 pub enum GrafanaCliError {
     #[error("Dashboard diff found {0} differing item(s).")]
     DashboardDifferences(usize),
+    #[error("Found {differences} alerting differences across {checked} files.")]
+    AlertDifferences { differences: usize, checked: usize },
+    #[error(
+        "Found {differences} datasource difference(s) across {checked} exported datasource(s)."
+    )]
+    DatasourceDifferences { differences: usize, checked: usize },
     #[error("{0}")]
     Message(String),
     #[error("{0}")]
@@ -202,6 +208,8 @@ impl GrafanaCliError {
     pub fn kind(&self) -> &'static str {
         match self {
             GrafanaCliError::DashboardDifferences(_) => "dashboard-differences",
+            GrafanaCliError::AlertDifferences { .. } => "alert-differences",
+            GrafanaCliError::DatasourceDifferences { .. } => "datasource-differences",
             GrafanaCliError::Message(_) => "message",
             GrafanaCliError::Validation(_) => "validation",
             GrafanaCliError::Tui(_) => "tui",

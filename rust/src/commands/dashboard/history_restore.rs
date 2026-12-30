@@ -236,7 +236,7 @@ where
         let Some(version) =
             prompt_dashboard_history_restore_version(&args.dashboard_uid, &versions)?
         else {
-            println!("Cancelled dashboard history restore.");
+            eprintln!("Cancelled dashboard history restore.");
             return Ok(());
         };
         version
@@ -262,33 +262,31 @@ where
         .message
         .clone()
         .unwrap_or_else(|| format!("{DASHBOARD_HISTORY_RESTORE_MESSAGE} to version {version}"));
-    let document = build_dashboard_history_restore_document(
+    let preview_only = args.dry_run || !args.yes;
+    let mut document = build_dashboard_history_restore_document(
         &args.dashboard_uid,
         version,
         &preview,
         &message_text,
-        args.dry_run,
+        preview_only || args.prompt,
     );
+    if args.prompt && !preview_only {
+        eprintln!("{}", render_dashboard_history_restore_text(&document));
+        if !confirm_dashboard_history_restore(&args.dashboard_uid, version)? {
+            eprintln!("Cancelled dashboard history restore.");
+            return Ok(());
+        }
+        document.mode = "live".to_string();
+    }
     let rendered = match args.output_format {
         HistoryOutputFormat::Text => render_dashboard_history_restore_text(&document),
         HistoryOutputFormat::Table => render_dashboard_history_restore_table(&document),
         HistoryOutputFormat::Json => render_json_value(&document)?.trim_end().to_string(),
         HistoryOutputFormat::Yaml => render_yaml(&document)?.trim_end().to_string(),
     };
-    if args.dry_run {
+    if preview_only {
         println!("{rendered}");
         return Ok(());
-    }
-    if args.prompt {
-        println!("{rendered}");
-        if !confirm_dashboard_history_restore(&args.dashboard_uid, version)? {
-            println!("Cancelled dashboard history restore.");
-            return Ok(());
-        }
-    } else if !args.yes {
-        return Err(message(
-            "Dashboard history restore requires --yes unless --dry-run or --prompt is set.",
-        ));
     }
     restore_dashboard_history_version_with_request_and_message(
         &mut request_json,

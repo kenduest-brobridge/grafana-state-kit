@@ -32,8 +32,7 @@ impl<'a> DatasourceResourceClient<'a> {
                     _ => Err(message("Unexpected datasource payload from Grafana.")),
                 })
                 .collect(),
-            Some(_) => Err(message("Unexpected datasource list response from Grafana.")),
-            None => Ok(Vec::new()),
+            _ => Err(message("Unexpected datasource list response from Grafana.")),
         }
     }
 

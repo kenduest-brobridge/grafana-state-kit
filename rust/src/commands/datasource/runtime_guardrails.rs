@@ -42,6 +42,30 @@ pub(super) fn handle_datasource_command_early_exits(
 
 pub(super) fn validate_datasource_command_inputs(command: &DatasourceGroupCommand) -> Result<()> {
     match command {
+        DatasourceGroupCommand::Import(args)
+            if args.backup_dir.is_some()
+                && !args.replace_existing
+                && !args.update_existing_only =>
+        {
+            return Err(message(
+                "--backup-dir requires --overwrite or --update-existing-only for datasource import.",
+            ));
+        }
+        DatasourceGroupCommand::Import(args)
+            if !args.dry_run && args.create_missing_orgs && !args.yes =>
+        {
+            return Err(message(
+                "Creating organizations with --overwrite requires --yes. Use --dry-run to preview.",
+            ));
+        }
+        DatasourceGroupCommand::Import(args)
+            if !args.dry_run
+                && (args.output_format.is_some() || args.table || args.json || args.no_header) =>
+        {
+            return Err(message(
+                "Add --dry-run to preview datasource import with --output-format, --table, --no-header or --json.",
+            ));
+        }
         DatasourceGroupCommand::Import(args) if !args.output_columns.is_empty() && !args.table => {
             return Err(message(
                 "--output-columns is only supported with --dry-run --table or table-like --output-format for datasource import.",

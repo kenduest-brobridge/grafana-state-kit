@@ -49,7 +49,7 @@ pub struct DatasourceExportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Replace existing export files in the target directory instead of failing."
+        help = "Replace local export files. This does not modify Grafana."
     )]
     pub overwrite: bool,
     #[arg(
@@ -134,7 +134,7 @@ pub struct DatasourceImportArgs {
         long,
         default_value_t = false,
         requires = "use_export_org",
-        help = "With --use-export-org, create a missing destination org when an exported source org ID does not exist in Grafana. The new org is created from the exported org name and then used as the import target."
+        help = "With --use-export-org, create a missing destination org from the exported name. Organization creation requires --yes even with --overwrite."
     )]
     pub create_missing_orgs: bool,
     #[arg(
@@ -144,17 +144,25 @@ pub struct DatasourceImportArgs {
     )]
     pub require_matching_export_org: bool,
     #[arg(
-        long,
+        long = "overwrite",
         default_value_t = false,
-        help = "Update an existing destination datasource when the imported datasource identity already exists. Without this flag, existing matches are blocked."
+        help = "Write to Grafana immediately. Create missing datasources and back up existing matches before updating them. Add --dry-run to preview."
     )]
     pub replace_existing: bool,
     #[arg(
         long,
         default_value_t = false,
+        conflicts_with = "replace_existing",
         help = "Reconcile only datasources that already exist in Grafana. Missing destination identities are skipped instead of created."
     )]
     pub update_existing_only: bool,
+    #[arg(
+        long,
+        help = "Save a private inventory of matched datasources here before updating. Defaults to a new recovery directory. Secret values cannot be backed up."
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(long, value_name = "DIGEST|@PREVIEW.json", value_parser = crate::common::parse_preview_fingerprint, conflicts_with = "create_missing_orgs", help = "Require the reviewed target, import and visible datasource state to match. Secret values are excluded.")]
+    pub if_match: Option<String>,
     #[arg(
         long,
         help = "Inline JSON object string mapping datasource secret placeholder names to resolved secret values for live import when the export records include secureJsonDataPlaceholders.",
@@ -169,47 +177,53 @@ pub struct DatasourceImportArgs {
     pub secret_values_file: Option<PathBuf>,
     #[arg(
         long,
-        default_value_t = false,
-        help = "Preview what datasource import would do without changing Grafana."
+        default_value_t = true,
+        default_value_if("yes", "true", "false"),
+        default_value_if("replace_existing", "true", "false"),
+        help = "Preview without writing, including with --overwrite. This is the default without --yes or --overwrite."
     )]
     pub dry_run: bool,
     #[arg(
         long,
+        conflicts_with_all = ["dry_run", "table", "json", "output_format", "no_header", "output_columns", "list_columns"],
+        help = "Write changes to Grafana. By default, create missing datasources and block existing matches."
+    )]
+    pub yes: bool,
+    #[arg(
+        long,
         default_value_t = false,
-        help = "For --dry-run only, render a compact table instead of per-datasource log lines."
+        help = "For previews, render a compact table instead of per-datasource log lines."
     )]
     pub table: bool,
     #[arg(
         long,
         default_value_t = false,
-        help = "For --dry-run only, render one JSON document with mode, datasource actions, and summary counts."
+        help = "For previews, render one JSON document with mode, datasource actions, and summary counts."
     )]
     pub json: bool,
     #[arg(
         long,
         value_enum,
         conflicts_with_all = ["table", "json"],
-        help = "Alternative single-flag output selector for --dry-run output. Use text, table, json, or interactive."
+        help = "Preview format. Use text, table, json, or interactive."
     )]
     pub output_format: Option<DryRunOutputFormat>,
     #[arg(
         long,
         default_value_t = false,
-        help = "For --dry-run --table only, omit the table header row."
+        help = "For table previews, omit the table header row."
     )]
     pub no_header: bool,
     #[arg(
         long,
         value_delimiter = ',',
-        requires = "dry_run",
         value_parser = parse_datasource_import_output_column,
-        help = "For --dry-run --table only, render only these comma-separated columns. Supported values: uid, name, type, destination, action, org_id, file, target_uid, target_version, target_read_only, blocked_reason."
+        help = "For table previews, render only these comma-separated columns. Supported values: uid, name, type, destination, action, org_id, file, target_uid, target_version, target_read_only, blocked_reason."
     )]
     pub output_columns: Vec<String>,
     #[arg(
         long,
         default_value_t = false,
-        requires = "dry_run",
         help = "Print the supported --output-columns values and exit."
     )]
     pub list_columns: bool,

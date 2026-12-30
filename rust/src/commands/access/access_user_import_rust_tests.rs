@@ -15,6 +15,7 @@ fn user_import_with_request_org_scope_requires_yes_for_team_removal() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = UserImportArgs {
         common: make_basic_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -23,6 +24,8 @@ fn user_import_with_request_org_scope_requires_yes_for_team_removal() {
         run_id: None,
         scope: Scope::Org,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -31,6 +34,7 @@ fn user_import_with_request_org_scope_requires_yes_for_team_removal() {
     };
     let err = import_users_with_request(
         |method, path, _params, _payload| match (method, path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
             (Method::GET, "/api/org/users") => Ok(Some(json!([
                 {"userId": "7", "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer"}
             ]))),
@@ -72,11 +76,13 @@ fn user_import_with_request_dry_run_reports_org_role_and_team_drift() {
         run_id: None,
         scope: Scope::Org,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: false,
         output_format: DryRunOutputFormat::Text,
-        yes: true,
+        yes: false,
     };
     let mut calls = Vec::new();
     let result = import_users_with_request(
@@ -88,6 +94,7 @@ fn user_import_with_request_dry_run_reports_org_role_and_team_drift() {
                 payload.cloned(),
             ));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/org/users") => Ok(Some(json!([
                     {"userId": "7", "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer"}
                 ]))),
@@ -139,6 +146,8 @@ fn user_import_with_request_dry_run_json_reports_org_summary_and_rows() {
         run_id: None,
         scope: Scope::Org,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: true,
@@ -148,6 +157,7 @@ fn user_import_with_request_dry_run_json_reports_org_summary_and_rows() {
 
     let result = import_users_with_request(
         |method, path, _params, _payload| match (method, path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
             (Method::GET, "/api/org/users") => Ok(Some(json!([
                 {"userId": "7", "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer"}
             ]))),
@@ -168,6 +178,7 @@ fn user_import_with_request_dry_run_json_reports_org_summary_and_rows() {
 
 #[test]
 fn user_import_with_request_updates_existing_org_user_role_and_team_membership() {
+    let mut role = "Viewer";
     let temp_dir = tempdir().unwrap();
     fs::write(
         temp_dir.path().join("users.json"),
@@ -181,6 +192,7 @@ fn user_import_with_request_updates_existing_org_user_role_and_team_membership()
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = UserImportArgs {
         common: make_basic_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -189,6 +201,8 @@ fn user_import_with_request_updates_existing_org_user_role_and_team_membership()
         run_id: None,
         scope: Scope::Org,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -205,8 +219,9 @@ fn user_import_with_request_updates_existing_org_user_role_and_team_membership()
                 payload.cloned(),
             ));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/org/users") => Ok(Some(json!([
-                    {"userId": "7", "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer"}
+                    {"userId": "7", "login": "alice", "email": "alice@example.com", "name": "Alice", "role": role}
                 ]))),
                 (Method::GET, "/api/users/7/teams") => Ok(Some(json!([
                     {"id": 12, "name": "legacy"}
@@ -214,7 +229,10 @@ fn user_import_with_request_updates_existing_org_user_role_and_team_membership()
                 (Method::GET, "/api/teams/search") => Ok(Some(json!({
                     "teams": [{"id": 11, "name": "ops"}]
                 }))),
-                (Method::PATCH, "/api/org/users/7") => Ok(Some(json!({"message": "ok"}))),
+                (Method::PATCH, "/api/org/users/7") => {
+                    role = "Editor";
+                    Ok(Some(json!({"message": "ok"})))
+                }
                 (Method::POST, "/api/teams/11/members") => Ok(Some(json!({"message": "ok"}))),
                 (Method::DELETE, "/api/teams/12/members/7") => Ok(Some(json!({"message": "ok"}))),
                 _ => panic!("unexpected path {path}"),

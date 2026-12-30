@@ -132,6 +132,7 @@ fn diff_dashboards_with_client_returns_zero_for_matching_dashboard() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 
@@ -188,6 +189,7 @@ fn diff_dashboards_with_client_detects_dashboard_difference() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 

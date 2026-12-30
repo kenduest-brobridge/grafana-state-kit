@@ -661,7 +661,7 @@ where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
     let mut resources = discover_dashboard_v2_resources(&args.input_dir)?;
-    super::apply::datasource_mapping::map_v2(args, &mut resources)?;
+    let usage = super::apply::datasource_mapping::map_v2(args, &mut resources)?;
     if let (Some(path), [resource]) = (source, resources.as_mut_slice()) {
         resource.path = path.to_path_buf();
     }
@@ -685,10 +685,6 @@ where
     }
 
     let mut planned = Vec::new();
-    let mut checked_libraries = BTreeSet::new();
-    let mut panel_plugins = BTreeSet::new();
-    let mut sources = super::validation::PreviewDatasources::default();
-    let mut org_checked = false;
     for resource in &resources {
         let live = read_v2_target(request, namespace, &resource.name)?;
         let mut desired = normalize_dashboard_v2_create_payload(
@@ -700,6 +696,7 @@ where
         let (action, blocker) = match live.as_ref() {
             None if args.update_existing_only => ("skip", Some("missing resource".to_string())),
             None => ("create", None),
+            Some(_) if args.missing_only => ("skip", Some("existing resource".to_string())),
             Some(value) if dashboard_v2_managed_source(value).is_some() => (
                 "blocked",
                 Some(format!(
@@ -710,7 +707,10 @@ where
             Some(value) if dashboard_v2_resources_equal(value, &desired)? => ("no_change", None),
             Some(_) if !args.replace_existing && !args.update_existing_only => (
                 "blocked",
-                Some("existing resource requires --replace-existing".to_string()),
+                Some(
+                    "existing resource requires --overwrite, preview with --overwrite --dry-run"
+                        .to_string(),
+                ),
             ),
             Some(value) => {
                 desired = normalize_dashboard_v2_update_payload(
@@ -723,47 +723,10 @@ where
                 ("update", None)
             }
         };
-        if matches!(action, "create" | "update") {
-            let spec = &desired["spec"];
-            collect_v2_panel_plugins(spec, &mut panel_plugins);
-            let mut refs = Vec::new();
-            collect_v2_datasources(spec, &mut refs)?;
-            let libraries = crate::dashboard::export_prompt::collect_library_panel_uids(spec);
-            if !org_checked && (!refs.is_empty() || !libraries.is_empty()) {
-                use crate::dashboard::list::{fetch_current_org_with_request, org_id_value};
-                let org = fetch_current_org_with_request(&mut *request)?;
-                let current = crate::dashboard::export::dashboard_resource_namespace(
-                    &org_id_value(&org)?.to_string(),
-                );
-                if namespace != current {
-                    return Err(message("Cannot check dashboard dependencies outside the current organization. Select the target organization before importing."));
-                }
-                org_checked = true;
-            }
-            super::validation::check_library_panels(libraries, &mut checked_libraries, |path| {
-                request(Method::GET, path, &[], None)
-            })?;
-            sources.check_refs(refs, &resource.name, &args.input_dir, || {
-                crate::dashboard::list_datasources_with_request(&mut *request)
-            })?;
-        }
         planned.push((resource, live, desired, action, blocker));
     }
-    if !panel_plugins.is_empty() {
-        if let Some(warning) = v2_panel_plugin_warning(
-            &panel_plugins,
-            request(Method::GET, "/api/plugins", &[], None),
-        ) {
-            eprintln!("Warning: {warning}");
-        }
-    }
 
-    let mut review = super::fingerprint::Fingerprint::new(args)?;
-    for (resource, live, desired, action, _) in &planned {
-        review.add(&(namespace, &resource.document, live, desired, action))?;
-    }
-    let token = review.finish(args)?;
-    let mut rows = planned
+    let rows = planned
         .iter()
         .map(|(resource, live, desired, action, blocker)| {
             let action = match *action {
@@ -791,6 +754,8 @@ where
         })
         .collect::<Result<Vec<_>>>()?;
 
+    #[cfg(feature = "tui")]
+    let mut rows = rows;
     if args.interactive {
         #[cfg(feature = "tui")]
         {
@@ -800,8 +765,9 @@ where
             };
             let review_rows = rows
                 .iter()
-                .map(|row| ResourceV2ReviewRow {
-                    source_path: PathBuf::from(&row.source_path),
+                .zip(&planned)
+                .map(|(row, (resource, ..))| ResourceV2ReviewRow {
+                    source_path: resource.path.clone(),
                     namespace: row.namespace.clone(),
                     api_version: row.api_version.clone(),
                     name: row.name.clone(),
@@ -827,15 +793,21 @@ where
                     changed_fields: row.changed_fields.clone(),
                 })
                 .collect();
-            let Some(selected) = run_resource_v2_interactive_review(review_rows, args.dry_run)?
+            let Some(selected) = run_resource_v2_interactive_review(
+                review_rows,
+                args.dry_run,
+                &args.map_datasource,
+            )?
             else {
                 return Ok(0);
             };
-            let selected = selected
-                .into_iter()
-                .collect::<std::collections::BTreeSet<_>>();
-            planned.retain(|(resource, _, _, _, _)| selected.contains(&resource.path));
-            rows.retain(|row| selected.contains(&PathBuf::from(&row.source_path)));
+            let selected = selected.into_iter().collect::<BTreeSet<_>>();
+            planned.retain(|(resource, ..)| selected.contains(&resource.path));
+            let names = planned
+                .iter()
+                .map(|(resource, ..)| resource.name.as_str())
+                .collect::<BTreeSet<_>>();
+            rows.retain(|row| names.contains(row.name.as_str()));
         }
         #[cfg(not(feature = "tui"))]
         {
@@ -843,9 +815,64 @@ where
         }
     }
 
+    usage.verify_selection(
+        args,
+        planned.iter().map(|(resource, ..)| resource.name.as_str()),
+    )?;
+    let mut checked_libraries = BTreeSet::new();
+    let mut panel_plugins = BTreeSet::new();
+    let mut sources = super::validation::PreviewDatasources::default();
+    let mut org_checked = false;
+    for (resource, _, desired, action, _) in &planned {
+        if matches!(*action, "create" | "update") {
+            let spec = &desired["spec"];
+            collect_v2_panel_plugins(spec, &mut panel_plugins);
+            let mut refs = Vec::new();
+            collect_v2_datasources(spec, &mut refs)?;
+            let libraries = crate::dashboard::export_prompt::collect_library_panel_uids(spec);
+            if !org_checked && (!refs.is_empty() || !libraries.is_empty()) {
+                use crate::dashboard::list::{fetch_current_org_with_request, org_id_value};
+                let org = fetch_current_org_with_request(&mut *request)?;
+                let current = crate::dashboard::export::dashboard_resource_namespace(
+                    &org_id_value(&org)?.to_string(),
+                );
+                if namespace != current {
+                    return Err(message("Cannot check dashboard dependencies outside the current organization. Select the target organization before importing."));
+                }
+                org_checked = true;
+            }
+            super::validation::check_library_panels(libraries, &mut checked_libraries, |path| {
+                request(Method::GET, path, &[], None)
+            })?;
+            sources.check_refs(refs, &resource.name, &args.input_dir, || {
+                crate::dashboard::list_datasources_with_request(&mut *request)
+            })?;
+        }
+    }
+    if !panel_plugins.is_empty() {
+        if let Some(warning) = v2_panel_plugin_warning(
+            &panel_plugins,
+            request(Method::GET, "/api/plugins", &[], None),
+        ) {
+            eprintln!("Warning: {warning}");
+        }
+    }
+
+    let mut review = super::fingerprint::Fingerprint::new(args)?;
+    for (resource, live, desired, action, _) in &planned {
+        review.add(&(namespace, &resource.document, live, desired, action))?;
+    }
+    let token = review.finish(args)?;
+    let missing_count = planned
+        .iter()
+        .filter(|item| item.3 == "skip" && item.1.is_none())
+        .count();
     if args.dry_run {
         if args.json || matches!(args.output_format, Some(DryRunOutputFormat::Json)) {
-            print!("{}", render_resource_v2_dry_run_json(&rows)?);
+            print!(
+                "{}",
+                render_resource_v2_dry_run_json(&rows, token.as_deref())?
+            );
         } else if args.table || matches!(args.output_format, Some(DryRunOutputFormat::Table)) {
             for line in render_resource_v2_dry_run_table(
                 &rows,
@@ -867,6 +894,7 @@ where
         {
             super::replay::suggest(original, token);
         }
+        super::replay::suggest_missing(original, args, missing_count);
         return Ok(planned.len());
     }
     if let Some((resource, _, _, _, blocker)) = planned
@@ -883,15 +911,31 @@ where
         args,
         planned
             .iter()
+            .filter(|item| item.3 == "update")
             .filter_map(|(_, live, _, _, _)| live.as_ref()),
         None,
     )?;
-    if args.interactive || args.if_match.is_some() || args.backup_dir.is_some() {
-        for (resource, live, _, action, _) in &planned {
-            if matches!(*action, "create" | "update") {
-                recheck_v2_target(request, namespace, &resource.name, live.as_ref())?;
+    let reviewed = args.interactive || args.if_match.is_some() || args.backup_dir.is_some();
+    for (resource, live, _, action, _) in &planned {
+        if *action == "update" || (reviewed && *action == "create") {
+            recheck_v2_target(request, namespace, &resource.name, live.as_ref())?;
+        }
+    }
+    if args.missing_only {
+        for (resource, _, _, action, _) in &mut planned {
+            if *action == "create" && read_v2_target(request, namespace, &resource.name)?.is_some()
+            {
+                *action = "skip";
             }
         }
+        let skipped = planned.iter().filter(|item| item.3 == "skip").count();
+        if skipped > 0 {
+            println!("Skipped existing dashboards={skipped}");
+        }
+    }
+    let mut counts = super::render::ImportCounts::default();
+    for (_, _, _, action, _) in &planned {
+        counts.record(action);
     }
     let operations = planned
         .into_iter()
@@ -933,35 +977,61 @@ where
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let mut warning = super::overwrite_warning::OverwriteWarning::new(original);
+    crate::common::report_import_target(
+        "Dashboard",
+        &args.common.url,
+        &format!("namespace:{}", super::render::display_namespace(namespace)),
+        &counts.summary(),
+    );
     let report = execute_resource_v2_apply(operations, |operation| {
+        if operation.action == ResourceV2ApplyAction::Update {
+            warning.warn_once();
+        }
         let write = &operation.payload;
+        let org = super::render::display_namespace(namespace);
+        if operation.action == ResourceV2ApplyAction::Create {
+            super::begin_creation("dashboard", org, &operation.identity)?;
+        }
         let response = request(
             write.method.clone(),
             &write.path,
             &[],
             write.payload.as_ref(),
         )?;
-        validate_dashboard_resource_v2_response(response, namespace, &operation.identity)
-            .map(|_| ())
+        validate_dashboard_resource_v2_response(response, namespace, &operation.identity)?;
+        if operation.action == ResourceV2ApplyAction::Create {
+            super::record_creation("dashboard", org, &operation.identity, None)?;
+        }
+        Ok::<(), GrafanaCliError>(())
     })
     .map_err(|failure| {
+        super::replay::suggest_after_stop(original, args, source);
+        let label = match failure.write_error.status_code() {
+            Some(400..=407 | 409..=499) => "failed",
+            _ => "unconfirmed",
+        };
+        let display_name = |name: &str| redact_resource_v2_text(name).escape_debug().to_string();
         let completed = failure
             .completed
             .iter()
-            .map(|item| item.identity.as_str())
+            .filter(|item| item.action != ResourceV2ApplyAction::NoOp)
+            .map(|item| display_name(&item.identity))
             .collect::<Vec<_>>()
             .join(", ");
         let not_attempted = failure
             .not_attempted
             .iter()
-            .map(|item| item.identity.as_str())
+            .filter(|item| item.action != ResourceV2ApplyAction::NoOp)
+            .map(|item| display_name(&item.identity))
             .collect::<Vec<_>>()
             .join(", ");
         redact_resource_v2_apply_error(failure.write_error).with_context(format!(
-            "Resource-v2 partial apply: completed=[{completed}]; failed={}; not-attempted=[{not_attempted}]; no rollback was attempted",
-            failure.failed.identity
+            "Resource-v2 partial apply: completed=[{completed}]; {label}={}; not-attempted=[{not_attempted}]; no rollback was attempted",
+            display_name(&failure.failed.identity)
         ))
     })?;
+    super::replay::suggest_missing(original, args, missing_count);
     Ok(report
         .completed
         .iter()

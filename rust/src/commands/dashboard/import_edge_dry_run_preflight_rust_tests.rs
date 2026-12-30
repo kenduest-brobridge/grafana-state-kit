@@ -425,6 +425,7 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
         ensure_folders: false,
         replace_existing: true,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -434,6 +435,7 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: false,
         dry_run: true,
         table: false,
         json: true,
@@ -478,17 +480,10 @@ fn import_dashboards_with_dry_run_surfaces_target_review_evidence() {
     assert!(!report.dashboard_records[0][6].contains("dashboards/cpu.json"));
 
     let value: Value = serde_json::from_str(
-        &test_support::import::render_import_dry_run_json(
-            &report.mode,
-            &report.folder_statuses,
-            &report.dashboard_records,
-            &report.input_dir,
-            report.skipped_missing_count,
-            report.skipped_folder_mismatch_count,
-        )
-        .unwrap(),
+        &test_support::import::render_import_dry_run_json(&report, None).unwrap(),
     )
     .unwrap();
+    assert!(value.get("ifMatch").is_none());
     assert_eq!(value["summary"]["targetWarningCount"], json!(0));
     assert_eq!(value["summary"]["targetBlockedCount"], json!(1));
 }
@@ -535,6 +530,7 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
         ensure_folders: false,
         replace_existing: true,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -544,6 +540,7 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: false,
         dry_run: true,
         table: false,
         json: true,
@@ -582,17 +579,10 @@ fn import_dashboards_with_dry_run_warns_on_unknown_managed_metadata() {
     assert!(report.dashboard_records[0][6].contains("ownership=managed-unknown"));
 
     let value: Value = serde_json::from_str(
-        &test_support::import::render_import_dry_run_json(
-            &report.mode,
-            &report.folder_statuses,
-            &report.dashboard_records,
-            &report.input_dir,
-            report.skipped_missing_count,
-            report.skipped_folder_mismatch_count,
-        )
-        .unwrap(),
+        &test_support::import::render_import_dry_run_json(&report, None).unwrap(),
     )
     .unwrap();
+    assert!(value.get("ifMatch").is_none());
     assert_eq!(value["summary"]["targetWarningCount"], json!(1));
     assert_eq!(value["summary"]["targetBlockedCount"], json!(0));
 }
@@ -639,6 +629,7 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
         ensure_folders: false,
         replace_existing: true,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -648,6 +639,7 @@ fn import_dashboards_with_dry_run_skips_post_requests() {
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: false,
         dry_run: true,
         table: false,
         json: false,
@@ -744,6 +736,7 @@ fn import_dashboards_rejects_missing_dependencies_before_dashboard_lookup() {
         ensure_folders: false,
         replace_existing: false,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -753,6 +746,7 @@ fn import_dashboards_rejects_missing_dependencies_before_dashboard_lookup() {
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: true,
         dry_run: false,
         table: false,
         json: false,
@@ -840,6 +834,7 @@ fn import_dashboards_skips_dependency_preflight_for_dependency_free_dashboards()
         ensure_folders: false,
         replace_existing: false,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -849,6 +844,7 @@ fn import_dashboards_skips_dependency_preflight_for_dependency_free_dashboards()
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: true,
         dry_run: false,
         table: false,
         json: false,

@@ -225,31 +225,95 @@ fn project_home_lines_surface_status_and_next_action() {
     let state = OverviewWorkbenchState::new(test_document());
     let lines = state.project_home_lines().join("\n");
 
-    assert!(lines.contains("Overall: status=blocked"));
+    assert!(lines.contains("Overall: blocked (staged-only)"));
+    assert!(lines.contains("Domains present: 2/6  Blocked domains: 1"));
     assert!(lines.contains("Recommended handoff section: Sync bundle preflight"));
     assert!(lines.contains("Top action: sync status=blocked reason=blocked-by-blockers"));
-    assert!(lines.contains("next=resolve sync workflow blockers in the fixed order: sync, provider, secret-placeholder, alert-artifact"));
+    assert!(lines.contains("Next action: resolve sync workflow blockers in the fixed order: sync, provider, secret-placeholder, alert-artifact"));
     assert!(!lines.contains("Navigation: Enter hands off from Home"));
     assert!(lines.contains("Domains: dashboard=ready | sync=blocked"));
 }
 
-#[test]
-fn interactive_render_starts_on_project_home_surface() {
-    use ratatui::backend::TestBackend;
-
-    let mut state = OverviewWorkbenchState::new(test_document());
-    let mut terminal = Terminal::new(TestBackend::new(180, 40)).unwrap();
-
+fn render(state: &mut OverviewWorkbenchState, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(ratatui::backend::TestBackend::new(width, height)).unwrap();
     terminal
-        .draw(|frame| overview_tui_render::render_overview_frame(frame, &mut state))
+        .draw(|frame| overview_tui_render::render_overview_frame(frame, state))
         .unwrap();
+    format!("{}", terminal.backend())
+}
 
-    let screen = format!("{}", terminal.backend());
-    assert!(screen.contains("Overview"));
-    assert!(screen.contains("Recommended handoff section: Sync bundle preflight"));
-    assert!(screen.contains("Status & Controls"));
-    assert!(!screen.contains("Project Home [Focused]"));
-    assert_eq!(state.focus, OverviewPane::Items);
+#[test]
+fn overview_keeps_view_position_when_the_view_list_is_hidden() {
+    let mut doc = search_document();
+    let views = &mut doc.sections[0].views;
+    views.resize(3, views[0].clone());
+    let mut state = OverviewWorkbenchState::new(doc);
+    for width in [60, 100, 139] {
+        assert!(render(&mut state, width, 18).contains("View 1/3"));
+    }
+    state.move_view_selection(1);
+    state.focus_next();
+    assert!(render(&mut state, 60, 18).contains("View 2/3"));
+    assert!(render(&mut state, 140, 18).contains("Views 2/3"));
+    assert!(!render(&mut state, 140, 18).contains("View 2/3"));
+}
+
+#[test]
+fn incomplete_status_with_all_domains_present_keeps_warning_and_blocker_counts() {
+    let mut doc = search_document();
+    doc.project_status.overall.status = "partial".into();
+    doc.project_status.domains[0].status = "unknown".into();
+    doc.project_status.overall.warning_count = 1;
+    let mut state = OverviewWorkbenchState::new(doc);
+    let screen = render(&mut state, 60, 18);
+    assert!(screen.contains("Incomplete  0 blockers  1 warning"));
+    assert!(!screen.contains("Domains 1/1"));
+    state.document.project_status.overall.domain_count = 3;
+    assert!(render(&mut state, 60, 18).contains("Domains 1/3"));
+    state.document.project_status.overall.domain_count = 1;
+    state.focus_project_home();
+    let home = render(&mut state, 60, 18);
+    assert!(home.contains("Domains present: 1/1"));
+    assert!(home.contains("dashboard=unknown"));
+}
+
+#[test]
+fn overview_follows_focus_at_each_terminal_width() {
+    for (width, height) in [(60, 18), (80, 24), (100, 28), (110, 28), (145, 36)] {
+        let mut state = OverviewWorkbenchState::new(test_document());
+        let screen = render(&mut state, width, height);
+        assert!(screen.contains("Overview"));
+        assert!(screen.contains("READ-ONLY"));
+        assert!(screen.contains("blocked"));
+        assert!(screen.contains("2 blockers"));
+        assert!(screen.contains("Esc/q exit"));
+        assert!(screen.contains("search"));
+        assert!(!screen.contains("idle"));
+        assert!(screen.contains("Items 1/1"));
+        assert_eq!(screen.contains("Details  line"), width >= 90);
+        assert_eq!(screen.contains("Sections 1/2"), width >= 140);
+        assert_eq!(screen.contains("Views 1/1"), width >= 140);
+
+        state.focus_next();
+        let screen = render(&mut state, width, height);
+        assert!(screen.contains("Details  line"));
+        assert_eq!(screen.contains("Items 1/1"), width >= 90);
+
+        state.focus_project_home();
+        let screen = render(&mut state, width, height);
+        assert!(screen.contains("Project Home"));
+        assert!(screen.contains("Recommended handoff section: Sync bundle preflight"));
+        assert!(screen.contains("resolve sync workflow blockers"));
+        assert!(screen.contains("open handoff"));
+
+        state.handoff_from_home();
+        let screen = render(&mut state, width, height);
+        assert!(screen.contains("Sections 2/2"));
+        assert_eq!(screen.contains("Views 1/1"), width >= 90);
+        assert_eq!(screen.contains("Items 1/1"), width >= 140);
+        state.focus_next();
+        assert!(render(&mut state, width, height).contains("Views 1/1"));
+    }
 }
 
 #[test]
@@ -302,26 +366,59 @@ fn search_prompt_submit_and_cancel_update_local_search_state() {
 }
 
 #[test]
-fn search_prompt_summary_tracks_pending_and_last_search_state() {
+fn overview_keeps_unique_summary_but_does_not_duplicate_facts() {
+    let mut doc = search_document();
+    let state = OverviewWorkbenchState::new(doc.clone());
+    assert!(state
+        .current_detail_lines()
+        .contains(&("Summary", "status=blocked")));
+    doc.sections[0].views[0].items[0].meta = "uid=alpha".into();
+    let state = OverviewWorkbenchState::new(doc);
+    let lines = state.current_detail_lines();
+    assert!(lines.contains(&("uid", "alpha")));
+    assert!(!lines.iter().any(|(label, _)| *label == "Summary"));
+}
+
+#[test]
+fn overview_aligns_details_and_wraps_values_without_splitting_embedded_separators() {
+    let mut doc = search_document();
+    doc.sections[0].views[0].items[0].details = vec![
+        "URL: https://example.org:9090/a: b=c".into(),
+        "owner=platform".into(),
+        format!("Detail: {}tail", "x".repeat(36)),
+    ];
+    let mut state = OverviewWorkbenchState::new(doc);
+    state.focus_next();
+    let screen = render(&mut state, 60, 18);
+    assert!(screen.contains(&format!("{:<20}alpha", "uid")));
+    assert!(screen.contains(&format!("{:<20}https://example.org:9090/a: b=c", "URL")));
+    assert!(screen.contains("owner=platform"));
+    assert!(screen.contains("tail"));
+    assert!(!screen.contains("xtail"));
+}
+
+#[test]
+fn overview_search_shows_the_prompt_then_the_matching_item() {
     let mut state = OverviewWorkbenchState::new(search_document());
-
-    assert_eq!(state.search_summary(), "idle");
-
+    state.focus_previous();
     state.item_state.select(Some(2));
     state.start_search(SearchDirection::Backward);
-    assert_eq!(state.search_summary(), "prompt ?");
-
-    state.handle_search_key(KeyCode::Char('g'));
-    state.handle_search_key(KeyCode::Char('a'));
-    state.handle_search_key(KeyCode::Char('m'));
-    state.handle_search_key(KeyCode::Char('m'));
-    state.handle_search_key(KeyCode::Char('x'));
+    for ch in "gammx".chars() {
+        state.handle_search_key(KeyCode::Char(ch));
+    }
     state.handle_search_key(KeyCode::Backspace);
-    assert_eq!(state.search_summary(), "prompt ?gamm");
-
+    let screen = render(&mut state, 60, 18);
+    assert!(screen.contains("Search ?"));
+    assert!(screen.contains("Enter search"));
+    assert!(screen.contains("Esc cancel"));
+    assert_eq!(screen.matches("gamm").count(), 1);
+    assert!(!screen.contains("Esc/q exit"));
     state.handle_search_key(KeyCode::Enter);
-    assert_eq!(state.search_summary(), "last ?gamm");
+    assert_eq!(state.focus, OverviewPane::Items);
     assert_eq!(state.item_state.selected(), Some(2));
+    let screen = render(&mut state, 60, 18);
+    assert!(screen.contains("Matched 'gamm'"));
+    assert!(screen.contains("Items 3/3"));
 }
 
 #[test]

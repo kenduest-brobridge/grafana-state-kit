@@ -1,26 +1,9 @@
-use crate::common::{message, Result};
+use crate::common::{backup_parent, message, safe_shell_quote, Result};
 use crate::dashboard::{validate, DashboardImportInputFormat, ImportArgs};
 use serde_json::Value;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
-
-fn parent(dir: &Path) -> &Path {
-    dir.parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."))
-}
-
-pub(super) fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-fn safe_shell_quote(value: &str) -> Option<String> {
-    if value.chars().any(char::is_control) {
-        return None;
-    }
-    Some(shell_quote(value))
-}
 
 fn append_profile(command: &mut String, args: &ImportArgs) -> Option<()> {
     if let Some(profile) = &args.common.profile {
@@ -32,7 +15,7 @@ fn append_profile(command: &mut String, args: &ImportArgs) -> Option<()> {
 pub(super) fn routed_recovery_preview(args: &ImportArgs, dir: &Path) -> Option<String> {
     let path = dir.join("orgs").canonicalize().ok()?;
     let mut command = format!(
-        "grafana-util dashboard import --input-dir {} --input-format raw --use-export-org --update-existing-only --dry-run",
+        "grafana-util dashboard restore {} --use-export-org",
         safe_shell_quote(path.to_str()?)?
     );
     append_profile(&mut command, args)?;
@@ -45,18 +28,12 @@ fn recovery_preview(
     v2: bool,
     requested_org_id: Option<i64>,
 ) -> Option<String> {
-    let path = dir
-        .join(if v2 { "resource-v2/objects" } else { "raw" })
-        .canonicalize()
-        .ok()?;
+    let path = dir.canonicalize().ok()?;
     let mut command = format!(
-        "grafana-util dashboard import --input-dir {} --update-existing-only --dry-run",
+        "grafana-util dashboard restore {}",
         safe_shell_quote(path.to_str()?)?
     );
     append_profile(&mut command, args)?;
-    if let Some(org_id) = requested_org_id {
-        command.push_str(&format!(" --org-id {org_id}"));
-    }
     if v2 {
         let namespace = args
             .resource_namespace
@@ -64,13 +41,24 @@ fn recovery_preview(
             .unwrap_or("default")
             .trim();
         command.push_str(&format!(
-            " --input-format resource-v2 --resource-namespace={}",
+            " --resource-namespace={}",
             safe_shell_quote(namespace)?
         ));
-    } else {
-        command.push_str(" --input-format raw");
+    } else if let Some(org_id) = requested_org_id {
+        command.push_str(&format!(" --org-id {org_id}"));
     }
     Some(command)
+}
+
+pub(in crate::dashboard) fn select_destination(args: &mut ImportArgs) -> Result<()> {
+    if !args.dry_run
+        && (args.replace_existing || args.update_existing_only)
+        && args.backup_dir.is_none()
+        && !(args.use_export_org && (args.interactive || args.create_missing_orgs))
+    {
+        args.backup_dir = Some(crate::common::automatic_backup_dir(&args.input_dir)?);
+    }
+    Ok(())
 }
 
 pub(super) fn check_destination(args: &ImportArgs) -> Result<()> {
@@ -83,24 +71,7 @@ pub(super) fn check_destination(args: &ImportArgs) -> Result<()> {
     let Some(dir) = &args.backup_dir else {
         return Ok(());
     };
-    if dir.file_name().is_none() || dir.try_exists()? || dir.is_symlink() {
-        return Err(message(format!(
-            "--backup-dir requires a new directory: {}",
-            dir.display()
-        )));
-    }
-    let base = parent(dir).canonicalize().map_err(|err| {
-        message(format!(
-            "Cannot access --backup-dir parent for {}: {err}",
-            dir.display()
-        ))
-    })?;
-    if !base.is_dir() || base.starts_with(args.input_dir.canonicalize()?) {
-        return Err(message(
-            "--backup-dir needs an existing parent outside the import source.",
-        ));
-    }
-    Ok(())
+    crate::common::check_backup_destination(&args.input_dir, dir)
 }
 
 #[cfg(unix)]
@@ -109,7 +80,19 @@ pub(super) fn sync_dir(path: &Path) -> std::io::Result<()> {
 }
 
 fn write_json(path: &Path, document: &Value) -> Result<()> {
-    write_private(path, &serde_json::to_vec_pretty(document)?)
+    let bytes = serde_json::to_vec_pretty(document)?;
+    write_private(path, &bytes)?;
+    verify_backup(path, &bytes)
+}
+
+fn verify_backup(path: &Path, expected: &[u8]) -> Result<()> {
+    if fs::read(path)? != expected {
+        return Err(message(format!(
+            "Dashboard backup failed readback verification: {}",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 pub(super) fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -134,7 +117,7 @@ pub(super) fn staging(dir: &Path) -> Result<tempfile::TempDir> {
     }
     Ok(staging
         .prefix(".dashboard-backup-")
-        .tempdir_in(parent(dir))?)
+        .tempdir_in(backup_parent(dir))?)
 }
 
 pub(super) fn publish(staged: tempfile::TempDir, dir: &Path, lane: &str) -> Result<()> {
@@ -158,7 +141,7 @@ pub(super) fn publish(staged: tempfile::TempDir, dir: &Path, lane: &str) -> Resu
             sync_dir(outer)?;
         }
         sync_dir(dir)?;
-        sync_dir(parent(dir))?;
+        sync_dir(backup_parent(dir))?;
     }
     Ok(())
 }
@@ -221,7 +204,7 @@ pub(super) fn save<'a>(
     };
     let mut documents = documents.peekable();
     if documents.peek().is_none() {
-        eprintln!("No existing dashboards to back up.");
+        eprintln!("No dashboard overwrites to back up.");
         return Ok(());
     }
     let v2 = args.input_format == DashboardImportInputFormat::ResourceV2;
@@ -245,12 +228,7 @@ pub(super) fn save<'a>(
         publish(staged, dir, if v2 { "resource-v2/objects" } else { "raw" })?;
         Ok(count)
     };
-    let count = write().map_err(|err| {
-        err.with_context(format!(
-            "Cannot complete dashboard backup in {}. No dashboard writes attempted. Inspect any remaining backup directory and retry with a new --backup-dir",
-            dir.display()
-        ))
-    })?;
+    let count = write().map_err(|err| crate::common::backup_failure(dir, err))?;
     if dir
         .to_str()
         .is_some_and(|path| !path.chars().any(char::is_control))
@@ -272,9 +250,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn backup_failure_never_redirects_to_another_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut args =
+            crate::dashboard::dashboard_rust_tests::make_import_args(temp.path().to_path_buf());
+        args.backup_dir = Some(temp.path().join("missing/before"));
+        let error = save(&args, std::iter::once(&Value::Null), None)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("--backup-dir ../before-retry"));
+        assert!(error.contains("No Grafana writes attempted"));
+        assert_eq!(temp.path().read_dir().unwrap().count(), 0);
+    }
+
+    #[test]
+    fn backup_readback_rejects_changed_or_missing_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("backup.json");
+        write_json(&path, &serde_json::json!({})).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o077, 0);
+        }
+        fs::write(&path, b"[]").unwrap();
+        assert!(verify_backup(&path, b"{}").is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(verify_backup(&path, b"{}").is_err());
+    }
+
+    #[test]
     fn recovery_preview_quotes_path_and_preserves_target_without_credentials() {
         let temp = tempfile::tempdir().unwrap();
-        let dir = temp.path().join("backup ' $(touch nope)");
+        let dir = temp.path().join("備份 ' $(touch nope)");
         fs::create_dir_all(dir.join("raw")).unwrap();
         fs::create_dir_all(dir.join("resource-v2/objects")).unwrap();
         let mut args =
@@ -284,9 +292,15 @@ mod tests {
         args.common.api_token = Some("secret-token".into());
         args.common.url = "https://user:secret@example.test".into();
         let classic = recovery_preview(&args, &dir, false, Some(42)).unwrap();
-        assert!(classic.contains("--profile='stage '\\'' $(touch nope)'"));
-        assert!(classic.contains("'\\''"));
-        assert!(classic.contains("--org-id 42 --input-format raw"));
+        let profile = format!(
+            "--profile={}",
+            safe_shell_quote("stage ' $(touch nope)").unwrap()
+        );
+        assert!(classic.contains(&profile));
+        let path = dir.canonicalize().unwrap();
+        assert!(classic.contains(&safe_shell_quote(path.to_str().unwrap()).unwrap()));
+        assert!(classic.starts_with("grafana-util dashboard restore "));
+        assert!(classic.contains("--org-id 42"));
         assert!(!classic.contains("secret"));
         let implicit_org = recovery_preview(&args, &dir, false, None).unwrap();
         assert!(!implicit_org.contains("--org-id"));
@@ -294,15 +308,19 @@ mod tests {
         assert!(default_namespace.contains("--resource-namespace='default'"));
         args.resource_namespace = Some("ns ' one".into());
         let v2 = recovery_preview(&args, &dir, true, None).unwrap();
-        assert!(v2.contains("--profile='stage '\\'' $(touch nope)'"));
-        assert!(v2.contains("--input-format resource-v2 --resource-namespace='ns '\\'' one'"));
+        assert!(v2.contains(&profile));
+        assert!(v2.contains(&format!(
+            "--resource-namespace={}",
+            safe_shell_quote("ns ' one").unwrap()
+        )));
+        assert!(!v2.contains("--org-id"));
         assert!(!v2.contains("secret"));
         args.resource_namespace = Some("ns\nother".into());
         assert!(recovery_preview(&args, &dir, true, None).is_none());
         args.common.profile = Some("stage\nother".into());
         assert!(recovery_preview(&args, &dir, false, None).is_none());
         args.common.profile = None;
-        let unsafe_dir = temp.path().join("backup\nother");
+        let unsafe_dir = temp.path().join("backup\u{2028}other");
         fs::create_dir_all(unsafe_dir.join("raw")).unwrap();
         assert!(recovery_preview(&args, &unsafe_dir, false, None).is_none());
     }
@@ -318,7 +336,10 @@ mod tests {
         args.common.api_token = Some("secret-token".into());
         let command = routed_recovery_preview(&args, &dir).unwrap();
         assert!(command.contains("--use-export-org"));
-        assert!(command.contains("--profile='stage '\\'' one'"));
+        assert!(command.contains(&format!(
+            "--profile={}",
+            safe_shell_quote("stage ' one").unwrap()
+        )));
         assert!(!command.contains("secret"));
         args.common.profile = Some("stage\x1b[2J".into());
         assert!(routed_recovery_preview(&args, &dir).is_none());

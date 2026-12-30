@@ -3,6 +3,109 @@
 use super::*;
 
 #[test]
+fn datasource_import_previews_by_default_and_overwrite_authorizes_updates() {
+    for (flags, preview) in [
+        (&[][..], true),
+        (&["--dry-run"][..], true),
+        (&["--yes"][..], false),
+        (&["--overwrite"][..], false),
+        (&["--overwrite", "--yes"][..], false),
+        (&["--overwrite", "--dry-run", "--json"][..], true),
+        (&["--dry-run", "--overwrite"][..], true),
+        (&["--update-existing-only"][..], true),
+    ] {
+        let args = DatasourceCliArgs::parse_normalized_from(
+            ["datasource", "import", "./inventory"]
+                .into_iter()
+                .chain(flags.iter().copied()),
+        );
+        let DatasourceGroupCommand::Import(args) = args.command else {
+            panic!("expected datasource import");
+        };
+        assert_eq!(args.dry_run, preview);
+        assert_eq!(args.replace_existing, flags.contains(&"--overwrite"));
+    }
+    assert!(DatasourceCliArgs::try_parse_from([
+        "datasource",
+        "import",
+        "./inventory",
+        "--replace-existing"
+    ])
+    .is_err());
+    assert!(DatasourceCliArgs::try_parse_from([
+        "datasource",
+        "import",
+        "./inventory",
+        "--dry-run",
+        "--yes"
+    ])
+    .is_err());
+}
+
+#[test]
+fn datasource_import_reads_preview_digest_and_rejects_unguarded_org_creation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("preview.json");
+    let digest = "a5".repeat(32);
+    std::fs::write(&path, json!({"ifMatch":digest}).to_string()).unwrap();
+    let preview = format!("@{}", path.display());
+    let flags = [
+        "datasource",
+        "import",
+        "./inventory",
+        "--overwrite",
+        "--backup-dir",
+        "../before",
+        "--if-match",
+        &preview,
+    ];
+    let DatasourceGroupCommand::Import(args) =
+        DatasourceCliArgs::parse_normalized_from(flags).command
+    else {
+        panic!("expected datasource import");
+    };
+    assert!(!args.dry_run);
+    assert_eq!(args.if_match.as_deref(), Some(digest.as_str()));
+    assert_eq!(args.backup_dir.as_deref(), Some(Path::new("../before")));
+    assert!(DatasourceCliArgs::try_parse_from(flags.into_iter().chain([
+        "--use-export-org",
+        "--create-missing-orgs",
+        "--yes",
+    ]))
+    .is_err());
+}
+
+#[test]
+fn datasource_overwrite_rejects_preview_formats_before_auth() {
+    use crate::datasource::datasource_runtime_guardrails::validate_datasource_command_inputs;
+
+    for flags in [
+        &["--use-export-org", "--create-missing-orgs"][..],
+        &["--no-header"],
+    ] {
+        let args = DatasourceCliArgs::parse_normalized_from(
+            ["datasource", "import", "./inventory", "--overwrite"]
+                .into_iter()
+                .chain(flags.iter().copied()),
+        );
+        let error = validate_datasource_command_inputs(&args.command).unwrap_err();
+        assert!(error.to_string().contains("--dry-run"), "{error}");
+    }
+    for format in ["interactive", "text", "table", "json"] {
+        let args = DatasourceCliArgs::parse_normalized_from([
+            "datasource",
+            "import",
+            "./inventory",
+            "--overwrite",
+            "--output-format",
+            format,
+        ]);
+        let error = validate_datasource_command_inputs(&args.command).unwrap_err();
+        assert!(error.to_string().contains("--dry-run"), "{error}");
+    }
+}
+
+#[test]
 fn parse_datasource_import_preserves_requested_path() {
     let args = DatasourceCliArgs::parse_normalized_from([
         "grafana-util",

@@ -2,9 +2,9 @@
 
 use crate::tui_shell;
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{List, ListItem, ListState};
 use serde_json::{Map, Value};
 
 use crate::access::render::{map_get_text, user_scope_text};
@@ -27,97 +27,67 @@ pub(super) fn render_frame(
     state: &mut BrowserState,
     args: &UserBrowseArgs,
 ) {
-    let footer_controls = if frame.area().height <= 12 {
-        tui_shell::control_grid(&[vec![
-            ("Up/Down", Color::Blue, "move"),
-            ("Tab", Color::Blue, "pane"),
-            ("/", Color::Yellow, "search"),
-            ("Esc/q", Color::Gray, "exit"),
-        ]])
-    } else {
-        control_lines(state, args)
-    };
+    let local = args.input_dir.is_some();
+    let list_focused = state.focus == PaneFocus::List;
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(tui_shell::footer_height(footer_controls.len())),
+            Constraint::Length(2),
         ])
         .split(frame.area());
-    let panes = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
-        .split(outer[1]);
-
+    let [list_area, detail_area] = tui_shell::browser_panes(outer[1], list_focused, 42);
+    let source = args
+        .input_dir
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| crate::common::safe_origin(&args.common.url));
+    let grouped = state.display_mode == DisplayMode::OrgMemberships;
+    let mode = if grouped { "memberships" } else { "accounts" };
     frame.render_widget(
-        tui_shell::build_header(
+        tui_shell::browser_header(
+            outer[0].width,
             "User Browser",
-            vec![
-                tui_shell::summary_line(&[
-                    tui_shell::summary_cell(
-                        "Scope",
-                        user_scope_text(&args.scope),
-                        Color::LightBlue,
-                    ),
-                    tui_shell::summary_cell(
-                        "Mode",
-                        match state.display_mode {
-                            DisplayMode::GlobalAccounts => "global-accounts",
-                            DisplayMode::OrgMemberships => "org-memberships",
-                        },
-                        Color::White,
-                    ),
-                    tui_shell::summary_cell("Rows", state.rows.len().to_string(), Color::White),
-                ]),
-                Line::from(vec![
-                    tui_shell::focus_label("Focus "),
-                    tui_shell::key_chip(
-                        match state.focus {
-                            PaneFocus::List => "List",
-                            PaneFocus::Facts => "Facts",
-                        },
-                        Color::Blue,
-                    ),
-                    Span::raw("  "),
-                    tui_shell::label(if args.input_dir.is_some() {
-                        "BUNDLE "
-                    } else {
-                        "URL "
-                    }),
-                    tui_shell::accent(
-                        args.input_dir
-                            .as_ref()
-                            .map(|path| path.display().to_string())
-                            .unwrap_or_else(|| args.common.url.clone()),
-                        Color::White,
-                    ),
-                ]),
-            ],
+            local || grouped,
+            Line::from(format!("{} {mode}  {source}", user_scope_text(&args.scope))),
         ),
         outer[0],
     );
 
-    let list = List::new(build_list_items(&state.rows, state.show_numbers))
-        .block(pane_block(
-            "List",
-            state.focus == PaneFocus::List,
-            Color::LightBlue,
+    if !list_area.is_empty() {
+        let list = List::new(build_list_items(
+            &state.rows,
+            state.show_numbers,
+            usize::from(list_area.width.saturating_sub(4)),
         ))
-        .highlight_symbol("▌ ")
-        .repeat_highlight_symbol(true)
-        .highlight_style(
-            Style::default()
-                .fg(Color::White)
-                .bg(Color::Blue)
-                .add_modifier(Modifier::BOLD),
-        );
-    frame.render_stateful_widget(list, panes[0], &mut state.list_state);
+        .block(tui_shell::pane_block(
+            &format!("Users · {} rows", state.rows.len()),
+            list_focused,
+            Color::LightBlue,
+            Color::Reset,
+        ))
+        .highlight_symbol(if list_focused { "▌ " } else { "  " })
+        .highlight_style(tui_shell::selection_style(list_focused));
+        frame.render_stateful_widget(list, list_area, &mut state.list_state);
+    }
+    if !detail_area.is_empty() {
+        render_detail_panel(frame, detail_area, state);
+    }
 
-    render_detail_panel(frame, panes[1], state);
-
+    let controls = controls(state, args);
+    let selection;
+    let status = if state.status.is_empty() {
+        selection = match state.list_state.selected() {
+            Some(index) => format!("Row {} of {}", index + 1, state.rows.len()),
+            None => "No users".to_string(),
+        };
+        &selection
+    } else {
+        &state.status
+    };
     frame.render_widget(
-        tui_shell::build_footer(footer_controls, state.status.clone()),
+        tui_shell::browser_footer(outer[2].width, &controls, status),
         outer[2],
     );
 
@@ -135,7 +105,11 @@ pub(super) fn render_frame(
     }
 }
 
-fn build_list_items(rows: &[Map<String, Value>], show_numbers: bool) -> Vec<ListItem<'static>> {
+fn build_list_items(
+    rows: &[Map<String, Value>],
+    show_numbers: bool,
+    width: usize,
+) -> Vec<ListItem<'static>> {
     rows.iter()
         .enumerate()
         .map(|(index, row)| {
@@ -146,267 +120,95 @@ fn build_list_items(rows: &[Map<String, Value>], show_numbers: bool) -> Vec<List
                     Style::default().fg(Color::DarkGray),
                 ));
             }
+            let expanded = map_get_text(row, "expanded") == "true";
             match row_kind(row) {
                 "org" => {
-                    spans.extend([
-                        Span::styled(
-                            "ORG ".to_string(),
-                            Style::default()
-                                .fg(Color::White)
-                                .bg(Color::Rgb(46, 78, 122))
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw(" "),
-                        Span::styled(
-                            blank_dash(&map_get_text(row, "orgName")).to_string(),
-                            Style::default()
-                                .fg(Color::White)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            format!("users={}", blank_dash(&map_get_text(row, "memberCount"))),
-                            Style::default().fg(Color::Gray),
-                        ),
-                    ]);
+                    spans.push(tui_shell::accent(
+                        map_get_text(row, "orgName"),
+                        Color::LightBlue,
+                    ));
+                    spans.push(tui_shell::muted(format!(
+                        "  {} users",
+                        map_get_text(row, "memberCount")
+                    )));
                 }
                 "team" => {
-                    spans.extend([
-                        Span::raw("  "),
-                        Span::styled("└─ ", Style::default().fg(Color::DarkGray)),
-                        Span::styled(
-                            "TEAM ".to_string(),
-                            Style::default()
-                                .fg(Color::White)
-                                .bg(Color::Rgb(42, 92, 122))
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw(" "),
-                        Span::styled(
-                            blank_dash(&map_get_text(row, "teamName")).to_string(),
-                            Style::default().fg(Color::LightCyan),
-                        ),
-                    ]);
+                    spans.push(tui_shell::muted("  └─ "));
+                    spans.push(Span::raw(map_get_text(row, "teamName")));
                 }
-                "member" => {
-                    spans.extend([
-                        Span::raw("  "),
-                        Span::styled(
-                            blank_dash(&map_get_text(row, "login")).to_string(),
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            format!("[{}]", blank_dash(&map_get_text(row, "orgRole"))),
-                            Style::default().fg(Color::Cyan),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            format!("teams={}", team_count(row)),
-                            Style::default().fg(Color::Gray),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            "SHARED".to_string(),
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::LightYellow)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                    ]);
-                }
-                _ => {
-                    let expanded = map_get_text(row, "expanded") == "true";
-                    let role_summary = {
-                        let summary = map_get_text(row, "roleSummary");
-                        if summary.is_empty() {
-                            map_get_text(row, "orgRole")
-                        } else {
-                            summary
-                        }
+                kind => {
+                    let prefix = if kind == "member" {
+                        "  "
+                    } else if expanded {
+                        "▼ "
+                    } else {
+                        "▶ "
                     };
-                    let is_server_admin = map_get_text(row, "grafanaAdmin") == "true";
-                    spans.extend([
-                        Span::styled(
-                            if expanded { "▼ " } else { "▶ " },
-                            Style::default().fg(Color::LightBlue),
-                        ),
-                        Span::styled(
-                            blank_dash(&map_get_text(row, "login")).to_string(),
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            format!("[{}]", blank_dash(&role_summary)),
-                            Style::default().fg(Color::Cyan),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            format!(
-                                "orgs={}",
-                                blank_dash(&map_get_text(row, "orgMembershipCount"))
-                            ),
-                            Style::default().fg(Color::Gray),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            format!("teams={}", team_count(row)),
-                            Style::default().fg(Color::Gray),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            if is_server_admin {
-                                "SERVER_ADMIN".to_string()
-                            } else {
-                                "ORG_USER".to_string()
-                            },
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(if is_server_admin {
-                                    Color::LightRed
-                                } else {
-                                    Color::LightGreen
-                                })
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                        Span::raw("  "),
-                        Span::styled(
-                            "SHARED".to_string(),
-                            Style::default()
-                                .fg(Color::Black)
-                                .bg(Color::LightYellow)
-                                .add_modifier(Modifier::BOLD),
-                        ),
-                    ]);
+                    spans.push(tui_shell::muted(prefix));
+                    let login = map_get_text(row, "login");
+                    spans.push(Span::raw(if login.is_empty() {
+                        blank_dash(&map_get_text(row, "email")).to_owned()
+                    } else {
+                        login
+                    }));
+                    if map_get_text(row, "grafanaAdmin") == "true" {
+                        spans.push(tui_shell::accent("  Server admin", Color::Yellow));
+                    }
+                    if kind == "member" {
+                        spans.push(tui_shell::muted(format!(
+                            "  {}",
+                            map_get_text(row, "orgRole")
+                        )));
+                    } else {
+                        spans.push(tui_shell::muted(format!("  {} teams", team_count(row))));
+                    }
                 }
             }
-            ListItem::new(Line::from(spans))
+            ListItem::new(tui_shell::fit_line(Line::from(spans), width))
         })
         .collect()
 }
 
 fn render_detail_panel(frame: &mut ratatui::Frame, area: Rect, state: &BrowserState) {
-    let Some(row) = state.selected_row() else {
-        frame.render_widget(
-            Paragraph::new("No user selected.")
-                .block(Block::default().borders(Borders::ALL).title("Detail")),
-            area,
-        );
-        return;
+    let focused = state.focus == PaneFocus::Facts;
+    let (title, lines) = match state.selected_row() {
+        Some(row) if row_kind(row) == "org" => (
+            "Organization",
+            vec![
+                browser_detail_info_line("Org Name", &map_get_text(row, "orgName"), "-"),
+                browser_detail_info_line("Org ID", &map_get_text(row, "orgId"), "-"),
+                browser_detail_info_line("Users", &map_get_text(row, "memberCount"), "-"),
+                browser_detail_info_line("Mode", "org-grouped memberships", "-"),
+            ],
+        ),
+        Some(row) if row_kind(row) == "team" => (
+            "Membership",
+            vec![
+                browser_detail_info_line("Team", &map_get_text(row, "teamName"), "-"),
+                browser_detail_info_line("Team ID", &map_get_text(row, "parentTeamId"), "-"),
+                browser_detail_info_line("User", &map_get_text(row, "parentLogin"), "-"),
+                browser_detail_info_line("User ID", &map_get_text(row, "parentUserId"), "-"),
+            ],
+        ),
+        Some(row) => ("User", user_detail_lines(row)),
+        None => ("Details", vec![Line::from("No user selected.")]),
     };
-    if row_kind(row) == "org" {
-        render_org_detail_panel(frame, area, state, row);
-        return;
-    }
-    if row_kind(row) == "team" {
-        render_team_detail_panel(frame, area, state, row);
-        return;
-    }
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(5),
-            Constraint::Min(8),
-            Constraint::Length(4),
-        ])
-        .split(area);
-    render_focusable_lines(
-        frame,
-        sections[0],
-        vec![
-            Line::from(vec![
-                Span::styled(
-                    " USER ",
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Rgb(18, 110, 52))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    blank_dash(&map_get_text(row, "name")).to_string(),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(Span::styled(
-                format!(
-                    "{}   {}",
-                    blank_dash(&map_get_text(row, "login")),
-                    blank_dash(&map_get_text(row, "email"))
-                ),
-                Style::default().fg(Color::Cyan),
-            )),
-            Line::from(vec![
-                Span::styled("SCOPE ", Style::default().fg(Color::Gray)),
-                Span::styled(
-                    blank_dash(&map_get_text(row, "scope")).to_string(),
-                    Style::default().fg(Color::White),
-                ),
-            ]),
-            Line::from(vec![
-                Span::styled("IDENTITY ", Style::default().fg(Color::Gray)),
-                Span::styled(
-                    blank_dash(&map_get_text(row, "accountScope")).to_string(),
-                    Style::default().fg(Color::LightYellow),
-                ),
-            ]),
-            Line::from(vec![
-                Span::styled("TREE ", Style::default().fg(Color::Gray)),
-                Span::styled(
-                    if map_get_text(row, "expanded") == "true" {
-                        "expanded".to_string()
-                    } else {
-                        "collapsed".to_string()
-                    },
-                    Style::default().fg(Color::LightBlue),
-                ),
-            ]),
-        ],
-        pane_block("Overview", false, Color::LightBlue),
-        false,
-        state.detail_cursor,
-    );
-    render_focusable_lines(
-        frame,
-        sections[1],
-        user_detail_lines(row),
-        pane_block("Facts", state.focus == PaneFocus::Facts, Color::LightCyan),
-        state.focus == PaneFocus::Facts,
-        state.detail_cursor,
-    );
-    render_focusable_lines(
-        frame,
-        sections[2],
-        vec![
-            Line::from(vec![
-                tui_shell::key_chip("Enter", Color::Blue),
-                tui_shell::plain(" expand teams"),
-                tui_shell::plain("   "),
-                tui_shell::key_chip("Left", Color::Blue),
-                tui_shell::plain(" collapse"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("e", Color::Green),
-                tui_shell::plain(" edit user"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("d", Color::Red),
-                tui_shell::plain(" delete user"),
-                tui_shell::plain("   "),
-                tui_shell::key_chip("l", Color::Cyan),
-                tui_shell::plain(" refresh"),
-            ]),
-        ],
-        pane_block("Actions", false, Color::LightMagenta),
-        false,
-        state.detail_cursor,
-    );
+    let width = usize::from(area.width.saturating_sub(if focused { 4 } else { 2 }));
+    let list = List::new(
+        lines
+            .into_iter()
+            .map(|line| tui_shell::fit_line(line, width)),
+    )
+    .block(tui_shell::pane_block(
+        title,
+        focused,
+        Color::LightBlue,
+        Color::Reset,
+    ))
+    .highlight_symbol("▌ ")
+    .highlight_style(tui_shell::selection_style(focused));
+    let mut cursor = ListState::default().with_selected(focused.then_some(state.detail_cursor));
+    frame.render_stateful_widget(list, area, &mut cursor);
 }
 
 fn user_detail_lines(row: &Map<String, Value>) -> Vec<Line<'static>> {
@@ -439,295 +241,65 @@ fn user_detail_lines(row: &Map<String, Value>) -> Vec<Line<'static>> {
     ]
 }
 
-fn render_org_detail_panel(
-    frame: &mut ratatui::Frame,
-    area: Rect,
-    state: &BrowserState,
-    row: &Map<String, Value>,
-) {
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(5),
-            Constraint::Min(8),
-            Constraint::Length(4),
-        ])
-        .split(area);
-    render_focusable_lines(
-        frame,
-        sections[0],
-        vec![
-            Line::from(vec![
-                Span::styled(
-                    " ORG ",
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Rgb(46, 78, 122))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    blank_dash(&map_get_text(row, "orgName")).to_string(),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(Span::styled(
-                format!(
-                    "id={}   users={}",
-                    map_get_text(row, "orgId"),
-                    map_get_text(row, "memberCount")
-                ),
-                Style::default().fg(Color::Cyan),
-            )),
-            Line::from(Span::styled(
-                "Grouped membership header".to_string(),
-                Style::default().fg(Color::Gray),
-            )),
-        ],
-        pane_block("Overview", false, Color::LightBlue),
-        false,
-        state.detail_cursor,
-    );
-    render_focusable_lines(
-        frame,
-        sections[1],
-        vec![
-            browser_detail_info_line("Org Name", &map_get_text(row, "orgName"), "-"),
-            browser_detail_info_line("Org ID", &map_get_text(row, "orgId"), "-"),
-            browser_detail_info_line("Users", &map_get_text(row, "memberCount"), "-"),
-            browser_detail_info_line("Mode", "org-grouped memberships", "-"),
-        ],
-        pane_block("Facts", state.focus == PaneFocus::Facts, Color::LightCyan),
-        state.focus == PaneFocus::Facts,
-        state.detail_cursor,
-    );
-    render_focusable_lines(
-        frame,
-        sections[2],
-        vec![
-            Line::from(vec![
-                tui_shell::key_chip("g", Color::Magenta),
-                tui_shell::plain(" jump team browse"),
-                tui_shell::plain("   "),
-                tui_shell::key_chip("v", Color::Magenta),
-                tui_shell::plain(" switch view"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("c", Color::Magenta),
-                tui_shell::plain(" toggle all teams"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("l", Color::Cyan),
-                tui_shell::plain(" refresh"),
-                tui_shell::plain("   "),
-                tui_shell::key_chip("/", Color::Yellow),
-                tui_shell::plain(" search"),
-            ]),
-        ],
-        pane_block("Actions", false, Color::LightMagenta),
-        false,
-        state.detail_cursor,
-    );
-}
-
-fn render_team_detail_panel(
-    frame: &mut ratatui::Frame,
-    area: Rect,
-    state: &BrowserState,
-    row: &Map<String, Value>,
-) {
-    let sections = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(5),
-            Constraint::Min(8),
-            Constraint::Length(4),
-        ])
-        .split(area);
-    render_focusable_lines(
-        frame,
-        sections[0],
-        vec![
-            Line::from(vec![
-                Span::styled(
-                    " TEAM ",
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Rgb(42, 92, 122))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    blank_dash(&map_get_text(row, "teamName")).to_string(),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(Span::styled(
-                format!("user={}", blank_dash(&map_get_text(row, "parentLogin"))),
-                Style::default().fg(Color::Cyan),
-            )),
-            Line::from(Span::styled(
-                "Child user-team row".to_string(),
-                Style::default().fg(Color::Gray),
-            )),
-        ],
-        pane_block("Overview", false, Color::LightBlue),
-        false,
-        state.detail_cursor,
-    );
-    render_focusable_lines(
-        frame,
-        sections[1],
-        vec![
-            browser_detail_info_line("Team/Group", &map_get_text(row, "teamName"), "-"),
-            browser_detail_info_line("User", &map_get_text(row, "parentLogin"), "-"),
-            browser_detail_info_line("User ID", &map_get_text(row, "parentUserId"), "-"),
-            browser_detail_info_line("Row Kind", "team-group membership", "-"),
-        ],
-        pane_block("Facts", state.focus == PaneFocus::Facts, Color::LightCyan),
-        state.focus == PaneFocus::Facts,
-        state.detail_cursor,
-    );
-    render_focusable_lines(
-        frame,
-        sections[2],
-        vec![
-            Line::from(vec![
-                tui_shell::key_chip("Left", Color::Blue),
-                tui_shell::plain(" collapse parent"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("r", Color::Red),
-                tui_shell::plain(" remove membership"),
-                tui_shell::plain("   "),
-                tui_shell::key_chip("d", Color::Red),
-                tui_shell::plain(" remove membership"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("e", Color::DarkGray),
-                tui_shell::plain(" user row only"),
-            ]),
-        ],
-        pane_block("Actions", false, Color::LightMagenta),
-        false,
-        state.detail_cursor,
-    );
-}
-
-fn pane_block(title: &str, focused: bool, accent: Color) -> Block<'static> {
-    tui_shell::pane_block(title, focused, accent, Color::Reset)
-}
-
-fn render_focusable_lines(
-    frame: &mut ratatui::Frame,
-    area: Rect,
-    lines: Vec<Line<'static>>,
-    block: Block<'static>,
-    focused: bool,
-    selected_index: usize,
-) {
-    let items = if lines.is_empty() {
-        vec![ListItem::new(Line::from("-"))]
-    } else {
-        lines.into_iter().map(ListItem::new).collect::<Vec<_>>()
-    };
-    if focused {
-        let mut state = ListState::default();
-        state.select(Some(selected_index.min(items.len().saturating_sub(1))));
-        frame.render_stateful_widget(
-            List::new(items)
-                .block(block)
-                .highlight_symbol("▌ ")
-                .repeat_highlight_symbol(true)
-                .highlight_style(
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Blue)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            area,
-            &mut state,
-        );
-    } else {
-        frame.render_widget(List::new(items).block(block), area);
+fn controls(state: &BrowserState, args: &UserBrowseArgs) -> Vec<(&'static str, &'static str)> {
+    if state.pending_edit.is_some() {
+        return vec![
+            ("Esc", "cancel"),
+            ("Ctrl+S", "save"),
+            ("Tab", "next field"),
+            ("Ctrl+X", "close"),
+        ];
     }
-}
-
-fn control_lines(state: &BrowserState, args: &UserBrowseArgs) -> Vec<Line<'static>> {
-    let selected_kind = state.selected_row().map(row_kind);
-    let delete_label = if args.input_dir.is_some() {
-        "read-only"
-    } else if matches!(selected_kind, Some("team")) {
-        "remove membership"
-    } else {
-        "delete user"
-    };
-    tui_shell::control_grid(&[
-        vec![
-            ("Up/Down", Color::Blue, "move"),
-            ("Tab", Color::Blue, "next pane"),
-            (
-                "g",
-                Color::Magenta,
-                if args.input_dir.is_some() {
-                    "live-only jump"
-                } else {
-                    "jump teams"
-                },
-            ),
-            (
-                "v",
-                Color::Magenta,
-                if args.input_dir.is_some() {
-                    "live-only view"
-                } else {
-                    "view"
-                },
-            ),
-            ("c", Color::Magenta, "toggle all"),
-            (
-                "e",
-                Color::Green,
-                if args.input_dir.is_some() {
-                    "read-only"
-                } else {
-                    "edit"
-                },
-            ),
-            ("d", Color::Red, delete_label),
-            (
-                "r",
-                Color::Red,
-                if args.input_dir.is_some() {
-                    "read-only"
-                } else {
-                    "remove membership"
-                },
-            ),
-        ],
-        vec![
-            ("Shift+Tab", Color::Blue, "previous pane"),
-            ("/ ?", Color::Yellow, "search"),
-            ("n", Color::Yellow, "next match"),
-            ("Home/End", Color::Blue, "jump"),
-            ("PgUp/PgDn", Color::Blue, "scroll detail"),
-            (
-                "l",
-                Color::Cyan,
-                if args.input_dir.is_some() {
-                    "reload bundle"
-                } else {
-                    "refresh"
-                },
-            ),
-            ("i", Color::Magenta, "numbers"),
-        ],
-        vec![("Esc/q", Color::Gray, "exit")],
-    ])
+    if state.pending_search.is_some() {
+        return vec![];
+    }
+    if state.pending_delete || state.pending_member_remove {
+        return vec![("n/Esc/q", "cancel"), ("y", "confirm")];
+    }
+    if state.focus == PaneFocus::Facts {
+        return vec![
+            ("Esc/q", "exit"),
+            ("Tab", "list"),
+            ("↑↓", "scroll"),
+            ("Home/End", "first/last"),
+        ];
+    }
+    let mut keys = vec![
+        ("Esc/q", "exit"),
+        ("Tab", "details"),
+        ("↑↓", "move"),
+        ("/?", "search"),
+    ];
+    let local = args.input_dir.is_some();
+    let grouped = state.display_mode == DisplayMode::OrgMemberships;
+    if let Some(row) = state.selected_row() {
+        let child = row_kind(row) == "team";
+        if !grouped {
+            if child || map_get_text(row, "expanded") == "true" {
+                keys.push(("Left", "collapse"));
+            } else {
+                keys.push(("Enter", "expand"));
+            }
+        }
+        if !local && !grouped {
+            if child {
+                keys.push(("r/d", "remove membership"));
+            } else {
+                keys.extend([("e", "edit"), ("d", "delete")]);
+            }
+        }
+    }
+    if !local {
+        if args.scope == crate::access::Scope::Global {
+            keys.push(("v", "view"));
+        }
+        keys.push(("g", "teams"));
+    }
+    if !grouped {
+        keys.push(("c", "toggle all"));
+    }
+    keys.extend([("l", "refresh"), ("n", "repeat"), ("i", "numbers")]);
+    keys
 }
 
 fn blank_dash(value: &str) -> &str {
@@ -802,6 +374,89 @@ mod tests {
             ])],
             DisplayMode::GlobalAccounts,
         )
+    }
+
+    #[test]
+    fn user_pane_switch_keeps_status_and_shows_only_detail_navigation() {
+        use super::super::user_browse_dispatch::handle_normal_key;
+        use crossterm::event::{KeyCode, KeyEvent};
+
+        let args = args();
+        let mut state = state();
+        state.status = "Search cancelled.".into();
+        for code in [KeyCode::Tab, KeyCode::BackTab] {
+            handle_normal_key(
+                &mut |_, _, _, _| panic!("unexpected request"),
+                &args,
+                &mut state,
+                &KeyEvent::from(code),
+            )
+            .unwrap();
+            assert_eq!(state.status, "Search cancelled.");
+            let keys = controls(&state, &args);
+            if code == KeyCode::Tab {
+                assert!(keys.contains(&("↑↓", "scroll")));
+                assert!(!keys.contains(&("d", "delete")));
+                assert!(!keys.contains(&("e", "edit")));
+            } else {
+                assert!(keys.contains(&("Tab", "details")));
+                assert!(keys.contains(&("e", "edit")));
+            }
+        }
+    }
+
+    #[test]
+    fn local_user_browser_keeps_exit_and_hides_live_actions() {
+        let mut args = args();
+        args.input_dir = Some("bundle".into());
+        for (width, height) in [(60, 18), (100, 28)] {
+            let mut state = state();
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            for focus in [PaneFocus::List, PaneFocus::Facts] {
+                state.focus = focus;
+                terminal
+                    .draw(|frame| render_frame(frame, &mut state, &args))
+                    .unwrap();
+                let screen = format!("{}", terminal.backend());
+                assert_eq!(screen.matches("READ-ONLY").count(), 1);
+                assert!(screen.contains("Esc/q exit"));
+                assert!(screen.contains("Row 1 of 1"));
+                if focus == PaneFocus::List {
+                    assert!(screen.contains("Tab  details"));
+                    assert!(screen.contains("/?  search"));
+                    assert!(screen.contains("Enter"));
+                } else {
+                    assert!(screen.contains("Tab  list"));
+                    assert!(screen.contains("↑↓  scroll"));
+                    assert!(!screen.contains("toggle all"));
+                    assert!(!screen.contains("numbers"));
+                }
+                assert!(screen.contains("alice"));
+                assert_eq!(
+                    screen.matches("alice@example.com").count(),
+                    usize::from(width >= 90 || focus == PaneFocus::Facts)
+                );
+                for label in ["edit", "delete", "live-only", "remove membership"] {
+                    assert!(!screen.contains(label));
+                }
+                assert!(controls(&state, &args)
+                    .iter()
+                    .all(|(k, _)| !matches!(*k, "e" | "d" | "g" | "v" | "a" | "r/d")));
+            }
+        }
+    }
+
+    #[test]
+    fn user_grouped_view_offers_switch_but_no_mutations() {
+        let args = args();
+        let mut state = state();
+        assert!(controls(&state, &args).contains(&("e", "edit")));
+        state.display_mode = DisplayMode::OrgMemberships;
+        let keys = controls(&state, &args);
+        assert!(keys.contains(&("v", "view")));
+        assert!(keys
+            .iter()
+            .all(|(k, _)| !matches!(*k, "e" | "d" | "c" | "Enter" | "r/d")));
     }
 
     #[test]

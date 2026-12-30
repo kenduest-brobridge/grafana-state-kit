@@ -21,6 +21,48 @@ use super::import_lookup::{
     resolve_existing_dashboard_folder_path_with_request, ImportLookupCache,
 };
 
+fn review_source(
+    args: &super::ImportArgs,
+    dashboard_file: &std::path::Path,
+    uid: &str,
+) -> Result<(Value, BTreeMap<String, super::FolderInventoryItem>)> {
+    let resolved_import = super::import::resolve_import_source(args)?;
+    let metadata = super::load_export_metadata(
+        resolved_import.metadata_dir(),
+        Some(super::import::import_metadata_variant(args)),
+    )?;
+    let document = super::import::MappedDashboards::review_document(
+        args,
+        dashboard_file,
+        resolved_import.metadata_dir(),
+        metadata.as_ref(),
+    )?;
+    let dashboard = super::extract_dashboard_object(value_as_object(
+        &document,
+        "Dashboard payload must be a JSON object.",
+    )?)?;
+    if string_field(dashboard, "uid", super::DEFAULT_UNKNOWN_UID) != uid {
+        return Err(message(
+            "Dashboard UID changed. Restart the import to review it.",
+        ));
+    }
+    if args.strict_schema {
+        super::validate::validate_dashboard_import_document(
+            &document,
+            dashboard_file,
+            true,
+            args.target_schema_version,
+        )?;
+    }
+    let folder_inventory =
+        super::load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?;
+    let folders_by_uid: BTreeMap<String, super::FolderInventoryItem> = folder_inventory
+        .into_iter()
+        .map(|item| (item.uid.clone(), item))
+        .collect();
+    Ok((document, folders_by_uid))
+}
+
 pub(crate) fn build_interactive_import_review_with_request<F>(
     request_json: &mut F,
     lookup_cache: &mut ImportLookupCache,
@@ -32,26 +74,7 @@ pub(crate) fn build_interactive_import_review_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let document = super::load_json_file(dashboard_file)?;
-    if args.strict_schema {
-        super::validate::validate_dashboard_import_document(
-            &document,
-            dashboard_file,
-            true,
-            args.target_schema_version,
-        )?;
-    }
-    let resolved_import = super::import::resolve_import_source(args)?;
-    let metadata = super::load_export_metadata(
-        resolved_import.metadata_dir(),
-        Some(super::import::import_metadata_variant(args)),
-    )?;
-    let folder_inventory =
-        super::load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?;
-    let folders_by_uid: BTreeMap<String, super::FolderInventoryItem> = folder_inventory
-        .into_iter()
-        .map(|item| (item.uid.clone(), item))
-        .collect();
+    let (document, folders_by_uid) = review_source(args, dashboard_file, uid)?;
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
     let folder_uid_override = determine_import_folder_uid_override_with_request(
         request_json,
@@ -122,7 +145,7 @@ where
             uid,
             action,
         )?;
-    if args.backup_dir.is_some() {
+    if args.backup_dir.is_some() || !args.map_datasource.is_empty() {
         lookup_cache
             .reviewed_sources
             .insert(dashboard_file.to_path_buf(), document);
@@ -156,26 +179,7 @@ pub(crate) fn build_interactive_import_review_with_client(
     uid: &str,
     source_folder_path: &str,
 ) -> Result<InteractiveImportReview> {
-    let document = super::load_json_file(dashboard_file)?;
-    if args.strict_schema {
-        super::validate::validate_dashboard_import_document(
-            &document,
-            dashboard_file,
-            true,
-            args.target_schema_version,
-        )?;
-    }
-    let resolved_import = super::import::resolve_import_source(args)?;
-    let metadata = super::load_export_metadata(
-        resolved_import.metadata_dir(),
-        Some(super::import::import_metadata_variant(args)),
-    )?;
-    let folder_inventory =
-        super::load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?;
-    let folders_by_uid: BTreeMap<String, super::FolderInventoryItem> = folder_inventory
-        .into_iter()
-        .map(|item| (item.uid.clone(), item))
-        .collect();
+    let (document, folders_by_uid) = review_source(args, dashboard_file, uid)?;
     let effective_replace_existing = args.replace_existing || args.update_existing_only;
     let folder_uid_override = determine_import_folder_uid_override_with_client(
         client,
@@ -246,7 +250,7 @@ pub(crate) fn build_interactive_import_review_with_client(
             uid,
             action,
         )?;
-    if args.backup_dir.is_some() {
+    if args.backup_dir.is_some() || !args.map_datasource.is_empty() {
         lookup_cache
             .reviewed_sources
             .insert(dashboard_file.to_path_buf(), document);
@@ -708,6 +712,43 @@ mod tests {
     use reqwest::Method;
     use serde_json::json;
     use tempfile::tempdir;
+
+    #[test]
+    fn interactive_mapping_matches_live_only_after_rewriting_the_source() {
+        let temp = tempdir().unwrap();
+        let file = temp.path().join("cpu.json");
+        let source = json!({"uid":"cpu","title":"CPU","panels":[
+            {"datasource":{"type":"prometheus","uid":"old"}}
+        ]});
+        std::fs::write(&file, source.to_string()).unwrap();
+        let mut args = make_import_args(temp.path().into());
+        args.interactive = true;
+        args.replace_existing = true;
+        args.map_datasource = vec!["old=new".into()];
+        assert!(super::review_source(&args, &file, "different").is_err());
+        for (uid, action) in [("old", "update"), ("new", "no_change")] {
+            let mut cache = crate::dashboard::import_lookup::ImportLookupCache::default();
+            let mut live = json!({"dashboard":source,"meta":{}});
+            live["dashboard"]["id"] = json!(7);
+            live["dashboard"]["version"] = json!(9);
+            live["dashboard"]["panels"][0]["datasource"]["uid"] = json!(uid);
+            let review = super::build_interactive_import_review_with_request(
+                &mut |_, path, _, _| {
+                    assert_eq!(path, "/api/dashboards/uid/cpu");
+                    Ok(Some(live.clone()))
+                },
+                &mut cache,
+                &args,
+                &file,
+                "cpu",
+                "General",
+            )
+            .unwrap();
+            assert_eq!(review.action_label, action);
+            let reviewed = &cache.reviewed_sources[&file];
+            assert_eq!(reviewed["panels"][0]["datasource"]["uid"], "new");
+        }
+    }
 
     #[test]
     fn classic_no_change_interactive_distinguishes_nested_edits() {

@@ -251,6 +251,7 @@ mod tests {
     #[test]
     fn datasource_import_dry_run_review_projection_and_envelope_preserve_row_evidence() {
         let report = DatasourceImportDryRunReport {
+            if_match: None,
             mode: "create-or-update".to_string(),
             input_dir: PathBuf::from("/tmp/datasources"),
             input_format: DatasourceImportInputFormat::Inventory,
@@ -380,6 +381,7 @@ mod tests {
     #[test]
     fn datasource_import_dry_run_review_envelope_feeds_shared_summary_rows_without_json_drift() {
         let report = DatasourceImportDryRunReport {
+            if_match: None,
             mode: "create-or-update".to_string(),
             input_dir: PathBuf::from("/tmp/datasources"),
             input_format: DatasourceImportInputFormat::Inventory,

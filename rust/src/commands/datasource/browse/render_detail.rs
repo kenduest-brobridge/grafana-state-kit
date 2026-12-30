@@ -5,8 +5,8 @@ use crate::interactive_browser::{
 use crate::tui_shell;
 use crate::tui_shell::pane_block;
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::{Line, Span};
+use ratatui::style::Color;
+use ratatui::text::Line;
 use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph};
 
 use super::super::datasource_browse_state::{BrowserState, PaneFocus};
@@ -76,173 +76,31 @@ pub(super) fn render_detail_panel(
         return;
     };
 
+    let review = datasource_review_panel_lines(item);
+    let review_height = review.len().clamp(1, 3) as u16 + 2;
     let sections = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(5),
-            Constraint::Min(7),
-            Constraint::Length(5),
-            Constraint::Length(4),
-        ])
+        .constraints([Constraint::Min(4), Constraint::Length(review_height)])
         .split(area);
 
-    let hero_lines = if item.is_org_row() {
-        vec![
-            Line::from(vec![
-                Span::styled(
-                    " ORG ",
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(Color::Rgb(53, 79, 122))
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    item.org.clone(),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(Span::styled(
-                format!(
-                    "Org {}   {} datasource(s)",
-                    blank_dash(&item.org_id),
-                    item.datasource_count
-                ),
-                Style::default().fg(Color::Cyan),
-            )),
-            Line::from(vec![
-                tui_shell::muted("SCOPE "),
-                tui_shell::boxed("all-org browse header", Color::Rgb(40, 49, 61)),
-            ]),
-        ]
-    } else {
-        vec![
-            Line::from(vec![
-                Span::styled(
-                    if item.is_default {
-                        " DEFAULT "
-                    } else {
-                        " DATASOURCE "
-                    },
-                    Style::default()
-                        .fg(Color::White)
-                        .bg(if item.is_default {
-                            Color::Rgb(18, 110, 52)
-                        } else {
-                            Color::Rgb(16, 92, 122)
-                        })
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw(" "),
-                Span::styled(
-                    item.name.clone(),
-                    Style::default()
-                        .fg(Color::White)
-                        .add_modifier(Modifier::BOLD),
-                ),
-            ]),
-            Line::from(Span::styled(
-                format!(
-                    "{}   {}",
-                    blank_dash(&item.datasource_type),
-                    blank_dash(&item.uid)
-                ),
-                Style::default().fg(Color::Cyan),
-            )),
-            Line::from(vec![
-                tui_shell::muted("URL "),
-                tui_shell::boxed(blank_dash(&item.url), Color::Rgb(40, 49, 61)),
-                Span::raw("   "),
-                tui_shell::muted("ORG "),
-                tui_shell::plain(format!(
-                    "{} ({})",
-                    blank_dash(&item.org),
-                    blank_dash(&item.org_id)
-                )),
-            ]),
-        ]
-    };
     render_focusable_lines(
         frame,
         sections[0],
-        hero_lines,
-        pane_block("Overview", false, Color::LightBlue, Color::Rgb(18, 24, 33)).title("Overview"),
-        false,
-        state.detail_scroll,
+        build_info_lines(&detail_lines(item)),
+        "Facts",
+        Color::LightCyan,
+        Color::Rgb(16, 20, 27),
+        (state.focus == PaneFocus::Facts).then_some(state.detail_scroll),
     );
 
     render_focusable_lines(
         frame,
         sections[1],
-        build_info_lines(&detail_lines(item)),
-        pane_block(
-            "Facts",
-            state.focus == PaneFocus::Facts,
-            Color::LightCyan,
-            Color::Rgb(16, 20, 27),
-        ),
-        state.focus == PaneFocus::Facts,
-        state.detail_scroll,
-    );
-
-    render_focusable_lines(
-        frame,
-        sections[2],
-        datasource_review_panel_lines(item),
-        pane_block(
-            "Review",
-            state.focus == PaneFocus::Review,
-            Color::Yellow,
-            Color::Rgb(28, 24, 16),
-        ),
-        state.focus == PaneFocus::Review,
-        state.detail_scroll,
-    );
-
-    let shortcut_lines = if item.is_org_row() {
-        vec![
-            Line::from(vec![
-                tui_shell::key_chip("Up/Down", Color::Blue),
-                tui_shell::plain(" select org or datasource row"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("l", Color::Cyan),
-                tui_shell::plain(" refresh all visible orgs"),
-                Span::raw("   "),
-                tui_shell::key_chip("e/d", Color::DarkGray),
-                tui_shell::plain(" datasource rows only"),
-            ]),
-        ]
-    } else {
-        vec![
-            Line::from(vec![
-                tui_shell::key_chip("e", Color::Green),
-                tui_shell::plain(" edit datasource"),
-            ]),
-            Line::from(vec![
-                tui_shell::key_chip("d", Color::Red),
-                tui_shell::plain(" delete datasource"),
-                Span::raw("   "),
-                tui_shell::key_chip("l", Color::Cyan),
-                tui_shell::plain(" refresh live data"),
-            ]),
-        ]
-    };
-    render_focusable_lines(
-        frame,
-        sections[3],
-        shortcut_lines,
-        pane_block(
-            "Actions",
-            false,
-            Color::LightMagenta,
-            Color::Rgb(22, 18, 30),
-        )
-        .title("Actions"),
-        false,
-        state.detail_scroll,
+        review,
+        "Review",
+        Color::Yellow,
+        Color::Rgb(28, 24, 16),
+        (state.focus == PaneFocus::Review).then_some(state.detail_scroll),
     );
 }
 
@@ -255,7 +113,7 @@ pub(super) fn datasource_review_panel_lines(item: &DatasourceBrowseItem) -> Vec<
     let lines = review_lines(item);
     if lines.is_empty() {
         return vec![browser_review_empty_line(
-            "No secret placeholder or review-required evidence.",
+            "No flagged settings or secret placeholders.",
         )];
     }
     browser_review_info_lines(&lines)
@@ -265,29 +123,47 @@ fn render_focusable_lines(
     frame: &mut ratatui::Frame,
     area: ratatui::layout::Rect,
     lines: Vec<Line<'static>>,
-    block: Block<'static>,
-    focused: bool,
-    scroll: u16,
+    title: &str,
+    accent: Color,
+    background: Color,
+    scroll: Option<u16>,
 ) {
     let lines = if lines.is_empty() {
         vec![Line::from("-")]
     } else {
         lines
     };
-    let items = lines.into_iter().map(ListItem::new).collect::<Vec<_>>();
+    let focused = scroll.is_some();
+    let selected = usize::from(scroll.unwrap_or_default()).min(lines.len() - 1);
+    let block = if focused {
+        pane_block(
+            &format!("{title} {}/{}", selected + 1, lines.len()),
+            true,
+            accent,
+            background,
+        )
+    } else {
+        pane_block(title, false, accent, background)
+    };
+    let items = lines
+        .into_iter()
+        .map(|line| {
+            ListItem::new(tui_shell::fit_line(
+                line,
+                area.width
+                    .saturating_sub(if focused { 4 } else { 2 })
+                    .into(),
+            ))
+        })
+        .collect::<Vec<_>>();
     if focused {
         let mut state = ratatui::widgets::ListState::default();
-        state.select(Some((scroll as usize).min(items.len().saturating_sub(1))));
+        state.select(Some(selected));
         let list = List::new(items)
             .block(block)
             .highlight_symbol("▌ ")
             .repeat_highlight_symbol(true)
-            .highlight_style(
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Blue)
-                    .add_modifier(Modifier::BOLD),
-            );
+            .highlight_style(tui_shell::selection_style(true));
         frame.render_stateful_widget(list, area, &mut state);
     } else {
         let list = List::new(items).block(block);

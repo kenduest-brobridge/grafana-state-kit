@@ -79,8 +79,7 @@ impl BrowserState {
             focus: PaneFocus::List,
             expanded_team_ids: BTreeSet::new(),
             show_numbers: true,
-            status: "Loaded team browser. Use Enter/Right expand, Left collapse, c toggle all."
-                .to_string(),
+            status: String::new(),
             pending_delete: false,
             pending_member_remove: false,
             pending_edit: None,

@@ -214,10 +214,19 @@ pub(crate) fn diff_datasources_with_live(
         .cloned()
         .map(Value::Object)
         .collect::<Vec<Value>>();
-    let report = build_datasource_diff_report(
-        &normalize_export_records(&export_values),
-        &normalize_live_records(&live_values),
-    );
+    let exported = normalize_export_records(&export_values);
+    let live = normalize_live_records(&live_values);
+    for (source, records) in [("export", &exported), ("Grafana", &live)] {
+        if records
+            .iter()
+            .any(|row| row.uid.trim().is_empty() && row.name.trim().is_empty())
+        {
+            return Err(crate::common::message(format!(
+                "Datasource in {source} has neither UID nor name."
+            )));
+        }
+    }
+    let report = build_datasource_diff_report(&exported, &live);
     match output_format {
         DiffOutputFormat::Text => print_datasource_diff_summary_report(&report),
         DiffOutputFormat::Json => {

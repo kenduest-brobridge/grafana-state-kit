@@ -185,25 +185,11 @@ pub(super) fn render_remove_prompt(frame: &mut ratatui::Frame, row: Option<&Map<
 }
 
 pub(super) fn render_search_prompt(frame: &mut ratatui::Frame, search: &SearchPromptState) {
-    let title = match search.direction {
-        SearchDirection::Forward => "Search /",
-        SearchDirection::Backward => "Search ?",
-    };
-    let area = tui_shell::render_dialog_shell(frame, title, 60, 6, Color::Yellow);
-    frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(search.query.clone()),
-            Line::from(Span::styled(
-                "Enter search   Esc cancel   n repeat",
-                Style::default().fg(Color::Gray),
-            )),
-        ])
-        .style(Style::default().fg(Color::White).bg(Color::Rgb(16, 22, 30))),
-        area,
+    tui_shell::render_search(
+        frame,
+        matches!(search.direction, SearchDirection::Forward),
+        &search.query,
     );
-    let max_offset = area.width.saturating_sub(3) as usize;
-    let offset = search.query.chars().count().min(max_offset) as u16;
-    frame.set_cursor_position(Position::new(area.x + 1 + offset, area.y + 1));
 }
 
 fn render_field(frame: &mut ratatui::Frame, area: Rect, label: &str, value: &str, active: bool) {

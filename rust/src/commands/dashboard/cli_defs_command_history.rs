@@ -90,15 +90,21 @@ pub struct HistoryRestoreArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Prompt for the history version, preview the restore, and confirm in the terminal."
+        help = "Select a version in the terminal. With --yes, confirm before writing."
     )]
     pub prompt: bool,
     #[arg(
         long,
         default_value_t = false,
-        help = "Preview the restore without writing a new Grafana revision."
+        help = "Preview the restore without writing a new Grafana revision (default)."
     )]
     pub dry_run: bool,
+    #[arg(
+        long,
+        conflicts_with = "output_format",
+        help = "Render the restore preview or result as JSON."
+    )]
+    pub json: bool,
     #[arg(
         long,
         value_enum,
@@ -114,7 +120,8 @@ pub struct HistoryRestoreArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Confirm the live restore. Required unless --dry-run or --prompt is set."
+        conflicts_with = "dry_run",
+        help = "Required to write a new revision, even with --prompt."
     )]
     pub yes: bool,
 }
@@ -238,7 +245,7 @@ pub enum DashboardHistorySubcommand {
     List(HistoryListArgs),
     #[command(
         name = "restore",
-        about = "Restore a previous live dashboard revision from Grafana history.",
+        about = "Preview a previous live dashboard revision. Use --yes to restore it.",
         after_help = DASHBOARD_HISTORY_RESTORE_AFTER_HELP
     )]
     Restore(HistoryRestoreArgs),

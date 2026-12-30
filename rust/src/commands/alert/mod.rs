@@ -49,6 +49,8 @@ mod alert_runtime_review;
 mod alert_runtime_support;
 #[path = "support/mod.rs"]
 mod alert_support;
+mod contact_secrets;
+pub(crate) use contact_secrets::{recheck_contact, validate_contact_write};
 
 #[cfg(test)]
 pub(crate) use crate::grafana_api::alert_live::{
@@ -71,7 +73,7 @@ pub use alert_cli_defs::{
     AlertDeleteArgs, AlertDiffArgs, AlertExportArgs, AlertGroupCommand, AlertImportArgs,
     AlertInitArgs, AlertLegacyArgs, AlertListArgs, AlertListKind, AlertNamespaceArgs,
     AlertNewResourceArgs, AlertPlanArgs, AlertPreviewRouteArgs, AlertResourceKind,
-    AlertSetRouteArgs,
+    AlertRestoreArgs, AlertSetRouteArgs,
 };
 pub(crate) use alert_client::GrafanaAlertClient;
 #[allow(unused_imports)]
@@ -155,7 +157,14 @@ pub const TOOL_SCHEMA_VERSION: i64 = 1;
 pub const ROOT_INDEX_KIND: &str = "grafana-util-alert-export-index";
 
 /// Constant for alert help text.
-pub const ALERT_HELP_TEXT: &str = "Examples:\n\n  Inventory alert resources without learning the internal tree:\n    grafana-util alert list-rules --url https://grafana.example.com --token \"$GRAFANA_API_TOKEN\" --json\n\n  Back up alerting resources to local files:\n    grafana-util alert export --url https://grafana.example.com --output-dir ./alerts --overwrite\n\n  Import alerting resources back into Grafana:\n    grafana-util alert import --url https://grafana.example.com --input-dir ./alerts/raw --replace-existing\n\n  Compare a local alert export against Grafana:\n    grafana-util alert diff --url https://grafana.example.com --diff-dir ./alerts/raw --output-format json\n\n  Author a staged alert rule:\n    grafana-util alert add-rule --desired-dir ./alerts/desired --name cpu-high --folder platform-alerts --rule-group cpu --receiver pagerduty-primary --severity critical --expr 'A' --threshold 80 --above --for 5m";
+pub const ALERT_HELP_TEXT: &str = "Examples:
+
+  grafana-util alert list --profile dev --output-format json
+  grafana-util alert export --profile dev --output-dir ./alerts
+  grafana-util alert diff ./alerts --profile dev --json
+  grafana-util alert import ./alerts --profile dev
+  grafana-util alert restore ./before --profile dev
+  grafana-util alert add-rule --desired-dir ./alerts/desired --name cpu-high --folder platform-alerts --rule-group cpu --receiver pagerduty-primary --severity critical --expr 'A' --threshold 80 --above --for 5m";
 
 /// Alert domain execution boundary.
 ///

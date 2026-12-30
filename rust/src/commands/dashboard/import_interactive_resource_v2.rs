@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -6,7 +7,7 @@ use regex::Regex;
 #[cfg(feature = "tui")]
 use crate::common::{message, Result};
 #[cfg(feature = "tui")]
-use crossterm::event::{self, Event, KeyCode};
+use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 #[cfg(feature = "tui")]
 use ratatui::layout::{Constraint, Direction, Layout};
 #[cfg(feature = "tui")]
@@ -14,7 +15,7 @@ use ratatui::style::{Color, Modifier, Style};
 #[cfg(feature = "tui")]
 use ratatui::text::Line;
 #[cfg(feature = "tui")]
-use ratatui::widgets::{List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{List, ListItem, ListState, Paragraph, Wrap};
 #[cfg(feature = "tui")]
 use std::io::{self, IsTerminal};
 #[cfg(feature = "tui")]
@@ -205,6 +206,7 @@ pub(crate) fn decide_interactive_mode(
 pub(crate) struct ResourceV2InteractiveState {
     items: Vec<ResourceV2InteractiveItem>,
     focused: Option<usize>,
+    selected: BTreeSet<usize>,
     last_query: Option<String>,
     detail_scroll: usize,
     detail_line_count: usize,
@@ -224,6 +226,7 @@ impl ResourceV2InteractiveState {
         let items: Vec<_> = rows.into_iter().map(Into::into).collect();
         Self {
             focused: (!items.is_empty()).then_some(0),
+            selected: BTreeSet::new(),
             items,
             last_query: None,
             detail_scroll: 0,
@@ -231,7 +234,8 @@ impl ResourceV2InteractiveState {
             detail_viewport_height: 0,
             confirmation_pending: false,
             dry_run,
-            status: "Review resource-v2 import actions before confirmation.".to_string(),
+            status: "Select dashboards with Space or press a to select all eligible rows."
+                .to_string(),
         }
     }
 
@@ -326,17 +330,48 @@ impl ResourceV2InteractiveState {
         if self.confirmation_pending {
             "y confirm  n/Esc cancel"
         } else {
-            "/ search  n/N repeat  j/k detail  Enter confirm  Esc cancel"
+            "Space toggle  a all  Enter confirm  Esc cancel  / search  n/N repeat  j/k detail"
         }
     }
 
+    fn selectable(&self, index: usize) -> bool {
+        self.dry_run || self.items[index].action.is_executable()
+    }
+
+    pub(crate) fn toggle_selected(&mut self) {
+        self.confirmation_pending = false;
+        let Some(index) = self.focused else { return };
+        if !self.selectable(index) {
+            self.status = "Only create and update actions can be applied.".to_string();
+            return;
+        }
+        if !self.selected.remove(&index) {
+            self.selected.insert(index);
+        }
+        self.status = format!("Selected {} dashboard(s).", self.selected.len());
+    }
+
+    pub(crate) fn toggle_select_all(&mut self) {
+        self.confirmation_pending = false;
+        let eligible = (0..self.items.len())
+            .filter(|&index| self.selectable(index))
+            .collect::<BTreeSet<_>>();
+        if self.selected == eligible {
+            self.selected.clear();
+        } else {
+            self.selected = eligible;
+        }
+        self.status = format!("Selected {} dashboard(s).", self.selected.len());
+    }
+
     pub(crate) fn request_confirmation(&mut self) -> ResourceV2InteractiveAction {
-        if self.confirmable_paths().is_empty() {
-            self.status = "No resource-v2 actions are available to confirm.".to_string();
+        if self.selected.is_empty() {
+            self.status = "Select at least one dashboard with Space or a.".to_string();
             return ResourceV2InteractiveAction::Continue;
         }
         self.confirmation_pending = true;
-        self.status = "Confirm the reviewed create and update actions.".to_string();
+        let verb = if self.dry_run { "Preview" } else { "Import" };
+        self.status = format!("{verb} {} selected dashboard(s)?", self.selected.len());
         ResourceV2InteractiveAction::Continue
     }
 
@@ -355,10 +390,9 @@ impl ResourceV2InteractiveState {
     }
 
     fn confirmable_paths(&self) -> Vec<PathBuf> {
-        self.items
+        self.selected
             .iter()
-            .filter(|item| self.dry_run || item.action.is_executable())
-            .map(|item| item.source_path.clone())
+            .map(|&index| self.items[index].source_path.clone())
             .collect()
     }
 }
@@ -378,6 +412,7 @@ pub(crate) fn handle_confirmation_choice(
 pub(crate) fn run_resource_v2_interactive_review(
     rows: Vec<ResourceV2ReviewRow>,
     dry_run: bool,
+    mappings: &[String],
 ) -> Result<Option<Vec<PathBuf>>> {
     match decide_interactive_mode(true, io::stdin().is_terminal(), io::stdout().is_terminal()) {
         InteractiveModeDecision::Launch => {}
@@ -387,6 +422,7 @@ pub(crate) fn run_resource_v2_interactive_review(
     session.terminal.hide_cursor()?;
     let mut state = ResourceV2InteractiveState::new_for_mode(rows, dry_run);
     let mut search_input: Option<String> = None;
+    let mut list_state = ListState::default();
 
     loop {
         session.terminal.draw(|frame| {
@@ -403,21 +439,40 @@ pub(crate) fn run_resource_v2_interactive_review(
                 .direction(Direction::Horizontal)
                 .constraints([Constraint::Percentage(44), Constraint::Percentage(56)])
                 .split(chunks[1]);
-            let header = Paragraph::new(vec![
+            let mut header = vec![
                 Line::from("Resource-v2 Dashboard Import Review"),
                 Line::from(format!(
-                    "Resources={}  mutation requires explicit confirmation",
-                    state.items.len()
+                    "Resources={}  Selected={}  {}",
+                    state.items.len(),
+                    state.selected.len(),
+                    if state.dry_run {
+                        "Dry run"
+                    } else {
+                        "Import requires confirmation"
+                    }
                 )),
-            ]);
-            frame.render_widget(header, chunks[0]);
+            ];
+            if !mappings.is_empty() {
+                header.push(Line::from(format!(
+                    "Datasource mappings: {}",
+                    mappings.join(", ")
+                )));
+            }
+            frame.render_widget(Paragraph::new(header), chunks[0]);
 
             let items = state
                 .items
                 .iter()
                 .enumerate()
                 .map(|(index, item)| {
-                    let line = item.list_line();
+                    let marker = if state.selected.contains(&index) {
+                        "[x]"
+                    } else if state.selectable(index) {
+                        "[ ]"
+                    } else {
+                        "[-]"
+                    };
+                    let line = format!("{marker} {}", item.list_line());
                     let style = if state.focused == Some(index) {
                         Style::default()
                             .fg(Color::Black)
@@ -429,7 +484,8 @@ pub(crate) fn run_resource_v2_interactive_review(
                     ListItem::new(line).style(style)
                 })
                 .collect::<Vec<_>>();
-            frame.render_widget(List::new(items), body[0]);
+            list_state.select(state.focused);
+            frame.render_stateful_widget(List::new(items), body[0], &mut list_state);
 
             let detail_lines = state
                 .focused_item()
@@ -463,6 +519,12 @@ pub(crate) fn run_resource_v2_interactive_review(
         let Event::Key(key) = event::read()? else {
             continue;
         };
+        if key.kind == KeyEventKind::Release {
+            continue;
+        }
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return Ok(None);
+        }
         if let Some(query) = search_input.as_mut() {
             match key.code {
                 KeyCode::Esc => search_input = None,
@@ -479,7 +541,9 @@ pub(crate) fn run_resource_v2_interactive_review(
             continue;
         }
         match key.code {
-            KeyCode::Char('/') => search_input = Some(String::new()),
+            KeyCode::Char('/') if !state.confirmation_pending => search_input = Some(String::new()),
+            KeyCode::Char(' ') => state.toggle_selected(),
+            KeyCode::Char('a') => state.toggle_select_all(),
             KeyCode::Char('n') if !state.confirmation_pending => {
                 state.repeat_search(SearchDirection::Forward);
             }
@@ -507,7 +571,7 @@ pub(crate) fn run_resource_v2_interactive_review(
                     return Ok(None);
                 }
             }
-            KeyCode::Esc => return Ok(None),
+            KeyCode::Esc | KeyCode::Char('q') => return Ok(None),
             _ => {}
         }
     }

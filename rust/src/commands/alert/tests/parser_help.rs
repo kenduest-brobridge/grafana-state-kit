@@ -101,13 +101,158 @@ fn help_explains_flat_layout() {
 }
 
 #[test]
+fn alert_overwrite_help_distinguishes_local_export_from_remote_import() {
+    let export = render_alert_subcommand_help(&["export"]);
+    let import = render_alert_subcommand_help(&["import"]);
+    assert!(export.contains("Overwrite local export files"));
+    assert!(import.contains("Write to Grafana"));
+}
+
+#[test]
+fn import_previews_by_default_and_requires_an_explicit_write() {
+    let args = parse_cli_from(["alert", "import", "./rules"]);
+    assert!(args.dry_run);
+    assert!(parse_cli_from(["alert", "--input-dir", "./rules"]).dry_run);
+    assert!(!parse_cli_from(["alert", "import", "./rules", "--yes"]).dry_run);
+    assert!(parse_cli_from(["alert", "import", "./rules", "--output-format", "json"]).json);
+    for flag in ["--dry-run", "--json"] {
+        assert!(root_command()
+            .try_get_matches_from(["alert", "import", "./rules", "--yes", flag])
+            .is_err());
+    }
+}
+
+#[test]
+fn alert_overwrite_writes_without_yes_and_dry_run_is_explicit() {
+    let digest = "ab".repeat(32);
+    let write = [
+        "alert",
+        "import",
+        "backup",
+        "--overwrite",
+        "--if-match",
+        &digest,
+    ];
+    for args in [
+        parse_cli_from(write),
+        parse_cli_from(write.into_iter().chain(["--yes"])),
+    ] {
+        assert!(args.replace_existing && !args.dry_run);
+        assert_eq!(args.if_match.as_ref(), Some(&digest));
+    }
+    let legacy = parse_cli_from(["alert", "--input-dir", "backup", "--overwrite"]);
+    assert!(legacy.replace_existing && legacy.dry_run);
+    assert!(parse_cli_from(["alert", "export", "--overwrite"]).overwrite);
+    for args in [
+        ["alert", "import", "backup", "--replace-existing"],
+        ["alert", "--input-dir", "backup", "--replace-existing"],
+    ] {
+        assert!(root_command().try_get_matches_from(args).is_err());
+    }
+}
+
+#[test]
+fn alert_output_selectors_are_exclusive_and_preview_only_for_writes() {
+    for command in ["import", "restore", "diff"] {
+        let args = ["alert", command, "./alerts", "--output-format", "json"];
+        assert!(parse_cli_from(args).json);
+        let conflict = root_command()
+            .try_get_matches_from(args.into_iter().chain(["--json"]))
+            .unwrap_err();
+        assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
+
+    let digest = "ab".repeat(32);
+    for command in ["import", "restore"] {
+        for format in ["text", "json"] {
+            let mut args = vec!["alert", command, "./alerts", "--yes", "--if-match", &digest];
+            if command == "import" {
+                args.push("--overwrite");
+            }
+            args.extend(["--output-format", format]);
+            let conflict = root_command().try_get_matches_from(args).unwrap_err();
+            assert_eq!(conflict.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
+    }
+}
+
+#[test]
+fn alert_missing_only_is_an_explicit_non_replacing_import() {
+    let preview = parse_cli_from(["alert", "import", "backup", "--missing-only", "--json"]);
+    assert!(preview.dry_run && preview.missing_only && !preview.replace_existing);
+    let write = parse_cli_from(["alert", "import", "backup", "--missing-only", "--yes"]);
+    assert!(!write.dry_run && write.missing_only && !write.replace_existing);
+    for flag in [
+        "--overwrite",
+        "--backup-dir=before",
+        &format!("--if-match={}", "ab".repeat(32)),
+    ] {
+        assert!(root_command()
+            .try_get_matches_from(["alert", "import", "backup", "--missing-only", flag])
+            .is_err());
+    }
+    assert!(root_command()
+        .try_get_matches_from(["alert", "restore", "backup", "--missing-only"])
+        .is_err());
+}
+
+#[test]
+fn restore_is_update_only_and_requires_a_reviewed_write() {
+    let preview = parse_cli_from(["alert", "restore", "./before", "--json"]);
+    assert_eq!(
+        preview.command_kind,
+        Some(crate::alert::AlertCommandKind::Restore)
+    );
+    assert!(preview.dry_run && preview.json && preview.replace_existing);
+    assert_eq!(preview.input_dir.as_deref(), Some(Path::new("./before")));
+    assert!(root_command()
+        .try_get_matches_from(["alert", "restore", "./before", "--yes"])
+        .is_err());
+    let digest = "ab".repeat(32);
+    for flag in ["--dry-run", "--json", "--overwrite"] {
+        assert!(root_command()
+            .try_get_matches_from([
+                "alert",
+                "restore",
+                "./before",
+                "--yes",
+                "--if-match",
+                &digest,
+                flag
+            ])
+            .is_err());
+    }
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("preview.json");
+    std::fs::write(&file, serde_json::json!({"ifMatch":digest}).to_string()).unwrap();
+    let arg = format!("@{}", file.display());
+    let restore = parse_cli_from(["alert", "restore", "./before", "--if-match", &arg, "--yes"]);
+    let import = parse_cli_from([
+        "alert",
+        "import",
+        "./alerts",
+        "--overwrite",
+        "--if-match",
+        &arg,
+    ]);
+    for args in [restore, import] {
+        assert!(!args.dry_run && args.replace_existing);
+        assert_eq!(args.if_match.as_ref(), Some(&digest));
+        assert!(args.backup_dir.is_none());
+    }
+    let help = render_alert_subcommand_help(&["restore"]);
+    assert!(help.contains("--if-match @preview.json"));
+    assert!(help.contains("Missing resources are skipped"));
+}
+
+#[test]
 fn parse_cli_supports_import_subcommand() {
     let args: AlertCliArgs = parse_cli_from([
         "grafana-alert-utils",
         "import",
         "--input-dir",
         "./alerts/raw",
-        "--replace-existing",
+        "--overwrite",
         "--dry-run",
         "--json",
     ]);
@@ -122,14 +267,20 @@ fn parse_cli_supports_import_subcommand() {
 fn import_help_mentions_structured_dry_run_json() {
     let help = render_alert_subcommand_help(&["import"]);
     assert!(help.contains("--json"));
-    assert!(help.contains("Only supported with --dry-run."));
+    assert!(help.contains("preview only"));
+    assert!(help.contains("--yes"));
+    assert!(help.contains("--backup-dir"));
+    assert!(help.contains("--if-match"));
+    assert!(help.contains("--overwrite --dry-run --json"));
+    assert!(help.contains("--overwrite --if-match @preview.json"));
+    assert!(!help.contains("--replace-existing"));
 }
 
 #[test]
 fn diff_help_mentions_structured_json() {
     let help = render_alert_subcommand_help(&["diff"]);
     assert!(help.contains("--json"));
-    assert!(help.contains("Deprecated compatibility flag. Equivalent to --output-format json."));
+    assert!(help.contains("Shortcut for --output-format json."));
     assert!(help.contains("--output-format"));
 }
 

@@ -9,8 +9,6 @@ use super::{
     OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND, OVERVIEW_ARTIFACT_SYNC_SUMMARY_KIND,
 };
 use crate::common::{message, Result};
-#[cfg(feature = "tui")]
-use ratatui::style::Color;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OverviewArtifactKind {
@@ -72,21 +70,6 @@ impl OverviewArtifactKind {
             Self::SyncSummary => "Resource Mix",
             Self::BundlePreflight => "Blocking Signals",
             Self::PromotionPreflight => "Mapping Signals",
-        }
-    }
-
-    #[cfg(feature = "tui")]
-    pub(crate) fn section_color(self) -> Color {
-        match self {
-            Self::DashboardExport => Color::Yellow,
-            Self::DatasourceExport => Color::Cyan,
-            Self::AlertExport => Color::Red,
-            Self::AccessUserExport
-            | Self::AccessTeamExport
-            | Self::AccessOrgExport
-            | Self::AccessServiceAccountExport => Color::Green,
-            Self::SyncSummary => Color::Magenta,
-            Self::BundlePreflight | Self::PromotionPreflight => Color::LightBlue,
         }
     }
 

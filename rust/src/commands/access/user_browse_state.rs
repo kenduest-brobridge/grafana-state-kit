@@ -70,9 +70,7 @@ impl BrowserState {
             display_mode,
             expanded_user_ids: BTreeSet::new(),
             show_numbers: true,
-            status:
-                "Loaded user browser. Use Enter/Right expand teams, Left collapse, c view mode."
-                    .to_string(),
+            status: String::new(),
             pending_delete: false,
             pending_member_remove: false,
             pending_edit: None,

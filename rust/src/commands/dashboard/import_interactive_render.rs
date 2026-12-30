@@ -23,6 +23,52 @@ use super::import_interactive_context::build_context_lines;
 use super::import_lookup::ImportLookupCache;
 use super::import_render::describe_dashboard_import_mode;
 
+fn import_header(
+    state: &InteractiveImportState,
+    args: &super::ImportArgs,
+    import_dir_label: &str,
+) -> Paragraph<'static> {
+    let summary = state.review_summary_counts();
+
+    let mut lines = vec![
+        Line::from(format!(
+            "Import dir={}   Mode={}   ReviewMode={}   Grouping={}   Selected={}/{}",
+            import_dir_label,
+            state.import_mode,
+            if state.dry_run { "dry-run" } else { "import" },
+            state.grouping.label(),
+            state.selected_paths.len(),
+            state.items.len()
+        )),
+        Line::from(format!(
+            "Review={} pending={} create={} update={} no_change={} skip-missing={} skip-folder={} blocked={} selected={}",
+            summary.reviewed,
+            summary.pending,
+            summary.create,
+            summary.update,
+            summary.no_change,
+            summary.skip_missing,
+            summary.skip_folder,
+            summary.blocked,
+            summary.selected
+        )),
+    ];
+    if args.map_datasource.is_empty() {
+        lines.push(Line::from(state.focused_group_summary().unwrap_or_else(
+            || "Flat grouping keeps one continuous dashboard list.".to_string(),
+        )));
+    } else {
+        lines.insert(
+            0,
+            Line::from(format!(
+                "Datasource mappings: {}",
+                args.map_datasource.join(", ")
+            )),
+        );
+    }
+    tui_shell::build_header("Interactive Dashboard Import", lines)
+}
+
 pub(crate) fn run_import_selector<F>(
     request_json: &mut F,
     lookup_cache: &mut ImportLookupCache,
@@ -37,18 +83,22 @@ where
     session.terminal.hide_cursor()?;
     let mut state = InteractiveImportState::new(
         items,
-        describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
-            .to_string(),
+        describe_dashboard_import_mode(
+            args.replace_existing,
+            args.update_existing_only,
+            args.missing_only,
+        )
+        .to_string(),
         args.dry_run,
     );
-    state.require_selected_review = args.backup_dir.is_some();
+    state.require_selected_review = args.backup_dir.is_some() || !args.map_datasource.is_empty();
     loop {
         session.terminal.draw(|frame| {
             let size = frame.area();
             let chunks = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Length(3),
+                    Constraint::Length(if args.map_datasource.is_empty() { 3 } else { 5 }),
                     Constraint::Min(10),
                     Constraint::Length(3),
                 ])
@@ -61,37 +111,7 @@ where
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Percentage(56), Constraint::Percentage(44)])
                 .split(body[1]);
-            let summary = state.review_summary_counts();
-
-            let header = tui_shell::build_header(
-                "Interactive Dashboard Import",
-                vec![
-                    Line::from(format!(
-                        "Import dir={}   Mode={}   ReviewMode={}   Grouping={}   Selected={}/{}",
-                        import_dir_label,
-                        state.import_mode,
-                        if state.dry_run { "dry-run" } else { "import" },
-                        state.grouping.label(),
-                        state.selected_paths.len(),
-                        state.items.len()
-                    )),
-                    Line::from(format!(
-                        "Review={} pending={} create={} update={} no_change={} skip-missing={} skip-folder={} blocked={} selected={}",
-                        summary.reviewed,
-                        summary.pending,
-                        summary.create,
-                        summary.update,
-                        summary.no_change,
-                        summary.skip_missing,
-                        summary.skip_folder,
-                        summary.blocked,
-                        summary.selected
-                    )),
-                    Line::from(state.focused_group_summary().unwrap_or_else(|| {
-                        "Flat grouping keeps one continuous dashboard list.".to_string()
-                    })),
-                ],
-            );
+            let header = import_header(&state, args, &import_dir_label);
             frame.render_widget(header, chunks[0]);
 
             let ordered = state.ordered_indices();
@@ -175,7 +195,12 @@ where
                     .collect()
             };
             let list = List::new(list_items)
-                .block(tui_shell::pane_block("Dashboards", true, Color::Cyan, Color::Reset))
+                .block(tui_shell::pane_block(
+                    "Dashboards",
+                    true,
+                    Color::Cyan,
+                    Color::Reset,
+                ))
                 .highlight_style(
                     Style::default()
                         .bg(Color::LightBlue)
@@ -186,7 +211,12 @@ where
             frame.render_stateful_widget(list, body[0], &mut state.list_state);
 
             let detail = Paragraph::new(build_review_lines(&state))
-                .block(tui_shell::pane_block("Review", false, Color::Yellow, Color::Reset))
+                .block(tui_shell::pane_block(
+                    "Review",
+                    false,
+                    Color::Yellow,
+                    Color::Reset,
+                ))
                 .wrap(Wrap { trim: false });
             frame.render_widget(detail, right[0]);
 
@@ -243,18 +273,22 @@ pub(crate) fn run_import_selector_with_client(
     session.terminal.hide_cursor()?;
     let mut state = InteractiveImportState::new(
         items,
-        describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
-            .to_string(),
+        describe_dashboard_import_mode(
+            args.replace_existing,
+            args.update_existing_only,
+            args.missing_only,
+        )
+        .to_string(),
         args.dry_run,
     );
-    state.require_selected_review = args.backup_dir.is_some();
+    state.require_selected_review = args.backup_dir.is_some() || !args.map_datasource.is_empty();
     loop {
         session.terminal.draw(|frame| {
             let size = frame.area();
             let chunks = Layout::default()
                 .direction(Direction::Vertical)
                 .constraints([
-                    Constraint::Length(3),
+                    Constraint::Length(if args.map_datasource.is_empty() { 3 } else { 5 }),
                     Constraint::Min(10),
                     Constraint::Length(3),
                 ])
@@ -267,37 +301,7 @@ pub(crate) fn run_import_selector_with_client(
                 .direction(Direction::Vertical)
                 .constraints([Constraint::Percentage(56), Constraint::Percentage(44)])
                 .split(body[1]);
-            let summary = state.review_summary_counts();
-
-            let header = tui_shell::build_header(
-                "Interactive Dashboard Import",
-                vec![
-                    Line::from(format!(
-                        "Import dir={}   Mode={}   ReviewMode={}   Grouping={}   Selected={}/{}",
-                        import_dir_label,
-                        state.import_mode,
-                        if state.dry_run { "dry-run" } else { "import" },
-                        state.grouping.label(),
-                        state.selected_paths.len(),
-                        state.items.len()
-                    )),
-                    Line::from(format!(
-                        "Review={} pending={} create={} update={} no_change={} skip-missing={} skip-folder={} blocked={} selected={}",
-                        summary.reviewed,
-                        summary.pending,
-                        summary.create,
-                        summary.update,
-                        summary.no_change,
-                        summary.skip_missing,
-                        summary.skip_folder,
-                        summary.blocked,
-                        summary.selected
-                    )),
-                    Line::from(state.focused_group_summary().unwrap_or_else(|| {
-                        "Flat grouping keeps one continuous dashboard list.".to_string()
-                    })),
-                ],
-            );
+            let header = import_header(&state, args, &import_dir_label);
             frame.render_widget(header, chunks[0]);
 
             let ordered = state.ordered_indices();
@@ -381,7 +385,12 @@ pub(crate) fn run_import_selector_with_client(
                     .collect()
             };
             let list = List::new(list_items)
-                .block(tui_shell::pane_block("Dashboards", true, Color::Cyan, Color::Reset))
+                .block(tui_shell::pane_block(
+                    "Dashboards",
+                    true,
+                    Color::Cyan,
+                    Color::Reset,
+                ))
                 .highlight_style(
                     Style::default()
                         .bg(Color::LightBlue)
@@ -392,7 +401,12 @@ pub(crate) fn run_import_selector_with_client(
             frame.render_stateful_widget(list, body[0], &mut state.list_state);
 
             let detail = Paragraph::new(build_review_lines(&state))
-                .block(tui_shell::pane_block("Review", false, Color::Yellow, Color::Reset))
+                .block(tui_shell::pane_block(
+                    "Review",
+                    false,
+                    Color::Yellow,
+                    Color::Reset,
+                ))
                 .wrap(Wrap { trim: false });
             frame.render_widget(detail, right[0]);
 
@@ -604,6 +618,19 @@ mod tests {
         InteractiveImportState,
     };
     use crate::review_diff::{ReviewDiffLine, ReviewDiffModel};
+
+    #[test]
+    fn mapped_header_exposes_uids_even_with_long_import_path() {
+        use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
+        let mut args = crate::dashboard::dashboard_rust_tests::make_import_args("input".into());
+        args.map_datasource = vec!["old=new".into()];
+        let state = InteractiveImportState::new(vec![], "create-or-update".into(), true);
+        let area = Rect::new(0, 0, 80, 5);
+        let mut buf = Buffer::empty(area);
+        super::import_header(&state, &args, &"x".repeat(120)).render(area, &mut buf);
+        let row: String = (0..area.width).map(|x| buf[(x, 1)].symbol()).collect();
+        assert!(row.contains("Datasource mappings: old=new"));
+    }
 
     #[test]
     fn import_footer_controls_advertise_supported_navigation_and_cancel_keys() {

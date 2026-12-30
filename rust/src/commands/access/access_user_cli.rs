@@ -366,7 +366,7 @@ pub struct UserExportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Replace existing export files in the target directory instead of failing."
+        help = "Overwrite local export files only."
     )]
     pub overwrite: bool,
     #[arg(
@@ -431,28 +431,45 @@ pub struct UserImportArgs {
     )]
     pub scope: Scope,
     #[arg(
-        long,
+        long = "overwrite",
         default_value_t = false,
-        help = "Update matching existing items instead of failing import on duplicates."
+        help = "Create or update users in Grafana immediately. Existing records are backed up automatically. Membership removals also require --yes."
     )]
     pub replace_existing: bool,
     #[arg(
         long,
-        default_value_t = false,
-        help = "Preview import changes without writing to Grafana."
+        requires = "replace_existing",
+        value_name = "DIR",
+        help = "Use a new directory for the automatic backup. Backups exclude passwords and tokens."
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "replace_existing",
+        conflicts_with_all = ["dry_run", "table", "json", "output_format"],
+        value_name = "SHA256|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Optional. Write only if the preview fingerprint still matches. Use @preview.json or a SHA-256 digest."
+    )]
+    pub if_match: Option<String>,
+    #[arg(
+        long,
+        default_value_t = true,
+        default_value_if("yes", "true", "false"),
+        default_value_if("replace_existing", "true", "false"),
+        required_if_eq_all([("replace_existing", "true"), ("output_format", "text")]),
+        help = "Preview without writing (default). Add this flag to preview --overwrite safely."
     )]
     pub dry_run: bool,
     #[arg(
         long,
         default_value_t = false,
-        requires = "dry_run",
         help = "For --dry-run only, render a compact table instead of per-record log lines."
     )]
     pub table: bool,
     #[arg(
         long,
         default_value_t = false,
-        requires = "dry_run",
         help = "For --dry-run only, render one JSON document with action rows and summary counts."
     )]
     pub json: bool,
@@ -467,7 +484,9 @@ pub struct UserImportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Acknowledge destructive import operations (remove/missing sync)."
+        conflicts_with_all = ["dry_run", "table", "json", "output_format"],
+        requires = "replace_existing",
+        help = "Confirm team membership removals with --overwrite."
     )]
     pub yes: bool,
 }

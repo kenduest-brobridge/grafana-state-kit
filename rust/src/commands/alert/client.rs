@@ -38,6 +38,16 @@ impl GrafanaAlertClient {
         self.alerting().list_orgs()
     }
 
+    pub(super) fn current_org_id(&self) -> Result<i64> {
+        self.api
+            .access()
+            .fetch_current_org()?
+            .get("id")
+            .and_then(Value::as_i64)
+            .filter(|id| *id > 0)
+            .ok_or_else(|| crate::common::message("Missing or invalid Grafana organization ID."))
+    }
+
     /// Search dashboards by query.
     pub fn search_dashboards(&self, query: &str) -> Result<Vec<Map<String, Value>>> {
         self.alerting().search_dashboards(query)
@@ -47,10 +57,15 @@ impl GrafanaAlertClient {
         self.alerting().get_dashboard(uid)
     }
 
-    pub(super) fn find_rule(&self, uid: &str) -> Result<Option<Map<String, Value>>> {
-        crate::grafana_api::alert_live::find_rule_with_request(
+    pub(super) fn find_rule(
+        &self,
+        uid: &str,
+        preview: Option<&mut crate::grafana_api::alert_live::RulePreviewIndex>,
+    ) -> Result<Option<Map<String, Value>>> {
+        crate::grafana_api::alert_live::find_rule_for_import(
             |method, path, params, body| self.alerting().request_json(method, path, params, body),
             uid,
+            preview,
         )
     }
 

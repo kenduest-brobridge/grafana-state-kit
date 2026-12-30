@@ -22,6 +22,7 @@ fn resource_guard_alert_import_validates_all_files_before_policy_write() {
     let args = super::parse_cli_from([
         "grafana-util alert",
         "import",
+        "--yes",
         "--url",
         "http://127.0.0.1:0",
         "--token",

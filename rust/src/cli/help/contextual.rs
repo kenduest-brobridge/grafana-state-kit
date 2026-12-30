@@ -230,8 +230,9 @@ const HELP_HEADING_RULES: &[HelpHeadingRule] = &[
     HelpHeadingRule {
         heading: "Safety Options",
         exact: &[
+            "backup-dir",
+            "if-match",
             "overwrite",
-            "replace-existing",
             "dry-run",
             "yes",
             "approve",
@@ -271,10 +272,57 @@ const HELP_HEADING_RULES: &[HelpHeadingRule] = &[
     },
 ];
 
+pub(crate) fn has_daily_help(domain: &str, action: &str) -> bool {
+    matches!(
+        (domain, action),
+        ("dashboard", "restore") | ("alert", "export" | "import" | "restore" | "diff")
+    )
+}
+
 pub(crate) fn render_contextual_help_from_args(args: &[String], colorize: bool) -> Option<String> {
     let mut command = CliArgs::command();
     configure_help_command(&mut command, colorize);
-    let error = command.try_get_matches_from(args).err()?;
+    let mut argv = args.to_vec();
+    let mut full_hint = None;
+    if let [_, domain, action, flag] = argv.as_mut_slice() {
+        if has_daily_help(domain, action) {
+            if flag == "--help-full" {
+                *flag = "--help".into();
+            } else if flag == "--help" || flag == "-h" {
+                *flag = "-h".into();
+                command = command.next_line_help(false);
+                let parent = command.find_subcommand_mut(domain.as_str())?;
+                if domain == "alert" {
+                    *parent = std::mem::take(parent).mut_arg("color", |arg| arg.hide(true));
+                }
+                let leaf = parent.find_subcommand_mut(action.as_str())?;
+                let examples = leaf.get_after_help()?.clone();
+                *leaf = std::mem::take(leaf)
+                    .help_template(super::DAILY_HELP_TEMPLATE)
+                    .before_help(examples)
+                    .after_help(None);
+                // Both help flags show the daily view. Avoid clap's hint to try --help again.
+                *leaf = std::mem::take(leaf).after_long_help(None).mut_args(|arg| {
+                    match arg.get_long() {
+                        Some("if-match") if domain == "dashboard" => arg
+                            .help("Optional. Stop if the backup or target changed since preview."),
+                        Some("profile") => arg.help("Use a saved Grafana connection."),
+                        Some("url") => arg.help("Grafana URL (or set GRAFANA_URL)."),
+                        Some(
+                            "output-dir" | "overwrite" | "dry-run" | "yes" | "if-match" | "json"
+                            | "output-format" | "missing-only",
+                        )
+                        | None => arg,
+                        _ => arg.hide(true),
+                    }
+                });
+                full_hint = Some(format!(
+                    "Use --profile, --prompt-token or GRAFANA_API_TOKEN.\n\nAll options and examples:\n  grafana-util {domain} {action} --help-full\n"
+                ));
+            }
+        }
+    }
+    let error = command.try_get_matches_from(argv).err()?;
     if !matches!(
         error.kind(),
         ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand
@@ -288,7 +336,10 @@ pub(crate) fn render_contextual_help_from_args(args: &[String], colorize: bool) 
         rendered.to_string()
     };
     let help = group_default_options_section(&help);
-    let help = normalize_option_entry_spacing(&help);
+    let help = match full_hint {
+        Some(hint) => format!("{}\n\n{hint}", help.trim_end()),
+        None => normalize_option_entry_spacing(&help),
+    };
     let help = if colorize {
         colorize_contextual_help(&help, args)
     } else {

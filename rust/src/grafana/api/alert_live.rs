@@ -8,6 +8,7 @@ use crate::alert::{
 };
 use crate::common::{encode_resource_path_segment, message, string_field, Result};
 pub(crate) use crate::grafana_api::alerting::request_object_with_request;
+pub(crate) use crate::grafana_api::alerting::RulePreviewIndex;
 pub(crate) use crate::grafana_api::alerting::{
     request_array_with_request, request_optional_object_with_request,
 };
@@ -34,7 +35,18 @@ pub(crate) fn find_rule_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    request_optional_object_with_request(
+    find_rule_for_import(request_json, uid, None)
+}
+
+pub(crate) fn find_rule_for_import<F>(
+    request_json: F,
+    uid: &str,
+    preview: Option<&mut RulePreviewIndex>,
+) -> Result<Option<Map<String, Value>>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    super::alerting::request_optional_object(
         request_json,
         Method::GET,
         &format!(
@@ -42,6 +54,7 @@ where
             encode_resource_path_segment(uid)
         ),
         None,
+        preview,
     )
 }
 
@@ -67,29 +80,45 @@ where
         }
         CONTACT_POINT_KIND => {
             let uid = string_field(payload, "uid", "");
-            let remote = request_array_with_request(
+            let rows = request_array_with_request(
                 &mut request_json,
                 Method::GET,
                 "/api/v1/provisioning/contact-points",
                 None,
                 "Unexpected contact-point list response from Grafana.",
-            )?
-            .into_iter()
-            .find(|item| string_field(item, "uid", "") == uid);
+            )?;
+            if rows.iter().any(|row| {
+                string_field(row, "uid", "").trim().is_empty()
+                    && string_field(row, "name", "").trim().is_empty()
+            }) {
+                return Err(message(
+                    "Missing contact-point identity in Grafana response.",
+                ));
+            }
+            let remote = rows
+                .into_iter()
+                .find(|item| string_field(item, "uid", "") == uid);
             Ok(remote
                 .map(|item| build_compare_document(kind, &normalize_compare_payload(kind, &item))))
         }
         MUTE_TIMING_KIND => {
             let name = string_field(payload, "name", "");
-            let remote = request_array_with_request(
+            let rows = request_array_with_request(
                 &mut request_json,
                 Method::GET,
                 "/api/v1/provisioning/mute-timings",
                 None,
                 "Unexpected mute-timing list response from Grafana.",
-            )?
-            .into_iter()
-            .find(|item| string_field(item, "name", "") == name);
+            )?;
+            if rows
+                .iter()
+                .any(|row| string_field(row, "name", "").trim().is_empty())
+            {
+                return Err(message("Missing mute-timing name in Grafana response."));
+            }
+            let remote = rows
+                .into_iter()
+                .find(|item| string_field(item, "name", "") == name);
             Ok(remote
                 .map(|item| build_compare_document(kind, &normalize_compare_payload(kind, &item))))
         }
@@ -361,7 +390,7 @@ where
             )?;
             if existing.is_some() && !replace_existing {
                 return Err(message(format!(
-                    "Template {name:?} already exists. Use --replace-existing."
+                    "Template {name:?} already exists. Preview updates with --overwrite --dry-run."
                 )));
             }
             let mut template_payload = payload.clone();

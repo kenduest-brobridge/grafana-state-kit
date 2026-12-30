@@ -43,7 +43,6 @@ pub(crate) use datasource_export_columns::{
     datasource_list_column_ids, render_data_source_csv, render_data_source_json,
     render_data_source_summary_line, render_data_source_table,
 };
-#[cfg(test)]
 pub(crate) use datasource_export_records::build_export_record_from_datasource;
 pub(crate) use datasource_export_records::{
     build_all_orgs_export_index, build_all_orgs_export_metadata,
@@ -294,6 +293,15 @@ pub(crate) fn parse_export_metadata(path: &Path) -> Result<DatasourceExportMetad
         .and_then(Value::as_i64)
         .ok_or_else(|| message("Datasource export metadata is missing datasourceCount."))?;
     Ok(DatasourceExportMetadata {
+        recovery: object
+            .get("beforeUpdate")
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| message("Invalid datasource recovery target."))
+            })
+            .transpose()?,
         schema_version,
         kind: string_field(object, "kind", ""),
         variant: string_field(object, "variant", ""),

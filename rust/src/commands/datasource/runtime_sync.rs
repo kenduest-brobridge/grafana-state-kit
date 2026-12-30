@@ -220,16 +220,6 @@ pub(super) fn run_datasource_import(mut args: super::DatasourceImportArgs) -> Re
         );
     }
     super::validate_import_org_auth(&args.common, &args)?;
-    if args.table && !args.dry_run {
-        return Err(message(
-            "--table is only supported with --dry-run for datasource import.",
-        ));
-    }
-    if args.json && !args.dry_run {
-        return Err(message(
-            "--json is only supported with --dry-run for datasource import.",
-        ));
-    }
     if args.table && args.json {
         return Err(message(
             "--table and --json are mutually exclusive for datasource import.",
@@ -280,10 +270,10 @@ pub(super) fn run_datasource_diff(mut args: super::DatasourceDiffArgs) -> Result
     let (compared_count, differences) =
         super::diff_datasources_with_live(diff_dir, args.input_format, &live, args.output_format)?;
     if differences > 0 {
-        return Err(message(format!(
-            "Found {} datasource difference(s) across {} exported datasource(s).",
-            differences, compared_count
-        )));
+        return Err(crate::common::GrafanaCliError::DatasourceDifferences {
+            differences,
+            checked: compared_count,
+        });
     }
     if matches!(args.output_format, crate::common::DiffOutputFormat::Text) {
         println!(
@@ -410,10 +400,13 @@ pub(super) fn datasource_plan_to_import_args(
         create_missing_orgs: args.create_missing_orgs,
         require_matching_export_org: false,
         replace_existing: false,
+        backup_dir: None,
+        if_match: None,
         update_existing_only: false,
         secret_values: None,
         secret_values_file: None,
         dry_run: true,
+        yes: false,
         table: false,
         json: false,
         output_format: None,

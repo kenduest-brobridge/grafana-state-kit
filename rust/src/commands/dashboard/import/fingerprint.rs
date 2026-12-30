@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn supported(args: &ImportArgs) -> bool {
     !args.interactive
-        && !args.use_export_org
+        && !args.create_missing_orgs
         && (args.replace_existing || args.update_existing_only)
 }
 
@@ -80,6 +80,18 @@ impl Fingerprint {
     }
 
     pub(super) fn finish(self, args: &ImportArgs) -> Result<Option<String>> {
+        let token = self.verify(args)?;
+        if let Some(token) = &token {
+            if let Some(org) = args.org_id {
+                eprintln!("Preview fingerprint: {token} (single org {org})");
+            } else {
+                eprintln!("Preview fingerprint: {token}");
+            }
+        }
+        Ok(token)
+    }
+
+    pub(super) fn verify(self, args: &ImportArgs) -> Result<Option<String>> {
         if let Some(token) = self.token() {
             if args
                 .if_match
@@ -89,11 +101,6 @@ impl Fingerprint {
                 return Err(message("Dashboard input, options or target changed after preview. Run --dry-run again before importing."));
             }
             if args.dry_run {
-                if let Some(org) = args.org_id {
-                    eprintln!("Preview fingerprint: {token} (single org {org})");
-                } else {
-                    eprintln!("Preview fingerprint: {token}");
-                }
                 return Ok(Some(token));
             }
         }

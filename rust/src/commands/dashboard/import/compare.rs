@@ -15,11 +15,9 @@ use crate::dashboard::{
 
 fn import_options(args: &DiffArgs) -> ImportArgs {
     ImportArgs {
-        input_format: args.input_format.unwrap_or(if args.input_dir.is_file() {
-            DashboardImportInputFormat::Auto
-        } else {
-            DashboardImportInputFormat::Raw
-        }),
+        input_format: args
+            .input_format
+            .unwrap_or(DashboardImportInputFormat::Auto),
         resource_namespace: args.resource_namespace.clone(),
         import_folder_uid: args.import_folder_uid.clone(),
         map_datasource: args.map_datasource.clone(),
@@ -181,14 +179,7 @@ where
     let single = super::single_file::prepare(&import_args)?;
     let import_args = single.as_ref().map_or(&import_args, |(_, scoped)| scoped);
     let resolved = super::auto::resolve_auto_import_with_request(&mut request_json, import_args)?;
-    eprintln!(
-        "{}",
-        super::auto::selection_stderr_line(
-            &resolved,
-            "diff",
-            args.input_format.is_none() && !args.input_dir.is_file(),
-        )
-    );
+    eprintln!("{}", super::auto::selection_stderr_line(&resolved, "diff"));
     let mut scoped = args.clone();
     scoped.input_dir = resolved.args.input_dir.clone();
     scoped.input_format = Some(resolved.args.input_format);

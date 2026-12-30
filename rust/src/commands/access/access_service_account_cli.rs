@@ -33,7 +33,20 @@ pub(crate) const ACCESS_SERVICE_ACCOUNT_HELP_TEXT: &str = "Examples:\n\n  grafan
 pub(crate) const ACCESS_SERVICE_ACCOUNT_LIST_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-format text\n  grafana-util access service-account list --url http://localhost:3000 --basic-user admin --basic-password admin --output-format yaml";
 pub(crate) const ACCESS_SERVICE_ACCOUNT_ADD_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --role Editor --json";
 pub(crate) const ACCESS_SERVICE_ACCOUNT_EXPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account export --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./access-service-accounts --overwrite";
-pub(crate) const ACCESS_SERVICE_ACCOUNT_IMPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./access-service-accounts --dry-run --output-format table\n  grafana-util access service-account import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./access-service-accounts --replace-existing --yes";
+pub(crate) const ACCESS_SERVICE_ACCOUNT_IMPORT_HELP_TEXT: &str = "Examples:
+
+Preview changes in Grafana:
+  grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite --dry-run --json > preview.json
+
+Write only if the saved preview still matches:
+  grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite --if-match @preview.json
+
+Write directly without a saved preview:
+  grafana-util access service-account import --profile admin --input-dir ./access-service-accounts --overwrite
+
+--yes alone is invalid.
+
+Without --dry-run, --overwrite writes directly to Grafana. The backup excludes passwords and tokens.";
 pub(crate) const ACCESS_SERVICE_ACCOUNT_DIFF_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account diff --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --diff-dir ./access-service-accounts";
 pub(crate) const ACCESS_SERVICE_ACCOUNT_DELETE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account delete --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --yes --json\n  grafana-util access service-account delete --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --prompt";
 pub(crate) const ACCESS_SERVICE_ACCOUNT_TOKEN_HELP_TEXT: &str = "Examples:\n\n  grafana-util access service-account token add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --token-name nightly\n  grafana-util access service-account token delete --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --token-name nightly --yes --json";
@@ -159,7 +172,7 @@ pub struct ServiceAccountExportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Overwrite existing export files instead of failing."
+        help = "Overwrite local export files only."
     )]
     pub overwrite: bool,
     #[arg(
@@ -204,28 +217,45 @@ pub struct ServiceAccountImportArgs {
     )]
     pub run_id: Option<String>,
     #[arg(
-        long,
+        long = "overwrite",
         default_value_t = false,
-        help = "Update matching existing service accounts instead of failing on duplicates."
+        help = "Create or update service accounts in Grafana immediately. Existing records are backed up automatically."
     )]
     pub replace_existing: bool,
     #[arg(
         long,
-        default_value_t = false,
-        help = "Preview import changes without writing to Grafana."
+        requires = "replace_existing",
+        value_name = "DIR",
+        help = "Use a new directory for the automatic backup. Backups exclude passwords and tokens."
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "replace_existing",
+        conflicts_with_all = ["dry_run", "table", "json", "output_format"],
+        value_name = "SHA256|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Optional. Write only if the preview fingerprint still matches. Use @preview.json or a SHA-256 digest."
+    )]
+    pub if_match: Option<String>,
+    #[arg(
+        long,
+        default_value_t = true,
+        default_value_if("yes", "true", "false"),
+        default_value_if("replace_existing", "true", "false"),
+        required_if_eq_all([("replace_existing", "true"), ("output_format", "text")]),
+        help = "Preview without writing (default). Add this flag to preview --overwrite safely."
     )]
     pub dry_run: bool,
     #[arg(
         long,
         default_value_t = false,
-        requires = "dry_run",
         help = "For --dry-run only, render a compact table instead of per-record log lines."
     )]
     pub table: bool,
     #[arg(
         long,
         default_value_t = false,
-        requires = "dry_run",
         help = "For --dry-run only, render one JSON document with action rows and summary counts."
     )]
     pub json: bool,
@@ -240,7 +270,9 @@ pub struct ServiceAccountImportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Acknowledge destructive import operations when required."
+        conflicts_with_all = ["dry_run", "table", "json", "output_format"],
+        requires = "replace_existing",
+        hide = true
     )]
     pub yes: bool,
 }

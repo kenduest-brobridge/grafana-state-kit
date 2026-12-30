@@ -205,7 +205,7 @@ pub(crate) const UNIFIED_HELP_FULL_TEXT: &str = help_block!(
     (
         "[Dashboard]",
         "Export dashboards into a backup tree through the flat dashboard surface:",
-        "grafana-util dashboard export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./dashboards --overwrite --include-history"
+        "grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --output-dir ./dashboards --overwrite --include-history"
     ),
     (
         "[Alert]",
@@ -215,7 +215,7 @@ pub(crate) const UNIFIED_HELP_FULL_TEXT: &str = help_block!(
     (
         "[Datasource]",
         "Dry-run datasource import with machine-readable output:",
-        r#"grafana-util datasource import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./datasources --dry-run --json"#
+        r#"grafana-util datasource import ./datasources --profile dev --dry-run --json"#
     ),
     (
         "[Access]",
@@ -233,13 +233,13 @@ pub(crate) const ALERT_HELP_FULL_TEXT: &str = help_block!(
     ),
     (
         "[Alert Import]",
-        "Preview a replace-existing import before execution as structured JSON:",
-        r#"grafana-util alert import --url http://localhost:3000 --input-dir ./alerts/raw --replace-existing --dry-run --json"#
+        "Preview an overwrite before execution as structured JSON:",
+        r#"grafana-util alert import ./alerts/raw --profile dev --overwrite --dry-run --output-format json"#
     ),
     (
         "[Alert Diff]",
         "Compare a local export against Grafana as structured JSON:",
-        r#"grafana-util alert diff --url http://localhost:3000 --diff-dir ./alerts/raw --output-format json"#
+        r#"grafana-util alert diff ./alerts/raw --profile dev --output-format json"#
     ),
     (
         "[Alert Plan]",
@@ -284,7 +284,7 @@ pub(crate) const ALERT_HELP_FULL_TEXT: &str = help_block!(
     (
         "[Alert Import]",
         "Re-map linked dashboards and panels during import:",
-        "grafana-util alert import --url http://localhost:3000 --input-dir ./alerts/raw --replace-existing --dashboard-uid-map ./dashboard-map.json --panel-id-map ./panel-map.json"
+        "grafana-util alert import ./alerts/raw --profile dev --overwrite --dry-run --dashboard-uid-map ./dashboard-map.json --panel-id-map ./panel-map.json"
     ),
     (
         "[Alert List]",
@@ -318,7 +318,7 @@ pub(crate) const DATASOURCE_HELP_FULL_TEXT: &str = help_block!(
     (
         "[Datasource List]",
         "Enumerate all visible org datasources as CSV:",
-        r#"grafana-util datasource list --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --output-format csv"#
+        r#"grafana-util datasource list --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --output-format csv"#
     ),
     (
         "[Datasource Add]",
@@ -328,7 +328,7 @@ pub(crate) const DATASOURCE_HELP_FULL_TEXT: &str = help_block!(
     (
         "[Datasource Import]",
         "Import one exported org bundle with create-missing-orgs:",
-        r#"grafana-util datasource import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./datasources --use-export-org --only-org-id 2 --create-missing-orgs --dry-run --json"#
+        r#"grafana-util datasource import ./datasources --profile dev --use-export-org --only-org-id 2 --create-missing-orgs --dry-run --json"#
     ),
     (
         "[Datasource Diff]",
@@ -352,17 +352,17 @@ pub(crate) const ACCESS_HELP_FULL_TEXT: &str = help_block!(
     (
         "[Access User Diff]",
         "Compare exported users against the Grafana global scope:",
-        "grafana-util access user diff --url http://localhost:3000 --basic-user admin --basic-password admin --diff-dir ./access-users --scope global"
+        "grafana-util access user diff --url http://localhost:3000 --basic-user admin --prompt-password --diff-dir ./access-users --scope global"
     ),
     (
         "[Access Team Import]",
         "Preview a destructive team sync as a table:",
-        "grafana-util access team import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./access-teams --replace-existing --dry-run --output-format table"
+        "grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --output-format table"
     ),
     (
         "[Access Org Delete]",
         "Delete one org by explicit org id:",
-        "grafana-util access org delete --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 7 --yes --json"
+        "grafana-util access org delete --url http://localhost:3000 --basic-user admin --prompt-password --org-id 7 --yes --json"
     ),
     (
         "[Access Token Add]",

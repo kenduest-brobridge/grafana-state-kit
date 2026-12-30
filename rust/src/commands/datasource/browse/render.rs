@@ -3,11 +3,11 @@
 use crate::tui_shell;
 use crate::tui_shell::pane_block;
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Color;
 use ratatui::text::Line;
 use ratatui::widgets::List;
 
-use super::datasource_browse_render_chrome::{control_lines, render_search_prompt};
+use super::datasource_browse_render_chrome::{controls, render_search_prompt};
 use super::datasource_browse_state::{BrowserState, PaneFocus};
 
 #[path = "render_detail.rs"]
@@ -21,7 +21,7 @@ mod render_summary;
 use render_detail::datasource_review_panel_lines;
 use render_detail::{detail_text, detail_title, render_detail_panel};
 use render_list::build_list_items;
-use render_summary::summary_lines;
+use render_summary::summary_line;
 
 pub(crate) fn render_datasource_browser_frame(
     frame: &mut ratatui::Frame,
@@ -30,48 +30,41 @@ pub(crate) fn render_datasource_browser_frame(
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(4),
+            Constraint::Length(2),
         ])
         .split(frame.area());
-    let panes = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(44), Constraint::Percentage(56)])
-        .split(outer[1]);
-
-    let header = tui_shell::build_header("Datasource Browser", summary_lines(state));
+    let panes = tui_shell::browser_panes(outer[1], state.focus == PaneFocus::List, 44);
+    let summary = summary_line(state, panes[0].is_empty() || panes[1].is_empty());
+    let header = tui_shell::browser_header(outer[0].width, "Datasource Browser", false, summary);
     frame.render_widget(header, outer[0]);
 
-    let list = List::new(build_list_items(&state.document.items))
-        .block(
-            pane_block(
-                "List",
-                state.focus == PaneFocus::List,
-                Color::LightBlue,
-                Color::Rgb(14, 20, 27),
-            )
-            .title(format!(
-                "List  {} org(s) / {} datasource(s)",
-                state.document.org_count, state.document.datasource_count
-            )),
-        )
-        .highlight_symbol("▌ ")
+    if !panes[0].is_empty() {
+        let list = List::new(build_list_items(
+            &state.document.items,
+            panes[0].width.saturating_sub(4).into(),
+        ))
+        .block(pane_block(
+            "List",
+            state.focus == PaneFocus::List,
+            Color::LightBlue,
+            Color::Rgb(14, 20, 27),
+        ))
+        .highlight_symbol(if state.focus == PaneFocus::List {
+            "▌ "
+        } else {
+            "  "
+        })
         .repeat_highlight_symbol(true)
-        .highlight_style(
-            Style::default()
-                .fg(Color::White)
-                .bg(Color::Blue)
-                .add_modifier(Modifier::BOLD),
-        );
-    frame.render_stateful_widget(list, panes[0], &mut state.list_state);
+        .highlight_style(tui_shell::selection_style(state.focus == PaneFocus::List));
+        frame.render_stateful_widget(list, panes[0], &mut state.list_state);
+    }
+    if !panes[1].is_empty() {
+        render_detail_panel(frame, panes[1], state);
+    }
 
-    render_detail_panel(frame, panes[1], state);
-
-    let footer = tui_shell::build_footer(
-        control_lines(state.pending_delete.is_some(), state.pending_edit.is_some()),
-        state.status.clone(),
-    );
+    let footer = tui_shell::browser_footer(outer[2].width, &controls(state), &state.status);
     frame.render_widget(footer, outer[2]);
 
     if let Some(edit_state) = state.pending_edit.as_ref() {
@@ -155,23 +148,10 @@ mod tests {
     }
 
     #[test]
-    fn summary_lines_surface_focus_and_mode() {
-        let state = BrowserState::new(empty_document());
-        let lines = summary_lines(&state)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[1].contains("Mode"));
-        assert!(lines[1].contains("browse"));
-        assert!(lines[1].contains("Focus"));
-        assert!(lines[1].contains("list"));
-        assert!(lines[1].contains("Row"));
-        assert!(lines[1].contains("-"));
-        assert!(lines[1].contains("Kind"));
-        assert!(lines[1].contains("none"));
-        assert!(lines[1].contains("Search"));
-        assert!(!lines.iter().any(|line| line.contains("default datasource")));
+    fn empty_header_keeps_scope_without_idle_status() {
+        let line = summary_line(&BrowserState::new(empty_document()), true).to_string();
+        assert!(line.contains("Main Org.") && line.contains("Sources 0"));
+        assert!(!line.contains("Search"));
     }
 
     #[test]
@@ -182,15 +162,9 @@ mod tests {
             name: "Prom".to_string(),
             id: 7,
         });
-        let lines = summary_lines(&state)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>();
-        assert_eq!(lines.len(), 2);
-        assert!(lines[1].contains("Mode"));
-        assert!(lines[1].contains("confirm-delete"));
-        assert!(lines[1].contains("Focus"));
-        assert!(lines[1].contains("list"));
+        assert!(summary_line(&state, true)
+            .to_string()
+            .contains("Confirm delete"));
     }
 
     #[test]
@@ -276,29 +250,75 @@ mod tests {
             direction: super::super::datasource_browse_state::SearchDirection::Forward,
             query: "smoke".to_string(),
         });
-        let lines = summary_lines(&state)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>();
-        assert!(lines[1].contains("Row"));
-        assert!(lines[1].contains("2/2"));
-        assert!(lines[1].contains("Kind"));
-        assert!(lines[1].contains("datasource"));
-        assert!(lines[1].contains("Search"));
-        assert!(lines[1].contains("/smoke"));
+        let line = summary_line(&state, false).to_string();
+        assert!(line.contains("datasource 2/2") && line.contains("/smoke"));
+        let mut terminal = Terminal::new(TestBackend::new(100, 28)).unwrap();
+        terminal
+            .draw(|frame| render_datasource_browser_frame(frame, &mut state))
+            .unwrap();
+        let screen = terminal.backend().to_string();
+        assert_eq!(screen.matches("http://prom").count(), 1);
+        assert!(screen.contains("Review") && screen.contains("Esc/q exit"));
     }
 
     #[test]
-    fn control_lines_surface_consistent_focus_cycle_and_exit_labels() {
-        let lines = control_lines(false, false)
-            .into_iter()
-            .map(|line| line.to_string())
-            .collect::<Vec<_>>();
-        assert!(lines[0].contains("next pane"));
-        assert!(lines[1].contains("previous pane"));
-        assert!(lines[1].contains("search"));
-        assert!(lines[2].contains("exit"));
-        assert!(lines[2].contains("Esc/q"));
+    fn compact_details_fit_facts_and_keep_review_warnings_scrollable() {
+        let mut doc = empty_document();
+        doc.datasource_count = 1;
+        doc.items.push(DatasourceBrowseItem {
+            kind: super::super::datasource_browse_support::DatasourceBrowseItemKind::Datasource,
+            depth: 1,
+            id: 1,
+            uid: "ops-db".into(),
+            name: "Operations metrics".into(),
+            datasource_type: "prometheus".into(),
+            access: "proxy".into(),
+            url: "http://example.invalid".into(),
+            is_default: true,
+            org: doc.org.clone(),
+            org_id: doc.org_id.clone(),
+            details: serde_json::from_value(serde_json::json!({"basicAuth": false})).unwrap(),
+            datasource_count: 0,
+        });
+        let mut state = BrowserState::new(doc);
+        let render = |state: &mut BrowserState, width, height| {
+            let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+            terminal
+                .draw(|frame| render_datasource_browser_frame(frame, state))
+                .unwrap();
+            terminal.backend().to_string()
+        };
+        let wide = render(&mut state, 100, 28);
+        assert!(wide.contains("Operations metrics │ prometheus"));
+        let list = render(&mut state, 60, 18);
+        assert!(list.contains("1/1") && list.contains("Tab  details"));
+        state.focus_next_pane();
+        let facts = render(&mut state, 60, 18);
+        assert!(facts.contains("Facts 1/10") && facts.contains("Basic auth"));
+        assert!(facts.contains("↑↓  scroll") && facts.contains("Tab  review"));
+        assert!(facts.contains("No flagged settings") && !facts.contains("REVIEW "));
+        state.document.items[0].details.insert(
+            "secureJsonDataPlaceholders".into(),
+            serde_json::json!({"password": "${secret:ops-password}"}),
+        );
+        state.focus_next_pane();
+        state.scroll_detail_to_end();
+        let review = render(&mut state, 60, 18);
+        assert!(review.contains("Tab  list") && review.contains("Review 4/4"));
+        assert!(review.contains("Secret review required"));
+        assert!(review.contains("Secret blocker status") && review.contains("Esc/q exit"));
+    }
+
+    #[test]
+    fn compact_empty_browser_preserves_exit_and_omits_write_actions() {
+        let mut state = BrowserState::new(empty_document());
+        let mut terminal = Terminal::new(TestBackend::new(60, 18)).unwrap();
+        terminal
+            .draw(|frame| render_datasource_browser_frame(frame, &mut state))
+            .unwrap();
+        let screen = terminal.backend().to_string();
+        assert!(screen.contains("Esc/q exit") && screen.contains("No datasources"));
+        assert!(!screen.contains("delete") && !screen.contains(" edit"));
     }
 
     #[test]

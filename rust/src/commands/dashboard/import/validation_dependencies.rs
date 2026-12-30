@@ -14,6 +14,10 @@ use crate::dashboard::{
 use crate::grafana_api::DashboardResourceClient;
 use crate::sync::preflight::build_sync_preflight_document;
 
+#[cfg(test)]
+#[path = "validation_datasource_scope_tests.rs"]
+mod datasource_scope_tests;
+
 mod dependency_schema {
     pub(super) mod availability {
         pub(crate) const DATASOURCE_UIDS: &str = "datasourceUids";
@@ -331,14 +335,16 @@ fn check_datasource_uids(
             .unwrap_or_default()
             .iter()
             .filter(|item| item.uid == uid);
-        let source = sources.next().filter(|_| sources.next().is_none());
         if let Some(target) = target {
-            let expected = kind.or_else(|| {
-                source
-                    .map(|s| s.datasource_type.as_str())
-                    .filter(|s| !s.is_empty())
-            });
+            let mut source_types = sources
+                .map(|source| source.datasource_type.as_str())
+                .filter(|value| !value.trim().is_empty());
+            let expected = kind.or_else(|| source_types.next());
             if let Some(expected) = expected {
+                if kind.is_none() && source_types.any(|other| other != expected) {
+                    failures.insert(format!("Dashboard {dashboard_uid:?}: datasource UID {uid:?} has conflicting types in the source inventory. Select a single organization export or specify the datasource type in the dashboard."));
+                    continue;
+                }
                 match target
                     .get("type")
                     .and_then(Value::as_str)
@@ -356,6 +362,7 @@ fn check_datasource_uids(
             continue;
         }
         let mut hint = String::new();
+        let source = sources.next().filter(|_| sources.next().is_none());
         if let Some(source) = source.filter(|s| {
             !s.name.is_empty()
                 && !s.datasource_type.is_empty()

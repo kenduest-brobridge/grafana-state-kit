@@ -38,7 +38,7 @@ fn datasource_record_identity(record: &DatasourceImportRecord) -> String {
     }
 }
 
-fn target_evidence_from_datasource(
+pub(super) fn target_evidence_from_datasource(
     datasource: &Map<String, Value>,
 ) -> DatasourceUpdateTargetEvidence {
     DatasourceUpdateTargetEvidence {
@@ -51,11 +51,11 @@ fn target_evidence_from_datasource(
     }
 }
 
-pub(crate) fn fetch_update_target_evidence(
+pub(super) fn fetch_update_target(
     client: &JsonHttpClient,
     target_uid: &str,
     identity: &str,
-) -> Result<DatasourceUpdateTargetEvidence> {
+) -> Result<Map<String, Value>> {
     if target_uid.trim().is_empty() {
         return Err(message(format!(
             "Datasource import update for {identity} requires a live datasource UID."
@@ -66,7 +66,7 @@ pub(crate) fn fetch_update_target_evidence(
             "Datasource import update for {identity} matched UID {target_uid}, but the full target datasource could not be fetched."
         ))
     })?;
-    Ok(target_evidence_from_datasource(&target))
+    Ok(target)
 }
 
 fn build_update_payload(
@@ -90,24 +90,6 @@ fn build_update_payload(
         payload.insert("version".to_string(), Value::Number(version.into()));
     }
     Ok(Value::Object(payload))
-}
-
-pub(crate) fn prepare_datasource_import_plan(
-    client: &JsonHttpClient,
-    records: &[DatasourceImportRecord],
-    live: &[Map<String, Value>],
-    replace_existing: bool,
-    update_existing_only: bool,
-    secret_values: Option<&Map<String, Value>>,
-) -> Result<PreparedDatasourceImportPlan> {
-    prepare_datasource_import_plan_with_target_resolver(
-        records,
-        live,
-        replace_existing,
-        update_existing_only,
-        secret_values,
-        |target_uid, identity| fetch_update_target_evidence(client, target_uid, identity),
-    )
 }
 
 pub(crate) fn prepare_datasource_import_plan_with_target_resolver<F>(

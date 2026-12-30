@@ -130,17 +130,17 @@ pub struct ProjectStatusLiveArgs {
     #[arg(
         long = "token",
         visible_alias = "api-token",
-        help = "Grafana API token. Preferred flag: --token. Falls back to GRAFANA_API_TOKEN."
+        help = "Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history."
     )]
     pub api_token: Option<String>,
     #[arg(
         long = "basic-user",
-        help = "Grafana Basic auth username. Preferred flag: --basic-user. Falls back to GRAFANA_USERNAME."
+        help = "Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead."
     )]
     pub username: Option<String>,
     #[arg(
         long = "basic-password",
-        help = "Grafana Basic auth password. Preferred flag: --basic-password. Falls back to GRAFANA_PASSWORD."
+        help = "Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history."
     )]
     pub password: Option<String>,
     #[arg(

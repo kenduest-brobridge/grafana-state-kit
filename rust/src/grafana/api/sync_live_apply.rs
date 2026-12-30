@@ -24,7 +24,9 @@ impl<'a> SyncLiveClient<'a> {
             operations,
             allow_folder_delete,
             allow_policy_reset,
-            |operation| apply_live_operation_with_client(self, operation),
+            self,
+            |client| client.list_contact_points(),
+            |client, operation| apply_live_operation_with_client(client, operation),
         )
     }
 }

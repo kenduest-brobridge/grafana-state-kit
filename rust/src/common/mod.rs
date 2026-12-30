@@ -10,9 +10,12 @@ mod auth;
 mod diff_document;
 mod error;
 mod import_progress;
+mod import_receipts;
+mod import_recovery;
 mod io;
 mod json_output;
 mod normalize;
+mod recovery;
 #[allow(unused_imports)]
 pub use auth::{env_value, resolve_auth_headers};
 #[allow(unused_imports)]
@@ -24,6 +27,12 @@ pub use error::{
 };
 #[allow(unused_imports)]
 pub(crate) use import_progress::ImportProgress;
+#[allow(unused_imports)]
+pub(crate) use import_receipts::{begin_creation, finish_receipts, record_created};
+#[allow(unused_imports)]
+pub(crate) use import_recovery::{
+    check_import_digest, import_digest, report_import_target, safe_origin, write_recovery_bundle,
+};
 #[allow(unused_imports)]
 pub use io::{
     emit_plain_output, load_json_object_file, should_print_stdout, write_json_file,
@@ -38,6 +47,11 @@ pub use json_output::{
 };
 #[allow(unused_imports)]
 pub(crate) use normalize::{encode_resource_path_segment, sanitize_path_component};
+#[allow(unused_imports)]
+pub(crate) use recovery::{
+    automatic_backup_dir, backup_failure, backup_parent, check_backup_destination,
+    parse_preview_fingerprint, safe_shell_quote, shell_quote,
+};
 
 /// Print one supported column id per line for discoverability-style CLI flags.
 pub fn print_supported_columns(columns: &[&str]) {

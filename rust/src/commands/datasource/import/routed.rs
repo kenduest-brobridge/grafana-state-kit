@@ -61,6 +61,11 @@ pub(crate) fn resolve_export_org_target_plan(
             scope.source_org_id
         )));
     }
+    crate::common::begin_creation(
+        "organization",
+        "new",
+        &format!("source:{}", scope.source_org_id),
+    )?;
     let created = create_org(admin_client, &scope.source_org_name)?;
     let created_org_id =
         org_id_string_from_value(created.get("orgId").or_else(|| created.get("id")));
@@ -199,6 +204,7 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
     let scopes = super::discover_export_org_import_scopes(args)?;
     let mut orgs = Vec::new();
     let mut imports = Vec::new();
+    let mut tokens = Vec::new();
     for scope in scopes {
         let plan = resolve_export_org_target_plan(admin_client, args, &scope)?;
         let datasource_count = load_import_records(&plan.input_dir, args.input_format)?
@@ -213,17 +219,13 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
             "importDir": plan.input_dir.display().to_string(),
         }));
         let preview = if let Some(target_org_id) = plan.target_org_id {
-            let mut scoped_args = args.clone();
-            scoped_args.org_id = Some(target_org_id);
-            scoped_args.use_export_org = false;
-            scoped_args.only_org_id = Vec::new();
-            scoped_args.create_missing_orgs = false;
-            scoped_args.input_dir = Some(plan.input_dir.clone());
+            let scoped_args = super::scoped_args(args, target_org_id, plan.input_dir.clone());
             let scoped_client = build_http_client_for_org_from_api(&admin_api, target_org_id)?;
-            build_datasource_import_dry_run_json_value(&collect_datasource_import_dry_run_report(
-                &scoped_client,
-                &scoped_args,
-            )?)
+            let report = collect_datasource_import_dry_run_report(&scoped_client, &scoped_args)?;
+            if let Some(token) = &report.if_match {
+                tokens.push(token.clone());
+            }
+            build_datasource_import_dry_run_json_value(&report)
         } else {
             json!({
                 "mode": describe_datasource_import_mode(args.replace_existing, args.update_existing_only),
@@ -270,7 +272,9 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
         "wouldCreateOrgCount": orgs.iter().filter(|entry| entry.get("orgAction") == Some(&Value::String("would-create".to_string()))).count(),
         "datasourceCount": imports.iter().filter_map(|entry| entry.get("summary").and_then(|summary| summary.get("datasourceCount")).and_then(Value::as_i64)).sum::<i64>(),
     });
+    let token = super::recovery::routed_digest(args, &tokens, imports.len())?;
     render_json_value(&json!({
+        "ifMatch": token,
         "kind": "grafana-util-datasource-import-dry-run-routed",
         "schemaVersion": 1,
         "toolVersion": tool_version(),

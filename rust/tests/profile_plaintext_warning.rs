@@ -27,7 +27,7 @@ fn warns_only_when_a_credential_is_stored_in_plaintext() {
             "admin",
             "--basic-password",
             "test-password",
-            "--replace-existing",
+            "--overwrite",
             "--store-secret",
             "file",
         ],
@@ -50,22 +50,28 @@ fn warns_only_when_a_credential_is_stored_in_plaintext() {
     }
     let duplicate = add(&config, &["--token", "test-token"]);
     assert!(!duplicate.status.success());
+    assert!(String::from_utf8_lossy(&duplicate.stderr).contains("--overwrite"));
     assert!(!String::from_utf8_lossy(&duplicate.stderr).contains("plaintext"));
+    let legacy = add(
+        &config,
+        &["--token-env", "TEST_TOKEN", "--replace-existing"],
+    );
+    assert!(!legacy.status.success());
     for args in [
-        vec!["--token-env", "TEST_TOKEN", "--replace-existing"],
+        vec!["--token-env", "TEST_TOKEN", "--overwrite"],
         vec![
             "--basic-user",
             "admin",
             "--password-env",
             "TEST_PASSWORD",
-            "--replace-existing",
+            "--overwrite",
         ],
         vec![
             "--token",
             "test-token",
             "--store-secret",
             "encrypted-file",
-            "--replace-existing",
+            "--overwrite",
         ],
     ] {
         let output = add(&config, &args);

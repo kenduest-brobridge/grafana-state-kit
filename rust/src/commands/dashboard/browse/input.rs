@@ -82,6 +82,17 @@ where
     }
 
     match key.code {
+        KeyCode::Up | KeyCode::Down | KeyCode::Home | KeyCode::End
+            if state.pending_delete.is_some() =>
+        {
+            state.move_detail_scroll(match key.code {
+                KeyCode::Home => isize::MIN,
+                KeyCode::End => isize::MAX,
+                KeyCode::Up => -1,
+                _ => 1,
+            });
+            Ok(BrowserLoopAction::Continue)
+        }
         KeyCode::BackTab if state.pending_delete.is_none() => {
             state.focus_previous_pane();
             state.status = format!("Focused {} pane.", state.focus_label());

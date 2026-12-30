@@ -87,6 +87,8 @@ fn footer_hints_change_for_review_and_confirmation() {
     assert!(review.contains("n/N repeat"));
     assert!(review.contains("Enter confirm"));
     assert!(review.contains("Esc cancel"));
+    assert!(review.contains("Space toggle"));
+    state.toggle_selected();
 
     assert_eq!(
         state.request_confirmation(),
@@ -99,6 +101,7 @@ fn footer_hints_change_for_review_and_confirmation() {
 fn confirmation_and_cancel_are_distinct_terminal_outcomes() {
     let mut confirmed =
         ResourceV2InteractiveState::new(vec![row("latency", ResourceV2ReviewAction::Update)]);
+    confirmed.toggle_selected();
     confirmed.request_confirmation();
     assert_eq!(
         confirmed.confirm(),
@@ -114,6 +117,7 @@ fn confirmation_and_cancel_are_distinct_terminal_outcomes() {
 fn confirmation_choice_returns_a_terminal_cancel_outcome() {
     let mut state =
         ResourceV2InteractiveState::new(vec![row("latency", ResourceV2ReviewAction::Update)]);
+    state.toggle_selected();
     state.request_confirmation();
 
     assert_eq!(
@@ -132,6 +136,7 @@ fn dry_run_confirmation_keeps_non_mutating_review_rows() {
         true,
     );
 
+    state.toggle_select_all();
     assert_eq!(
         state.request_confirmation(),
         ResourceV2InteractiveAction::Continue
@@ -143,6 +148,46 @@ fn dry_run_confirmation_keeps_non_mutating_review_rows() {
             PathBuf::from("objects/blocked.json"),
         ])
     );
+}
+
+#[test]
+fn interactive_v2_requires_selection_and_invalidates_stale_confirmation() {
+    use ResourceV2InteractiveAction::{Confirm, Continue};
+    use ResourceV2ReviewAction::{Blocked, Create, NoChange, Skip, Update};
+    let mut state = ResourceV2InteractiveState::new(vec![
+        row("cpu", Update),
+        row("memory", Create),
+        row("locked", Blocked),
+        row("unchanged", NoChange),
+        row("missing", Skip),
+    ]);
+    state.request_confirmation();
+    assert_eq!(state.confirm(), Continue);
+    state.toggle_selected();
+    state.request_confirmation();
+    state.toggle_selected();
+    assert_eq!(state.confirm(), Continue);
+    assert!(state.search("memory"));
+    state.toggle_selected();
+    assert!(state.search("locked"));
+    state.toggle_selected();
+    state.request_confirmation();
+    assert_eq!(
+        state.confirm(),
+        Confirm(vec![PathBuf::from("objects/memory.json")])
+    );
+    state.toggle_select_all();
+    state.request_confirmation();
+    assert_eq!(
+        state.confirm(),
+        Confirm(vec![
+            PathBuf::from("objects/cpu.json"),
+            PathBuf::from("objects/memory.json")
+        ])
+    );
+    state.toggle_select_all();
+    state.request_confirmation();
+    assert_eq!(state.confirm(), Continue);
 }
 
 #[test]

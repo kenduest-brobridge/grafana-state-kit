@@ -166,7 +166,12 @@ pub(crate) fn discover_export_org_import_scopes(
         if !selected_org_ids.is_empty() && !selected_org_ids.contains(&scope.source_org_id) {
             continue;
         }
-        matched_source_org_ids.insert(scope.source_org_id);
+        if !matched_source_org_ids.insert(scope.source_org_id) {
+            return Err(message(format!(
+                "Duplicate datasource export scope for orgId {}.",
+                scope.source_org_id
+            )));
+        }
         scopes.push(scope);
     }
     scopes.sort_by_key(|scope| scope.source_org_id);

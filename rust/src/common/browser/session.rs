@@ -9,9 +9,8 @@ pub(crate) use crate::interactive_browser_detail::{
 };
 #[cfg(feature = "tui")]
 pub(crate) use crate::interactive_browser_detail::{
-    browser_detail_info_line, browser_detail_info_lines, browser_detail_info_lines_with,
-    browser_review_empty_line, browser_review_info_lines, browser_wrapped_labeled_detail_lines,
-    wrap_text_chunks,
+    browser_detail_info_line, browser_detail_info_lines, browser_review_empty_line,
+    browser_review_info_lines, browser_wrapped_labeled_detail_lines, wrap_text_chunks,
 };
 
 #[path = "session/model.rs"]

@@ -7,7 +7,7 @@ use super::super::render::{
     ImportDryRunReport,
 };
 
-pub(super) fn render_dry_run_report(
+pub(in crate::dashboard::import) fn render_dry_run_report(
     mut report: ImportDryRunReport,
     args: &ImportArgs,
     source: Option<&std::path::Path>,
@@ -31,17 +31,7 @@ pub(super) fn render_dry_run_report(
     let (target_warning_count, target_blocked_count) =
         target_review_counts(&report.dashboard_records);
     if args.json {
-        print!(
-            "{}",
-            render_import_dry_run_json(
-                &report.mode,
-                &report.folder_statuses,
-                &report.dashboard_records,
-                &report.input_dir,
-                report.skipped_missing_count,
-                report.skipped_folder_mismatch_count,
-            )?
-        );
+        print!("{}", render_import_dry_run_json(report, token.as_deref())?);
     } else {
         folder_inventory_status_output_lines(
             &report.folder_statuses,
@@ -80,6 +70,7 @@ pub(super) fn render_dry_run_report(
     {
         super::super::replay::suggest(original, token);
     }
+    super::super::replay::suggest_missing(original, args, report.skipped_missing_count);
     Ok(report.dashboard_records.len())
 }
 
@@ -142,14 +133,12 @@ fn render_summary_line(
     target_warning_count: usize,
     target_blocked_count: usize,
 ) {
-    let unchanged = report
-        .dashboard_records
-        .iter()
-        .filter(|row| row[2] == "no_change")
-        .count();
-    if unchanged > 0 {
-        println!("Dry-run no_change={unchanged}");
-    }
+    println!(
+        "{}",
+        super::super::render::preview_counts(
+            report.dashboard_records.iter().map(|row| row[2].as_str())
+        )
+    );
     if args.update_existing_only
         && report.skipped_missing_count > 0
         && report.skipped_folder_mismatch_count > 0

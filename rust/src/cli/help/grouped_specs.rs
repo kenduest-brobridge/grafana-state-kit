@@ -1,5 +1,7 @@
 use super::grouped::{GroupedHelpRow, GroupedHelpSection, GroupedHelpSpec};
 
+const ALERT_RECOVERY_PREVIEW: &str = "  grafana-util alert restore ./before --profile dev";
+
 macro_rules! row {
     ($name:literal, $summary:literal) => {
         GroupedHelpRow {
@@ -60,7 +62,7 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                     "datasource",
                     "Browse, list, change, export, import, and diff datasources."
                 ),
-                row!("alert", "List rules, compare exports or preview alert changes."),
+                row!("alert", "List rules, compare exports or restore backups."),
                 row!(
                     "access",
                     "Manage users, orgs, teams, service accounts, and tokens."
@@ -83,6 +85,9 @@ pub(crate) const UNIFIED_ROOT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         "  grafana-util config profile add dev --url http://localhost:3000 --token-env GRAFANA_API_TOKEN",
         "  grafana-util dashboard list --profile dev",
         "  grafana-util alert list --profile dev",
+        "",
+        "Preview alert recovery from a backup:",
+        ALERT_RECOVERY_PREVIEW,
         "",
         "More help:",
         "  grafana-util <COMMAND> --help",
@@ -116,7 +121,7 @@ pub(crate) const DASHBOARD_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 ),
                 row!(
                     "import",
-                    "Import from PATH. Add --dry-run to preview without writing."
+                    "Preview from PATH. Write with --yes or --overwrite."
                 ),
                 row!(
                     "restore",
@@ -206,7 +211,10 @@ pub(crate) const STATUS_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
             "Staged Review",
             [
                 row!("staged", "Check local staged files before apply workflows."),
-                row!("overview", "Open a staged overview with `overview staged`."),
+                row!(
+                    "overview",
+                    "Summarize local files with `overview --dashboard-export-dir DIR`."
+                ),
             ]
         ),
         GROUP_OPTIONS,
@@ -281,7 +289,7 @@ pub(crate) const DATASOURCE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("export", "Back up datasource inventory."),
                 row!(
                     "import",
-                    "Import from PATH. Add --dry-run to preview without writing."
+                    "Preview from PATH. Write with --yes or --overwrite."
                 ),
                 row!("diff", "Compare local datasource exports against Grafana."),
                 row!("plan", "Preview datasource changes against live Grafana."),
@@ -356,7 +364,7 @@ pub(crate) const WORKSPACE_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("apply", "Write the saved plan to Grafana with --live FILE."),
                 row!(
                     "import-resource",
-                    "Preview one variable or rule. Add --apply to write."
+                    "Preview one variable or rule. Add --yes to write."
                 ),
             ]
         ),
@@ -404,8 +412,9 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
                 row!("export", "Export alerting resources."),
                 row!(
                     "import",
-                    "Import from PATH. Add --dry-run to preview without writing."
+                    "Preview from PATH. Write with --yes or --overwrite."
                 ),
+                row!("restore", "Restore existing alert resources from a backup."),
                 row!("diff", "Compare local alert files against Grafana."),
             ]
         ),
@@ -442,6 +451,9 @@ pub(crate) const ALERT_HELP_SPEC: GroupedHelpSpec = GroupedHelpSpec {
         COLOR_GROUP_OPTIONS,
     ],
     footer: &[
+        "Preview recovery on the original target:",
+        ALERT_RECOVERY_PREVIEW,
+        "",
         "More help:",
         "  grafana-util alert <COMMAND> --help",
         "  grafana-util alert --help-full",

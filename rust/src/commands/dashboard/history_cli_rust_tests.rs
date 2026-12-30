@@ -127,20 +127,21 @@ fn dashboard_history_list_document_collects_recent_versions() {
 }
 
 #[test]
-fn dashboard_history_restore_requires_yes_without_dry_run() {
+fn dashboard_history_restore_defaults_to_read_only_without_yes() {
     let args = HistoryRestoreArgs {
         common: make_history_common_args(),
         dashboard_uid: "cpu-main".to_string(),
         version: Some(17),
         if_current_version: None,
         prompt: false,
+        json: false,
         dry_run: false,
         output_format: HistoryOutputFormat::Text,
         message: None,
         yes: false,
     };
 
-    let error = run_dashboard_history_restore(
+    run_dashboard_history_restore(
         |method, path, _params, _payload| match (method.clone(), path) {
             (Method::GET, "/api/dashboards/uid/cpu-main") => Ok(Some(json!({
                 "dashboard": {"uid": "cpu-main", "title": "CPU Main", "version": 21},
@@ -155,9 +156,7 @@ fn dashboard_history_restore_requires_yes_without_dry_run() {
         },
         &args,
     )
-    .unwrap_err();
-
-    assert!(error.to_string().contains("requires --yes"));
+    .unwrap();
 }
 
 #[test]
@@ -173,6 +172,7 @@ fn dashboard_history_restore_rejects_invalid_history_payloads() {
             version: Some(17),
             if_current_version: None,
             prompt: false,
+            json: false,
             dry_run: false,
             output_format: HistoryOutputFormat::Json,
             message: None,
@@ -216,6 +216,7 @@ fn dashboard_history_restore_requires_positive_live_identity_for_writes() {
             version: Some(17),
             if_current_version: None,
             prompt: false,
+            json: false,
             dry_run,
             output_format: HistoryOutputFormat::Json,
             message: None,
@@ -256,6 +257,7 @@ fn dashboard_history_restore_rejects_invalid_identity_on_second_read() {
             version: Some(17),
             if_current_version: None,
             prompt: false,
+            json: false,
             dry_run: false,
             output_format: HistoryOutputFormat::Json,
             message: None,
@@ -303,6 +305,7 @@ fn dashboard_history_restore_checks_expected_current_version() {
             version: Some(17),
             if_current_version: Some(expected),
             prompt: false,
+            json: false,
             dry_run,
             output_format: HistoryOutputFormat::Json,
             message: None,
@@ -347,6 +350,7 @@ fn dashboard_history_restore_refuses_target_changed_since_preview() {
             version: Some(17),
             if_current_version: if recreated { None } else { Some(21) },
             prompt: false,
+            json: false,
             dry_run: false,
             output_format: HistoryOutputFormat::Json,
             message: None,
@@ -387,6 +391,7 @@ fn dashboard_history_restore_rejects_malformed_folder_before_writing() {
             version: Some(17),
             if_current_version: None,
             prompt: false,
+            json: false,
             dry_run: false,
             output_format: HistoryOutputFormat::Json,
             message: None,
@@ -439,6 +444,7 @@ fn dashboard_history_restore_rejects_source_owned_targets_without_writes() {
                 version: Some(17),
                 if_current_version: None,
                 prompt: false,
+                json: false,
                 dry_run,
                 output_format: HistoryOutputFormat::Json,
                 message: None,

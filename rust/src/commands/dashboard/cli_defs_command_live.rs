@@ -187,9 +187,8 @@ pub struct CloneFolderArgs {
     )]
     pub title_suffix: Option<String>,
     #[arg(
-        long,
-        default_value_t = false,
-        help = "Overwrite existing target dashboard UIDs instead of blocking the clone."
+        long = "overwrite",
+        help = "Write the clone and overwrite existing target dashboard UIDs. Add --dry-run to preview."
     )]
     pub replace_existing: bool,
     #[arg(
@@ -201,7 +200,7 @@ pub struct CloneFolderArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Acknowledge the live folder clone. Required unless --dry-run is set."
+        help = "Write the folder clone. Optional with --overwrite."
     )]
     pub yes: bool,
     #[arg(
@@ -443,12 +442,12 @@ pub struct DiffArgs {
     #[arg(
         long,
         value_parser = super::cli_defs_command_local::parse_dashboard_import_input_format,
-        help = "Use raw for Classic backups (default), auto to detect an input lane, provisioning for Grafana file-provisioning artifacts, or resource-v2 for native dashboards. Single files are detected automatically."
+        help = "Detect files and directories as in dashboard import (auto, default). Choose raw for Classic, provisioning for Grafana file-provisioning artifacts, or resource-v2 for native dashboards."
     )]
     pub input_format: Option<super::DashboardImportInputFormat>,
     #[arg(
         long,
-        help = "Target namespace for resource-v2 dashboards (default: default)."
+        help = "Override the target namespace for resource-v2 dashboards. Auto uses the input namespace when present, otherwise default."
     )]
     pub resource_namespace: Option<String>,
     #[arg(
@@ -474,9 +473,16 @@ pub struct DiffArgs {
     )]
     pub context_lines: usize,
     #[arg(
+        long,
+        conflicts_with = "output_format",
+        help = "Shortcut for --output-format json."
+    )]
+    pub json: bool,
+    #[arg(
         long = "output-format",
         value_enum,
         default_value_t = DiffOutputFormat::Text,
+        default_value_if("json", "true", "json"),
         help = "Render diff output as text or json."
     )]
     pub output_format: DiffOutputFormat,

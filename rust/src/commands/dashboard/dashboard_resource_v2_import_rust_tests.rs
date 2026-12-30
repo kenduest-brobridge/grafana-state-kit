@@ -40,6 +40,7 @@ fn spawn_resource_v2_server(
             let mut buffer = [0_u8; 4096];
             loop {
                 let count = stream.read(&mut buffer).unwrap();
+                assert_ne!(count, 0, "client closed before sending a complete request");
                 request.extend_from_slice(&buffer[..count]);
                 let Some(header_end) = request.windows(4).position(|part| part == b"\r\n\r\n")
                 else {
@@ -90,9 +91,48 @@ fn parse_resource_v2_import(extra: &[&str]) -> super::ImportArgs {
 }
 
 #[test]
+fn missing_only_v2_creates_only_absent_names_and_skips_concurrent_creation() {
+    let temp = tempdir().unwrap();
+    for name in ["existing", "late", "new"] {
+        write_resource(&temp.path().join(format!("{name}.json")), name);
+    }
+    let mut args = parse_resource_v2_import(&["--missing-only", "--yes"]);
+    args.input_dir = temp.path().into();
+    let mut late_reads = 0;
+    let mut writes = Vec::new();
+    let count = import_dashboards_with_request(
+        |method, path, _, body| {
+            if method == reqwest::Method::POST {
+                assert!(path.ends_with("/dashboards"));
+                let payload = body.unwrap();
+                writes.push(payload["metadata"]["name"].clone());
+                return Ok(Some(payload.clone()));
+            }
+            assert_eq!(method, reqwest::Method::GET);
+            if path.ends_with("/dashboards") {
+                return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+            }
+            let name = path.rsplit('/').next().unwrap();
+            if name == "late" {
+                late_reads += 1;
+            }
+            if name == "existing" || (name == "late" && late_reads == 2) {
+                return Ok(Some(json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard",
+                    "metadata":{"name":name,"namespace":"default","resourceVersion":"7","annotations":{"grafana.app/managerId":"managed"}},
+                    "spec":{"title":"live","elements":{}}})));
+            }
+            Err(crate::common::api_response(404, path, "missing"))
+        },
+        &args,
+    ).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(writes, [json!("new")]);
+}
+
+#[test]
 fn v2_stale_fingerprint_rejects_update_without_put() {
     let temp = tempdir().unwrap();
-    let mut args = parse_resource_v2_import(&["--replace-existing", "--if-match", &"0".repeat(64)]);
+    let mut args = parse_resource_v2_import(&["--overwrite", "--if-match", &"0".repeat(64)]);
     args.input_dir = temp.path().into();
     let mut dashboard = json!({"kind":"Dashboard","apiVersion":"dashboard.grafana.app/v2",
         "metadata":{"name":"cpu","namespace":"default","resourceVersion":"8","uid":"abc"},
@@ -257,21 +297,23 @@ fn parser_preserves_explicit_classic_import_mode() {
 }
 
 #[test]
-fn output_format_requires_dry_run_at_parser_and_runtime_boundaries() {
+fn output_format_is_preview_only_at_parser_and_runtime_boundaries() {
     let parser_error = DashboardCliArgs::try_parse_from([
         "grafana-util",
         "import",
         "--input-dir",
         "./raw",
+        "--yes",
         "--output-format",
         "json",
     ])
     .unwrap_err()
     .to_string();
-    assert!(parser_error.contains("--dry-run"), "{parser_error}");
+    assert!(parser_error.contains("--yes"), "{parser_error}");
 
     let mut args = parse_resource_v2_import(&["--dry-run", "--output-format", "json"]);
     args.dry_run = false;
+    args.yes = true;
     let mut requested = false;
     let runtime_error = import_dashboards_with_request(
         |_, _, _, _| {
@@ -766,7 +808,7 @@ fn migration_library_checks_preserve_errors_and_cache_verified_panels_only() {
 fn resource_v2_item_rejects_managed_writes_without_exposing_identity() {
     let temp = tempdir().unwrap();
     write_resource(&temp.path().join("cpu.json"), "cpu");
-    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    let mut args = parse_resource_v2_import(&["--overwrite"]);
     args.input_dir = temp.path().to_path_buf();
     for (annotations, ownership) in [
         (
@@ -809,7 +851,7 @@ fn resource_v2_item_rejects_managed_writes_without_exposing_identity() {
 fn resource_v2_item_read_errors_and_missing_update_version_stop_review_and_apply() {
     let temp = tempdir().unwrap();
     write_resource(&temp.path().join("cpu.json"), "cpu");
-    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    let mut args = parse_resource_v2_import(&["--overwrite"]);
     args.input_dir = temp.path().to_path_buf();
     for dry_run in [true, false] {
         args.dry_run = dry_run;
@@ -876,7 +918,7 @@ fn v2_unrestorable_backup_stops_before_put() {
     let input = temp.path().join("input");
     fs::create_dir(&input).unwrap();
     write_resource(&input.join("cpu.json"), "cpu");
-    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    let mut args = parse_resource_v2_import(&["--overwrite"]);
     args.input_dir = input;
     let destination = temp.path().join("before");
     args.backup_dir = Some(destination.clone());
@@ -894,11 +936,31 @@ fn v2_unrestorable_backup_stops_before_put() {
 }
 
 #[test]
+fn resource_v2_no_change_does_not_publish_an_automatic_backup() {
+    let temp = tempdir().unwrap();
+    let mut args = parse_resource_v2_import(&["--overwrite", "--yes"]);
+    args.input_dir = temp.path().join("input");
+    write_resource(&args.input_dir.join("cpu.json"), "cpu");
+    super::import::select_destination(&mut args).unwrap();
+    let backup = args.backup_dir.as_ref().unwrap();
+    import_dashboards_with_request(|method,path,_,_| {
+        assert_eq!(method, reqwest::Method::GET);
+        if path.ends_with("/dashboards") {
+            return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+        }
+        Ok(Some(json!({"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard",
+            "metadata":{"name":"cpu","namespace":"default","resourceVersion":"7"},
+            "spec":{"title":"cpu","elements":{}}})))
+    }, &args).unwrap();
+    assert!(!backup.exists());
+}
+
+#[test]
 fn resource_v2_item_update_writes_reviewed_spec_with_live_version() {
     let temp = tempdir().unwrap();
     let destination = tempdir().unwrap();
     write_resource(&temp.path().join("cpu.json"), "cpu");
-    let mut args = parse_resource_v2_import(&["--replace-existing"]);
+    let mut args = parse_resource_v2_import(&["--overwrite"]);
     args.backup_dir = Some(destination.path().join("before"));
     args.input_dir = temp.path().to_path_buf();
     for dry_run in [true, false] {
@@ -1129,18 +1191,87 @@ fn resource_v2_live_create_uses_v2_collection_only() {
 }
 
 #[test]
+fn direct_v2_overwrite_rejects_drift_without_a_preview_token() {
+    let temp = tempdir().unwrap();
+    write_resource(&temp.path().join("cpu.json"), "cpu");
+    let mut args = parse_resource_v2_import(&["--overwrite"]);
+    args.input_dir = temp.path().into();
+    let mut reads = 0;
+    let error = import_dashboards_with_request(
+        |method, path, _, _| {
+            assert_eq!(method, reqwest::Method::GET);
+            if path.ends_with("/dashboards") {
+                return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+            }
+            assert!(path.ends_with("/dashboards/cpu"));
+            reads += 1;
+            Ok(Some(json!({
+                "kind":"Dashboard","apiVersion":"dashboard.grafana.app/v2",
+                "metadata":{"name":"cpu","namespace":"default","resourceVersion":reads.to_string()},
+                "spec":{"title":"Old","elements":{}}
+            })))
+        },
+        &args,
+    )
+    .unwrap_err();
+    assert_eq!(reads, 2);
+    assert!(
+        error.to_string().contains("changed after review"),
+        "{error}"
+    );
+}
+
+#[test]
+fn classic_client_creates_missing_folder_once_before_caching_it() {
+    use super::import::lookup::{ensure_folder_inventory_entry_with_client, ImportLookupCache};
+    let (base_url, requests, handle) = spawn_resource_v2_server(vec![
+        ("404 Not Found", r#"{"message":"missing"}"#),
+        ("200 OK", r#"{"uid":"ops","title":"Ops"}"#),
+    ]);
+    let client = crate::http::JsonHttpClient::new(crate::http::JsonHttpClientConfig {
+        base_url,
+        headers: Vec::new(),
+        timeout_secs: 5,
+        verify_ssl: false,
+    })
+    .unwrap();
+    let dashboard = crate::grafana_api::DashboardResourceClient::new(&client);
+    let mut cache = ImportLookupCache::default();
+    let folders = std::collections::BTreeMap::from([(
+        "ops".into(),
+        super::FolderInventoryItem {
+            uid: "ops".into(),
+            title: "Ops".into(),
+            path: "Ops".into(),
+            parent_uid: None,
+            org: String::new(),
+            org_id: "1".into(),
+        },
+    )]);
+    for _ in 0..2 {
+        ensure_folder_inventory_entry_with_client(&dashboard, &mut cache, &folders, "ops").unwrap();
+    }
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    handle.join().unwrap();
+    let requests = requests.lock().unwrap();
+    assert!(requests[0].starts_with("GET /api/folders/ops "));
+    assert!(requests[1].starts_with("POST /api/folders "));
+    assert!(requests[1].contains(r#""uid":"ops""#));
+}
+
+#[test]
 fn production_client_entrypoint_routes_resource_v2_to_native_api() {
     let temp = tempdir().unwrap();
     write_resource(&temp.path().join("cpu.json"), "cpu");
-    let args = match DashboardCliArgs::try_parse_from([
+    let args = match super::parse_cli_from([
         "grafana-util",
         "import",
+        "--yes",
         "--input-dir",
         temp.path().to_str().unwrap(),
         "--input-format",
         "resource-v2",
     ])
-    .unwrap()
     .command
     {
         DashboardCommand::Import(args) => args,
@@ -1166,15 +1297,56 @@ fn production_client_entrypoint_routes_resource_v2_to_native_api() {
     .unwrap();
 
     assert_eq!(import_dashboards_with_client(&client, &args).unwrap(), 1);
+    // A preview makes fewer requests. Fail before waiting for a missing write.
+    assert_eq!(requests.lock().unwrap().len(), 3);
     handle.join().unwrap();
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 3);
+    assert!(requests[2].starts_with("POST "));
     assert!(requests
         .iter()
         .all(|request| request.contains("/apis/dashboard.grafana.app/v2/")));
     assert!(requests
         .iter()
         .all(|request| !request.contains("/api/dashboards/db")));
+}
+
+#[test]
+fn interrupted_v2_import_reports_only_writes_and_marks_timeout_unconfirmed() {
+    let temp = tempdir().unwrap();
+    for name in ["already-there", "alpha", "bravo", "charlie"] {
+        write_resource(&temp.path().join(format!("{name}.json")), name);
+    }
+    let mut args = parse_resource_v2_import(&["--missing-only", "--yes"]);
+    args.input_dir = temp.path().into();
+    let mut attempts = Vec::new();
+    let error = import_dashboards_with_request(
+        |method, path, _, payload| {
+            if method == reqwest::Method::GET {
+                if path.ends_with("/dashboards") {
+                    return Ok(Some(json!({"kind":"DashboardList","apiVersion":"dashboard.grafana.app/v2","metadata":{},"items":[]})));
+                }
+                if path.ends_with("/already-there") {
+                    return Ok(Some(json!({"kind":"Dashboard","apiVersion":"dashboard.grafana.app/v2",
+                        "metadata":{"name":"already-there","namespace":"default"},"spec":{"title":"old","elements":{}}})));
+                }
+                return Err(crate::common::api_response(404, path, "missing"));
+            }
+            assert_eq!(method, reqwest::Method::POST);
+            let name = payload.unwrap()["metadata"]["name"].as_str().unwrap();
+            attempts.push(name.to_owned());
+            if name == "bravo" {
+                return Err(crate::common::message("write timeout"));
+            }
+            Ok(payload.cloned())
+        },
+        &args,
+    ).unwrap_err().to_string();
+    assert_eq!(attempts, ["alpha", "bravo"]);
+    assert!(
+        error.contains("completed=[alpha]; unconfirmed=bravo; not-attempted=[charlie]"),
+        "{error}"
+    );
+    assert!(!error.contains("already-there"));
 }
 
 #[test]

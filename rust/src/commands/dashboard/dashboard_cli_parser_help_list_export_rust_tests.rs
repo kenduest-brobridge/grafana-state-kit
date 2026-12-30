@@ -462,7 +462,8 @@ fn export_help_keeps_option_summaries_short() {
 #[test]
 fn history_restore_help_uses_operator_facing_summary() {
     let help = render_dashboard_history_subcommand_help("restore");
-    assert!(help.contains("Restore a previous live dashboard revision from Grafana history."));
+    assert!(help.contains("Preview a previous live dashboard revision."));
+    assert!(help.contains("Use --yes to restore it."));
     assert!(!help.contains("new latest revision entry on the same dashboard"));
 }
 
@@ -495,8 +496,9 @@ fn import_help_explains_common_operator_flags() {
     let help = render_dashboard_subcommand_help("import");
     assert!(help.contains("single-org backup root or select raw/"));
     assert!(help.contains("folder missing/match/mismatch state"));
-    assert!(help.contains("skipped/blocked"));
-    assert!(help.contains("folder check is also shown in table form"));
+    assert!(help.contains("Add --dry-run to preview without writing"));
+    assert!(help.contains("Optional with --overwrite unless creating organizations"));
+    assert!(help.contains("default without --overwrite or --yes"));
     assert!(help.contains("source raw folder path matches"));
     assert!(help.contains("--org-id"));
     assert!(help.contains("--use-export-org"));

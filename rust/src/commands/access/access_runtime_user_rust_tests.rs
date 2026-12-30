@@ -202,6 +202,8 @@ fn user_import_rejects_kind_mismatch_and_future_version_bundle_contract() {
         run_id: None,
         scope: Scope::Global,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: false,
@@ -291,6 +293,8 @@ fn user_import_with_request_dry_run_reports_global_profile_and_admin_drift() {
         run_id: None,
         scope: Scope::Global,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: false,
@@ -307,6 +311,7 @@ fn user_import_with_request_dry_run_reports_global_profile_and_admin_drift() {
                 payload.cloned(),
             ));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/users") => Ok(Some(json!([
                     {"id": 7, "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer", "isGrafanaAdmin": false}
                 ]))),
@@ -344,6 +349,7 @@ fn user_import_rejects_external_profile_update_before_apply() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = UserImportArgs {
         common: make_basic_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -352,6 +358,8 @@ fn user_import_rejects_external_profile_update_before_apply() {
         run_id: None,
         scope: Scope::Global,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -360,6 +368,7 @@ fn user_import_rejects_external_profile_update_before_apply() {
     };
     let error = import_users_with_request(
         |method, path, _params, _payload| match (method, path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
             (Method::GET, "/api/users") => Ok(Some(json!([
                 {"id": 7, "login": "alice", "email": "alice@example.com", "name": "Alice", "isExternal": true}
             ]))),
@@ -395,6 +404,8 @@ fn user_import_dry_run_blocks_externally_synced_org_role_update() {
         run_id: None,
         scope: Scope::Org,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: true,
         json: false,
@@ -406,6 +417,7 @@ fn user_import_dry_run_blocks_externally_synced_org_role_update() {
         |method, path, _params, payload| {
             calls.push((method.to_string(), path.to_string(), payload.cloned()));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/org/users") => Ok(Some(json!([
                     {"userId": 7, "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer", "isExternallySynced": true, "authLabels": ["LDAP"]}
                 ]))),
@@ -648,6 +660,8 @@ fn user_import_with_request_dry_run_json_reports_global_summary_and_rows() {
         run_id: None,
         scope: Scope::Global,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: true,
@@ -657,6 +671,7 @@ fn user_import_with_request_dry_run_json_reports_global_summary_and_rows() {
 
     let result = import_users_with_request(
         |method, path, _params, _payload| match (method, path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
             (Method::GET, "/api/users") => Ok(Some(json!([
                 {"id": 7, "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer", "isGrafanaAdmin": false}
             ]))),
@@ -671,6 +686,8 @@ fn user_import_with_request_dry_run_json_reports_global_summary_and_rows() {
 
 #[test]
 fn user_import_with_request_updates_existing_global_user() {
+    let mut name = "Alice";
+    let mut role = "Viewer";
     let temp_dir = tempdir().unwrap();
     fs::write(
         temp_dir.path().join("users.json"),
@@ -684,6 +701,7 @@ fn user_import_with_request_updates_existing_global_user() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = UserImportArgs {
         common: make_basic_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -692,6 +710,8 @@ fn user_import_with_request_updates_existing_global_user() {
         run_id: None,
         scope: Scope::Global,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -708,11 +728,18 @@ fn user_import_with_request_updates_existing_global_user() {
                 payload.cloned(),
             ));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/users") => Ok(Some(json!([
-                    {"id": 7, "login": "alice", "email": "alice@example.com", "name": "Alice", "role": "Viewer", "isGrafanaAdmin": false}
+                    {"id": 7, "login": "alice", "email": "alice@example.com", "name": name, "role": role, "isGrafanaAdmin": false}
                 ]))),
-                (Method::PUT, "/api/users/7") => Ok(Some(json!({"message": "ok"}))),
-                (Method::PATCH, "/api/org/users/7") => Ok(Some(json!({"message": "ok"}))),
+                (Method::PUT, "/api/users/7") => {
+                    name = "Alice Two";
+                    Ok(Some(json!({"message": "ok"})))
+                }
+                (Method::PATCH, "/api/org/users/7") => {
+                    role = "Editor";
+                    Ok(Some(json!({"message": "ok"})))
+                }
                 (Method::PUT, "/api/admin/users/7/permissions") => Ok(Some(json!({"message": "ok"}))),
                 _ => panic!("unexpected path {path}"),
             }
@@ -759,6 +786,7 @@ fn user_import_with_request_creates_missing_global_user_when_password_present() 
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = UserImportArgs {
         common: make_basic_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -767,6 +795,8 @@ fn user_import_with_request_creates_missing_global_user_when_password_present() 
         run_id: None,
         scope: Scope::Global,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -783,6 +813,7 @@ fn user_import_with_request_creates_missing_global_user_when_password_present() 
                 payload.cloned(),
             ));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
                 (Method::GET, "/api/users") => Ok(Some(json!([]))),
                 (Method::POST, "/api/admin/users") => Ok(Some(json!({"id": 7}))),
                 (Method::PATCH, "/api/org/users/7") => Ok(Some(json!({"message": "ok"}))),

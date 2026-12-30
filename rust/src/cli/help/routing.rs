@@ -21,10 +21,17 @@ use crate::dashboard::{
     maybe_render_dashboard_subcommand_help_from_os_args,
 };
 
-pub(crate) const UNIFIED_DATASOURCE_HELP_TEXT: &str = "Examples:\n\n  grafana-util datasource browse --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\"\n  grafana-util datasource list --input-dir ./datasources --json\n  grafana-util datasource list --url http://localhost:3000 --basic-user admin --basic-password admin --all-orgs --json\n  grafana-util datasource plan --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./datasources --output-format table\n  grafana-util datasource import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./datasources --dry-run --json";
+pub(crate) const UNIFIED_DATASOURCE_HELP_TEXT: &str = "Examples:\n\n  grafana-util datasource browse --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\"\n  grafana-util datasource list --input-dir ./datasources --json\n  grafana-util datasource list --url http://localhost:3000 --basic-user admin --prompt-password --all-orgs --json\n  grafana-util datasource plan --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./datasources --output-format table\n  grafana-util datasource import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./datasources --dry-run --json";
 pub(crate) const UNIFIED_SYNC_HELP_TEXT: &str = "Examples:\n\n  grafana-util workspace import-resource region.json --profile lab\n  grafana-util workspace preview ./grafana-oac-repo --fetch-live --profile lab --save-plan plan.json\n  grafana-util workspace apply --live plan.json --profile lab";
-pub(crate) const UNIFIED_ALERT_HELP_TEXT: &str = "Examples:\n\n  grafana-util alert export --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./alerts --overwrite\n  grafana-util alert import --url http://localhost:3000 --input-dir ./alerts/raw --replace-existing --dry-run --json\n  grafana-util alert list-rules --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json";
-pub(crate) const UNIFIED_ACCESS_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n  grafana-util access user list --input-dir ./access-users --json\n  grafana-util access team import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./access-teams --replace-existing --yes\n  grafana-util access service-account token add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --token-name nightly";
+pub(crate) const UNIFIED_ALERT_HELP_TEXT: &str = "Examples:
+
+  grafana-util alert export --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./alerts --overwrite
+  grafana-util alert import ./alerts/raw --profile dev --overwrite --dry-run --output-format json
+  grafana-util alert list-rules --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json
+
+Preview recovery on the original target:
+  grafana-util alert restore ./before --profile dev";
+pub(crate) const UNIFIED_ACCESS_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n  grafana-util access user list --input-dir ./access-users --json\n  grafana-util access team import --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./access-teams --overwrite\n  grafana-util access service-account token add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --token-name nightly";
 
 fn render_long_help_with_color_choice(command: &mut clap::Command, colorize: bool) -> String {
     configure_help_command(command, colorize);
@@ -186,6 +193,12 @@ where
         }
     }
     if args.iter().any(|value| value == "--help-full") {
+        if let [_, domain, action, flag] = args.as_slice() {
+            if flag == "--help-full" && super::contextual::has_daily_help(domain, action) {
+                return render_contextual_help_from_args(&args, colorize)
+                    .map(|help| with_schema_hint(help, &args[1..3]));
+            }
+        }
         if let Some(help) = maybe_render_dashboard_help_full_from_os_args(args.clone()) {
             return Some(help);
         }

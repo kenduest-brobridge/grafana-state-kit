@@ -92,6 +92,7 @@ impl BrowseSelectionTarget {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DeleteReview {
+    pub(crate) cursor: usize,
     pub(crate) plan: DeletePlan,
     pub(crate) scope_node: Option<DashboardBrowseNode>,
     pub(crate) targets: Vec<BrowseSelectionTarget>,
@@ -104,6 +105,7 @@ impl DeleteReview {
         targets: Vec<BrowseSelectionTarget>,
     ) -> Self {
         Self {
+            cursor: 0,
             plan,
             scope_node,
             targets,
@@ -146,9 +148,9 @@ impl BrowserState {
         let status = if document.nodes.is_empty() {
             "No dashboards matched the current tree.".to_string()
         } else if local_mode {
-            "Loaded local dashboard tree. Live actions are unavailable in browse mode.".to_string()
+            "Loaded local dashboard tree.".to_string()
         } else {
-            "Loaded dashboard tree. Use e for metadata edit, E for raw JSON review/apply, h for history, v for live details, and d/D for delete.".to_string()
+            "Loaded dashboard tree.".to_string()
         };
         Self {
             document,
@@ -299,6 +301,14 @@ impl BrowserState {
     }
 
     pub(crate) fn move_detail_scroll(&mut self, delta: isize) {
+        if let Some(review) = &mut self.pending_delete {
+            let total = review.plan.dashboards.len() + review.plan.folders.len();
+            review.cursor = review
+                .cursor
+                .saturating_add_signed(delta)
+                .min(total.saturating_sub(1));
+            return;
+        }
         if !matches!(self.focus, PaneFocus::Facts) {
             return;
         }
@@ -492,19 +502,36 @@ impl BrowserState {
         }
     }
 
-    fn selected_detail_line_count(&self) -> usize {
+    pub(crate) fn selected_details(&self) -> impl Iterator<Item = &str> {
         self.selected_node()
-            .map(|node| {
-                if let Some(uid) = node.uid.as_ref() {
-                    if let Some(lines) =
-                        self.live_view_cache.get(&format!("{}::{uid}", node.org_id))
-                    {
-                        return lines.len();
-                    }
-                }
-                node.details.len()
+            .into_iter()
+            .flat_map(|node| {
+                node.uid
+                    .as_ref()
+                    .filter(|_| node.kind == DashboardBrowseNodeKind::Dashboard)
+                    .and_then(|uid| self.live_view_cache.get(&format!("{}::{uid}", node.org_id)))
+                    .unwrap_or(&node.details)
             })
-            .unwrap_or(0)
+            .map(String::as_str)
+            .filter(|line| {
+                !line.is_empty()
+                    && !matches!(
+                        line.split_once(':').map(|(key, _)| key),
+                        Some(
+                            "Local browse"
+                                | "Delete"
+                                | "Delete folders"
+                                | "Advanced edit"
+                                | "View"
+                                | "Browse"
+                                | "Type"
+                        )
+                    )
+            })
+    }
+
+    fn selected_detail_line_count(&self) -> usize {
+        self.selected_details().count()
     }
 
     fn max_detail_scroll(&self) -> usize {

@@ -102,7 +102,7 @@ pub struct CommonCliArgs {
         value_enum,
         default_value_t = CliColorChoice::Auto,
         help = "Colorize JSON output. Use auto, always, or never.",
-        help_heading = "Connection Options"
+        help_heading = "Output Options"
     )]
     pub color: CliColorChoice,
     #[arg(
@@ -122,19 +122,19 @@ pub struct CommonCliArgs {
     #[arg(
         long = "token",
         visible_alias = "api-token",
-        help = "Grafana API token. Preferred flag: --token. Falls back to GRAFANA_API_TOKEN.",
+        help = "Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history.",
         help_heading = "Connection Options"
     )]
     pub api_token: Option<String>,
     #[arg(
         long = "basic-user",
-        help = "Grafana Basic auth username. Preferred flag: --basic-user. Falls back to GRAFANA_USERNAME.",
+        help = "Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead.",
         help_heading = "Connection Options"
     )]
     pub username: Option<String>,
     #[arg(
         long = "basic-password",
-        help = "Grafana Basic auth password. Preferred flag: --basic-password. Falls back to GRAFANA_PASSWORD.",
+        help = "Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history.",
         help_heading = "Connection Options"
     )]
     pub password: Option<String>,

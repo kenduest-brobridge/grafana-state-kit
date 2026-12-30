@@ -69,6 +69,11 @@ fn run_access_cli_with_request_routes_team_import() {
         "grafana-util access",
         "team",
         "import",
+        "--yes",
+        "--url",
+        "https://grafana.invalid",
+        "--token",
+        "test",
         "--input-dir",
         input_dir.to_str().unwrap(),
     ]);
@@ -77,6 +82,7 @@ fn run_access_cli_with_request_routes_team_import() {
         |method, path, _params, _payload| {
             calls.push((method.to_string(), path.to_string()));
             match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
                 (Method::GET, "/api/teams/search") => Ok(Some(json!({"teams": []}))),
                 (Method::POST, "/api/teams") => Ok(Some(json!({"teamId": "3"}))),
                 _ => panic!("unexpected path {path}"),
@@ -92,6 +98,102 @@ fn run_access_cli_with_request_routes_team_import() {
     assert!(calls
         .iter()
         .any(|(method, path)| method == "POST" && path == "/api/teams"));
+}
+
+#[test]
+fn user_access_recovery_restores_empty_team_set_only_with_confirmation() {
+    let root = tempdir().unwrap();
+    let input = root.path().join("input");
+    let backup = root.path().join("backup");
+    fs::create_dir(&input).unwrap();
+    fs::write(
+        input.join("users.json"),
+        r#"[{"login":"alice","teams":["ops"]}]"#,
+    )
+    .unwrap();
+    let args = |source: &std::path::Path, destination: &str, yes: bool| {
+        let dir = root.path().join(destination);
+        parse_cli_from(
+            [
+                "grafana-util access",
+                "user",
+                "import",
+                "--overwrite",
+                "--url",
+                "https://grafana.invalid",
+                "--token",
+                "test",
+                "--input-dir",
+                source.to_str().unwrap(),
+                "--backup-dir",
+                dir.to_str().unwrap(),
+            ]
+            .into_iter()
+            .chain(yes.then_some("--yes")),
+        )
+    };
+    let mut joined = false;
+    let mut request = |method: Method, path: &str, _: &[(String, String)], _: Option<&Value>| match (
+        method, path,
+    ) {
+        (Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
+        (Method::GET, "/api/org/users") => {
+            Ok(Some(json!([{"login":"alice", "userId":7,"role":"Viewer"}])))
+        }
+        (Method::GET, "/api/users/7/teams") => Ok(Some(if joined {
+            json!([{"id":11,"name":"ops"}])
+        } else {
+            json!([])
+        })),
+        (Method::GET, "/api/teams/search") => Ok(Some(json!({"teams":[{"id":11,"name":"ops"}]}))),
+        (Method::POST, "/api/teams/11/members") => {
+            assert!(backup.join("users.json").is_file());
+            joined = true;
+            Ok(Some(json!({})))
+        }
+        (Method::DELETE, "/api/teams/11/members/7") => {
+            assert!(joined);
+            joined = false;
+            Ok(Some(json!({})))
+        }
+        _ => panic!("unexpected request {path}"),
+    };
+    run_access_cli_with_request(&mut request, &args(&input, "backup", false)).unwrap();
+    let rejected =
+        run_access_cli_with_request(&mut request, &args(&backup, "before-restore", false))
+            .unwrap_err();
+    assert!(rejected.to_string().contains("--yes"));
+    run_access_cli_with_request(&mut request, &args(&backup, "before-restore", true)).unwrap();
+    assert!(!joined);
+}
+
+#[test]
+fn team_import_overwrite_still_requires_yes_to_remove_members() {
+    let input = tempdir().unwrap();
+    fs::write(input.path().join("teams.json"), r#"[{"name":"Ops"}]"#).unwrap();
+    let args = parse_cli_from([
+        "grafana-util access",
+        "team",
+        "import",
+        "--overwrite",
+        "--input-dir",
+        input.path().to_str().unwrap(),
+    ]);
+    let error = run_access_cli_with_request(
+        |method, path, _, _| match (method, path) {
+            (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
+            (Method::GET, "/api/teams/search") => Ok(Some(json!({
+                "teams": [{"id": 3, "name": "Ops"}]
+            }))),
+            (Method::GET, "/api/teams/3/members") => {
+                Ok(Some(json!([{"userId": 7, "login": "alice"}])))
+            }
+            _ => panic!("unexpected request to {path}"),
+        },
+        &args,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("Add --yes"));
 }
 
 #[test]
@@ -155,7 +257,7 @@ fn run_access_cli_with_request_routes_org_import() {
         "admin",
         "--input-dir",
         input_dir.to_str().unwrap(),
-        "--replace-existing",
+        "--overwrite",
     ]);
     let mut calls = Vec::new();
     let result = run_access_cli_with_request(

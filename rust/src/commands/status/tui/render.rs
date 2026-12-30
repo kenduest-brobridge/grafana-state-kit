@@ -1,10 +1,10 @@
 #![cfg(feature = "tui")]
 #![cfg_attr(test, allow(dead_code))]
 
-use ratatui::layout::{Constraint, Direction, Layout, Position, Rect};
+use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph, Wrap};
+use ratatui::widgets::{Block, Borders, List, ListItem, Paragraph, Wrap};
 
 #[cfg(feature = "tui")]
 use crate::tui_shell;
@@ -284,20 +284,7 @@ pub(crate) fn render_project_status_frame(
 }
 
 fn pane_block(title: &str, focused: bool, accent: Color) -> Block<'static> {
-    Block::default()
-        .borders(Borders::ALL)
-        .title(if focused {
-            format!("{title} [Focused]")
-        } else {
-            title.to_string()
-        })
-        .border_style(Style::default().fg(if focused { accent } else { Color::Gray }))
-        .title_style(
-            Style::default()
-                .fg(if focused { Color::Black } else { Color::White })
-                .bg(if focused { accent } else { Color::Reset })
-                .add_modifier(Modifier::BOLD),
-        )
+    tui_shell::pane_block(title, focused, accent, Color::Rgb(16, 22, 30))
 }
 
 fn status_color(status: &str) -> Color {
@@ -419,46 +406,11 @@ fn build_status_footer(state: &ProjectStatusTuiState) -> Paragraph<'static> {
 }
 
 fn render_search_prompt(frame: &mut ratatui::Frame, search: &SearchPromptState) {
-    let area = Rect {
-        x: frame.area().x + 6,
-        y: frame.area().y + frame.area().height.saturating_sub(6),
-        width: frame.area().width.saturating_sub(12).min(70),
-        height: 4,
-    };
-    frame.render_widget(Clear, area);
-    let prefix = match search.direction {
-        SearchDirection::Forward => "/",
-        SearchDirection::Backward => "?",
-    };
-    let prompt = Paragraph::new(vec![
-        Line::from(vec![
-            Span::styled(
-                format!(" {prefix} "),
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Rgb(164, 116, 19))
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(search.query.clone(), Style::default().fg(Color::White)),
-        ]),
-        Line::from(Span::styled(
-            "Enter search   Esc cancel   n repeat",
-            Style::default().fg(Color::Gray),
-        )),
-    ])
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title(format!("Search {prefix}"))
-            .style(Style::default().bg(Color::Rgb(18, 20, 26)))
-            .border_style(Style::default().fg(Color::Yellow)),
-    )
-    .style(Style::default().bg(Color::Rgb(18, 20, 26)));
-    frame.render_widget(prompt, area);
-    let max_offset = area.width.saturating_sub(6) as usize;
-    let offset = search.query.chars().count().min(max_offset) as u16;
-    frame.set_cursor_position(Position::new(area.x + 5 + offset, area.y + 1));
+    tui_shell::render_search(
+        frame,
+        matches!(search.direction, SearchDirection::Forward),
+        &search.query,
+    );
 }
 
 fn footer_control_line(items: &[(&str, Color, &str)]) -> Line<'static> {

@@ -247,19 +247,21 @@ fn render_import_dry_run_json_returns_structured_document() {
         "/tmp/a.json".to_string(),
     ]];
 
+    let report = crate::dashboard::import::ImportDryRunReport {
+        mode: "create-or-update".to_string(),
+        folder_statuses: vec![folder_status],
+        dashboard_records: rows,
+        input_dir: Path::new("/tmp/raw").to_path_buf(),
+        skipped_missing_count: 0,
+        skipped_folder_mismatch_count: 0,
+    };
+    let token = "a".repeat(64);
     let value: Value = serde_json::from_str(
-        &test_support::render_import_dry_run_json(
-            "create-or-update",
-            &[folder_status],
-            &rows,
-            Path::new("/tmp/raw"),
-            0,
-            0,
-        )
-        .unwrap(),
+        &test_support::render_import_dry_run_json(&report, Some(&token)).unwrap(),
     )
     .unwrap();
 
+    assert_eq!(value["ifMatch"], token);
     assert_eq!(value["mode"], "create-or-update");
     assert_eq!(value["folders"][0]["uid"], "infra");
     assert_eq!(value["dashboards"][0]["folderPath"], "Platform / Infra");
@@ -277,16 +279,20 @@ fn render_import_dry_run_json_returns_structured_document() {
 #[test]
 fn describe_dashboard_import_mode_uses_expected_labels() {
     assert_eq!(
-        test_support::describe_dashboard_import_mode(false, false),
+        test_support::describe_dashboard_import_mode(false, false, false),
         "create-only"
     );
     assert_eq!(
-        test_support::describe_dashboard_import_mode(true, false),
+        test_support::describe_dashboard_import_mode(true, false, false),
         "create-or-update"
     );
     assert_eq!(
-        test_support::describe_dashboard_import_mode(false, true),
+        test_support::describe_dashboard_import_mode(false, true, false),
         "update-or-skip-missing"
+    );
+    assert_eq!(
+        test_support::describe_dashboard_import_mode(false, false, true),
+        "create-or-skip-existing"
     );
 }
 

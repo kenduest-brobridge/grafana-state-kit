@@ -48,12 +48,7 @@ fn engineer_paths_keep_legacy_flags_and_reject_ambiguous_sources() {
                         .chain(args.iter().copied()),
                 )
             };
-            let dry = if verb == "import" {
-                vec!["--dry-run"]
-            } else {
-                vec![]
-            };
-            parse(&[&["root", "--output-format", "json"][..], &dry].concat()).unwrap();
+            parse(&["root", "--output-format", "json"]).unwrap();
             parse(&[flag, "root"]).unwrap();
             if domain != "alert" {
                 parse(&["--local"]).unwrap();
@@ -71,7 +66,7 @@ fn engineer_shortcuts_keep_route_preview_separate() {
     for args in [
         vec!["alert", "plan", "a", "--desired-dir", "b"],
         vec!["alert", "apply", "--plan-file", "a"],
-        vec!["alert", "import", "a", "--output-format", "json"],
+        vec!["alert", "import", "a", "--yes", "--dry-run"],
     ] {
         assert!(CliArgs::try_parse_from(["grafana-util"].into_iter().chain(args)).is_err());
     }
@@ -200,6 +195,134 @@ fn unified_help_flat_renders_from_preparse_args() {
     let stripped = strip_ansi_codes(&colored);
     assert!(stripped.contains("grafana-util access org list"));
     assert!(colored.contains(HELP_PALETTE.command));
+}
+
+#[test]
+fn daily_help_starts_with_examples_and_shows_json_before_writes() {
+    for domain in ["dashboard", "alert"] {
+        for action in ["export", "diff", "import", "restore"] {
+            let help = maybe_render_unified_help_from_os_args(
+                ["grafana-util", domain, action, "--help"],
+                false,
+            )
+            .unwrap();
+            let (intro, options) = help.split_once("Examples:").unwrap();
+            if action == "restore" {
+                assert!(intro.contains(&format!("{domain} import")), "{help}");
+                let fill =
+                    format!("grafana-util {domain} import ./before --profile dev --missing-only");
+                assert!(help.contains(&fill), "{help}");
+                CliArgs::try_parse_from(fill.split_whitespace()).unwrap();
+            }
+            if matches!(action, "restore" | "import") {
+                assert!(
+                    help.contains(&format!("run {domain} diff before retrying")),
+                    "{help}"
+                );
+            }
+            if action == "import" {
+                assert!(help.contains("--missing-only"), "{help}");
+                assert!(!help.contains("--update-existing-only"), "{help}");
+            }
+            if action == "diff" {
+                assert!(help.contains("0 identical, 1 differences, 2 comparison failed"));
+            }
+            assert!(
+                intro.contains("Usage:") && !intro.contains("Options:"),
+                "{help}"
+            );
+            let prefix = format!("grafana-util {domain} {action} ");
+            let examples: Vec<_> = options
+                .lines()
+                .map(str::trim)
+                .filter(|line| line.starts_with(&prefix) && !line.ends_with("--help-full"))
+                .collect();
+            assert!(!examples[0].contains("--json") && !examples[0].contains("--yes"));
+            if action == "export" {
+                assert!(examples[0].contains("--output-dir"));
+                continue;
+            }
+            assert!(help.contains("--output-format <OUTPUT_FORMAT>"), "{help}");
+            assert!(examples[1].contains("--json"), "{help}");
+            if action != "diff" {
+                assert!(examples[1].ends_with("> preview.json"), "{help}");
+                assert!(
+                    examples[2].ends_with(if action == "import" {
+                        "--overwrite --if-match @preview.json"
+                    } else {
+                        "--yes --if-match @preview.json"
+                    }),
+                    "{help}"
+                );
+                let (_, review) = help.split_once("> preview.json").unwrap();
+                assert!(review.split_once(examples[2]).unwrap().0.contains("Review"));
+            }
+        }
+    }
+}
+
+#[test]
+fn recovery_help_shows_daily_options_and_safe_credentials_in_full() {
+    for (domain, action, advanced) in [
+        ("dashboard", "restore", "--use-export-org"),
+        ("alert", "export", "--flat"),
+        ("alert", "restore", "--dashboard-uid-map"),
+        ("alert", "import", "--input-dir"),
+        ("alert", "diff", "--diff-dir"),
+    ] {
+        let render = |flag| {
+            maybe_render_unified_help_from_os_args(["grafana-util", domain, action, flag], false)
+                .unwrap()
+        };
+        let short = render("--help");
+        let full = render("--help-full");
+        assert_eq!(short, render("-h"));
+        assert!(short.lines().count() < full.lines().count());
+        assert!(!short.contains(advanced), "{short}");
+        assert!(full.contains(advanced), "{full}");
+        assert!(short.contains(&format!("grafana-util {domain} {action} --help-full")));
+        assert!(!short.contains("--basic-password"));
+        assert!(
+            !short.contains("see more with '--help'"),
+            "{domain} {action}"
+        );
+        assert!(!short.contains("--color"));
+        assert!(!short.contains("--panel-id-map"));
+        if action != "export" {
+            assert!(short.contains("--output-format"));
+            assert!(short.contains("--json"));
+        }
+        assert!(short.contains("--prompt-token"));
+        if matches!(action, "import" | "diff") {
+            assert!(short.contains("resource directory such as raw/rules"));
+        }
+        if matches!(action, "import" | "restore") {
+            assert!(short.contains("--if-match @preview.json"));
+            assert!(short.contains("--yes"));
+            assert!(!short.contains("--backup-dir"));
+            assert!(full.contains("--backup-dir"));
+            if domain == "dashboard" {
+                assert!(short.contains("Optional. Stop if the backup or target changed"));
+                assert!(short.contains("before-*"));
+                assert!(full.contains("ifMatch"));
+                assert!(full.contains("stderr"));
+            } else {
+                assert!(short.contains("Required"));
+                assert!(short.contains("fingerprint"));
+                assert!(short.contains("automatically"));
+                assert!(short.contains("before-* beside the input"));
+                assert!(short.contains("withheld"));
+                if action == "import" {
+                    assert!(short.contains("Missing templates"));
+                    assert!(short.contains("[REDACTED]"));
+                    assert!(full.contains("[REDACTED]"));
+                }
+            }
+        }
+        assert!(full.contains("Prefer --prompt-token or GRAFANA_API_TOKEN"));
+        assert!(full.contains("both GRAFANA_USERNAME and GRAFANA_PASSWORD"));
+        assert!(!full.contains("Preferred flag: --token"));
+    }
 }
 
 #[test]
@@ -629,8 +752,9 @@ fn datasource_subcommand_help_uses_readable_option_spacing() {
     assert!(help.contains("Help Options:\n  -h, --help\n          Print help"));
     assert!(help.contains("Scope Options:\n      --org-id <ORG_ID>\n          List datasources"));
     assert!(help.contains("\n\n      --all-orgs\n          Enumerate all visible Grafana orgs"));
-    assert!(help
-        .contains("Connection Options:\n      --color <COLOR>\n          Colorize JSON output."));
+    assert!(
+        help.contains("Output Options:\n      --color <COLOR>\n          Colorize JSON output.")
+    );
     assert!(!help.contains("--org-id <ORG_ID>  List datasources"));
 }
 
@@ -679,7 +803,7 @@ fn profile_add_help_uses_secret_and_profile_groups() {
     .expect("expected profile add help");
     assert!(help.contains("Secret Storage Options:\n      --token-env <TOKEN_ENV>"));
     assert!(help.contains("Profile Options:\n      --set-default"));
-    assert!(help.contains("Safety Options:\n      --replace-existing"));
+    assert!(help.contains("Safety Options:\n      --overwrite"));
     assert!(help.contains("Creates or updates one profile entry"));
     assert!(!help.contains("Other Options:"));
 }
@@ -729,7 +853,7 @@ fn access_create_help_uses_operator_groups_and_about_text() {
 #[test]
 fn contextual_subcommand_help_preserves_parent_options() {
     let help = maybe_render_unified_help_from_os_args(
-        ["grafana-util", "alert", "export", "--help"],
+        ["grafana-util", "alert", "export", "--help-full"],
         false,
     )
     .expect("expected alert export help");
@@ -763,17 +887,29 @@ fn dashboard_daily_help_links_to_complete_options() {
         assert!(full.contains("--config <FILE>"));
         assert!(short.lines().count() < full.lines().count());
         if command == "import" {
-            assert!(short.contains("history restore --help"));
-            assert!(short.contains("dashboard restore ./before"));
-            assert!(short.contains("--map-datasource OLD=NEW"));
-            assert!(short.contains("--ensure-folders"));
+            for flag in [
+                "--update-existing-only",
+                "--use-export-org",
+                "--ensure-folders",
+                "--backup-dir",
+                "--map-datasource",
+                "--resource-namespace",
+            ] {
+                assert!(!short.contains(flag), "{flag}");
+                assert!(full.contains(flag), "{flag}");
+            }
+            assert!(short.contains("--overwrite"));
+            assert!(short.contains("Optional"));
+            assert!(short.contains("--if-match @preview.json"));
+            assert!(short.contains("before-*"));
+            assert!(full.contains("existing organizations only"));
+            assert!(full.contains("Classic and resource-v2"));
             assert!(short.contains("--dry-run"));
-            assert!(short.contains("--backup-dir"));
-            assert!(short.contains("--if-match"));
         }
         if command == "diff" {
-            assert!(short.contains("--ensure-folders"));
-            assert!(short.contains("--input-format raw"));
+            assert!(!short.contains("--input-format"));
+            assert!(short.contains("auto detection"));
+            assert!(full.contains("--input-format"));
             assert!(short.contains("0 identical, 1 differences, 2 comparison failed"));
             assert!(full.contains("0 identical, 1 differences, 2 comparison failed"));
             assert!(short.contains("dashboard diff ./dashboards --profile dev"));
@@ -910,7 +1046,7 @@ fn colored_contextual_help_highlights_option_entries_and_inline_flags() {
             "--profile",
         ),
         (
-            vec!["grafana-util", "alert", "export", "--help"],
+            vec!["grafana-util", "alert", "export", "--help-full"],
             "--url",
             "--token",
         ),
@@ -956,6 +1092,14 @@ fn colored_contextual_help_highlights_option_entries_and_inline_flags() {
             args.join(" ")
         );
     }
+}
+
+#[test]
+fn status_help_points_to_a_real_local_overview() {
+    let help = maybe_render_unified_help_from_os_args(["grafana-util", "status", "--help"], false)
+        .unwrap();
+    assert!(help.contains("overview --dashboard-export-dir DIR"));
+    assert!(!help.contains("overview staged"));
 }
 
 #[test]
@@ -1043,6 +1187,14 @@ fn dashboard_short_help_uses_flat_paths_only() {
 fn alert_short_help_uses_flat_task_groups_only() {
     let help =
         maybe_render_unified_help_from_os_args(["grafana-util", "alert", "-h"], false).unwrap();
+    let recovery = "grafana-util alert restore ./before --profile dev";
+    assert!(render_unified_help_text(false).contains(recovery));
+    assert!(help.contains(recovery));
+    let full =
+        maybe_render_unified_help_from_os_args(["grafana-util", "alert", "--help-full"], false)
+            .unwrap();
+    assert!(full.contains(recovery));
+    CliArgs::try_parse_from(recovery.split_whitespace()).unwrap();
     assert!(help.contains("Inventory:"));
     assert!(help.contains("Backup & Compare:"));
     assert!(help.contains("Edit Local Files:"));

@@ -39,12 +39,12 @@ pub const ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME: &str = "service-accounts.json"
 /// Constant for access export metadata filename.
 pub const ACCESS_EXPORT_METADATA_FILENAME: &str = "export-metadata.json";
 
-pub(crate) const ACCESS_ROOT_HELP_TEXT: &str = "Examples:\n\n  List org users as JSON:\n    grafana-util access user list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n\n  List exported users from a local bundle:\n    grafana-util access user list --input-dir ./access-users --with-teams --output-format yaml\n\n  Plan user access changes from a local bundle:\n    grafana-util access plan --profile prod --input-dir ./access-users --resource user --output-format table\n\n  Plan org access changes from a local bundle:\n    grafana-util access plan --profile prod --input-dir ./access-orgs --resource org --output-format table\n\n  Browse users across organizations interactively:\n    grafana-util access user browse --url http://localhost:3000 --basic-user admin --basic-password admin\n\n  Create a Grafana user with Basic auth:\n    grafana-util access user add --url http://localhost:3000 --basic-user admin --basic-password admin --login alice --email alice@example.com --name Alice --password secret\n\n  Import teams with destructive sync acknowledgement:\n    grafana-util access team import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./access-teams --replace-existing --yes\n\n  Create a service-account token:\n    grafana-util access service-account token add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --token-name nightly";
+pub(crate) const ACCESS_ROOT_HELP_TEXT: &str = "Examples:\n\n  List org users as JSON:\n    grafana-util access user list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n\n  List exported users from a local bundle:\n    grafana-util access user list --input-dir ./access-users --with-teams --output-format yaml\n\n  Plan user access changes from a local bundle:\n    grafana-util access plan --profile prod --input-dir ./access-users --resource user --output-format table\n\n  Plan org access changes from a local bundle:\n    grafana-util access plan --profile prod --input-dir ./access-orgs --resource org --output-format table\n\n  Browse users across organizations interactively:\n    grafana-util access user browse --url http://localhost:3000 --basic-user admin --basic-password admin\n\n  Create a Grafana user with Basic auth:\n    grafana-util access user add --url http://localhost:3000 --basic-user admin --basic-password admin --login alice --email alice@example.com --name Alice --password secret\n\n  Import teams with destructive sync acknowledgement:\n    grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --yes\n\n  Create a service-account token:\n    grafana-util access service-account token add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name deploy-bot --token-name nightly";
 pub(crate) const ACCESS_BROWSE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access browse --url http://localhost:3000 --basic-user admin --basic-password admin\n  grafana-util access browse --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --include-users --include-teams --query ops\n\nService-account rows show token metadata only: token count/status context, never token secrets.";
 pub(crate) const ACCESS_USER_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n  grafana-util access user list --input-dir ./access-users --with-teams --output-format yaml\n  grafana-util access user browse --url http://localhost:3000 --basic-user admin --basic-password admin\n  grafana-util access user browse --input-dir ./access-users\n  grafana-util access user add --url http://localhost:3000 --basic-user admin --basic-password admin --login alice --email alice@example.com --name Alice --password secret";
 pub(crate) const ACCESS_USER_LIST_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --scope org --output-format text\n  grafana-util access user list --url http://localhost:3000 --basic-user admin --basic-password admin --scope global --with-teams --output-format yaml\n  grafana-util access user list --input-dir ./access-users --with-teams --output-format json";
 pub(crate) const ACCESS_USER_BROWSE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user browse --url http://localhost:3000 --basic-user admin --basic-password admin\n  grafana-util access user browse --url http://localhost:3000 --basic-user admin --basic-password admin --current-org --login alice\n  grafana-util access user browse --input-dir ./access-users --login alice";
-pub(crate) const ACCESS_TEAM_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n  grafana-util access team list --input-dir ./access-teams --with-members --output-format yaml\n  grafana-util access team browse --url http://localhost:3000 --basic-user admin --basic-password admin --with-members\n  grafana-util access team browse --input-dir ./access-teams --name platform-team\n  grafana-util access team import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./access-teams --replace-existing --yes";
+pub(crate) const ACCESS_TEAM_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --json\n  grafana-util access team list --input-dir ./access-teams --with-members --output-format yaml\n  grafana-util access team browse --url http://localhost:3000 --basic-user admin --basic-password admin --with-members\n  grafana-util access team browse --input-dir ./access-teams --name platform-team\n  grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --yes";
 pub(crate) const ACCESS_TEAM_LIST_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team list --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-format text\n  grafana-util access team list --url http://localhost:3000 --basic-user admin --basic-password admin --with-members --output-format yaml\n  grafana-util access team list --input-dir ./access-teams --with-members --output-format json";
 pub(crate) const ACCESS_TEAM_BROWSE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team browse --url http://localhost:3000 --basic-user admin --basic-password admin --with-members\n  grafana-util access team browse --url http://localhost:3000 --basic-user admin --basic-password admin --name platform-team\n  grafana-util access team browse --input-dir ./access-teams --name platform-team";
 pub(crate) const ACCESS_ORG_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org list --url http://localhost:3000 --basic-user admin --basic-password admin --json\n  grafana-util access org list --input-dir ./access-orgs --with-users --output-format yaml\n  grafana-util access org diff --url http://localhost:3000 --basic-user admin --basic-password admin --diff-dir ./access-orgs\n  grafana-util access org delete --url http://localhost:3000 --basic-user admin --basic-password admin --name platform --yes";
@@ -52,18 +52,57 @@ pub(crate) const ACCESS_ORG_LIST_HELP_TEXT: &str = "Examples:\n\n  grafana-util 
 pub(crate) const ACCESS_ORG_ADD_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org add --url http://localhost:3000 --basic-user admin --basic-password admin --name platform --json";
 pub(crate) const ACCESS_ORG_MODIFY_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org modify --url http://localhost:3000 --basic-user admin --basic-password admin --name platform --set-name platform-core --json\n  grafana-util access org modify --url http://localhost:3000 --basic-user admin --basic-password admin --org-id 7 --set-name platform-prod --json";
 pub(crate) const ACCESS_ORG_EXPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org export --url http://localhost:3000 --basic-user admin --basic-password admin --output-dir ./access-orgs --overwrite";
-pub(crate) const ACCESS_ORG_IMPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./access-orgs --dry-run\n  grafana-util access org import --url http://localhost:3000 --basic-user admin --basic-password admin --input-dir ./access-orgs --replace-existing --yes";
+pub(crate) const ACCESS_ORG_IMPORT_HELP_TEXT: &str = "Examples:
+
+Preview changes in Grafana:
+  grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --dry-run --json > org-preview.json
+
+Write only if the saved preview still matches:
+  grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite --if-match @org-preview.json
+
+Write directly without a saved preview:
+  grafana-util access org import --profile admin --input-dir ./access-orgs --overwrite
+
+--yes alone is invalid.
+
+Without --dry-run, --overwrite writes directly to Grafana. The backup excludes passwords and tokens.";
 pub(crate) const ACCESS_ORG_DIFF_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org diff --basic-user admin --basic-password admin --diff-dir ./access-orgs";
 pub(crate) const ACCESS_USER_ADD_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user add --basic-user admin --basic-password admin --login alice --email alice@example.com --name Alice --password secret\n  grafana-util access user add --basic-user admin --basic-password admin --login bob --email bob@example.com --name Bob --prompt-user-password";
 pub(crate) const ACCESS_USER_MODIFY_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user modify --basic-user admin --basic-password admin --login alice --set-email alice@example.com --set-org-role Editor --json\n  grafana-util access user modify --basic-user admin --basic-password admin --user-id 7 --prompt-set-password --set-grafana-admin true --json";
 pub(crate) const ACCESS_USER_EXPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user export --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./access-users --overwrite";
-pub(crate) const ACCESS_USER_IMPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./access-users --dry-run --output-format table\n  grafana-util access user import --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --input-dir ./access-users --replace-existing --yes";
+pub(crate) const ACCESS_USER_IMPORT_HELP_TEXT: &str = "Examples:
+
+Preview changes in Grafana:
+  grafana-util access user import --profile admin --input-dir ./access-users --overwrite --dry-run --json > preview.json
+
+Review preview.json before writing:
+  grafana-util access user import --profile admin --input-dir ./access-users --overwrite --if-match @preview.json
+
+Write directly without a saved preview:
+  grafana-util access user import --profile admin --input-dir ./access-users --overwrite
+
+Use --yes with --overwrite only to approve team membership removals. --yes alone is invalid.
+
+Without --dry-run, --overwrite writes directly to Grafana. The backup excludes passwords and tokens.";
 pub(crate) const ACCESS_USER_DIFF_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user diff --url http://localhost:3000 --basic-user admin --basic-password admin --diff-dir ./access-users --scope global";
 pub(crate) const ACCESS_USER_DELETE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access user delete --url http://localhost:3000 --basic-user admin --basic-password admin --login temp-user --scope global --yes --json\n  grafana-util access user delete --url http://localhost:3000 --basic-user admin --basic-password admin --scope org --prompt\n  grafana-util access user delete --url http://localhost:3000 --basic-user admin --basic-password admin --prompt";
 pub(crate) const ACCESS_TEAM_ADD_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team add --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name platform-team --email platform@example.com --member alice --admin alice --json";
 pub(crate) const ACCESS_TEAM_MODIFY_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team modify --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name platform-team --add-member bob --remove-admin alice --json";
 pub(crate) const ACCESS_TEAM_EXPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team export --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./access-teams --overwrite";
-pub(crate) const ACCESS_TEAM_IMPORT_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team import --basic-user admin --basic-password admin --input-dir ./access-teams --dry-run --output-format table\n  grafana-util access team import --basic-user admin --basic-password admin --input-dir ./access-teams --replace-existing --yes";
+pub(crate) const ACCESS_TEAM_IMPORT_HELP_TEXT: &str = "Examples:
+
+Preview changes in Grafana:
+  grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --dry-run --json > preview.json
+
+Review preview.json before writing:
+  grafana-util access team import --profile admin --input-dir ./access-teams --overwrite --if-match @preview.json
+
+Write directly without a saved preview:
+  grafana-util access team import --profile admin --input-dir ./access-teams --overwrite
+
+--yes alone creates missing teams and skips existing teams. With --overwrite it approves membership removals.
+
+Without --dry-run, --overwrite writes directly to Grafana. The backup excludes passwords and tokens.";
 pub(crate) const ACCESS_TEAM_DIFF_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team diff --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --diff-dir ./access-teams";
 pub(crate) const ACCESS_TEAM_DELETE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access team delete --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --name platform-team --yes --json\n  grafana-util access team delete --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --prompt";
 pub(crate) const ACCESS_ORG_DELETE_HELP_TEXT: &str = "Examples:\n\n  grafana-util access org delete --basic-user admin --basic-password admin --name platform --yes\n  grafana-util access org delete --basic-user admin --basic-password admin --prompt\n  grafana-util access org delete --basic-user admin --basic-password admin --org-id 7 --yes --json";
@@ -89,19 +128,19 @@ pub struct CommonCliArgs {
     #[arg(
         long = "token",
         visible_alias = "api-token",
-        help = "Grafana API token. Preferred flag: --token. Falls back to GRAFANA_API_TOKEN.",
+        help = "Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history.",
         help_heading = "Authentication Options"
     )]
     pub api_token: Option<String>,
     #[arg(
         long = "basic-user",
-        help = "Grafana Basic auth username. Preferred flag: --basic-user. Falls back to GRAFANA_USERNAME.",
+        help = "Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead.",
         help_heading = "Authentication Options"
     )]
     pub username: Option<String>,
     #[arg(
         long = "basic-password",
-        help = "Grafana Basic auth password. Preferred flag: --basic-password. Falls back to GRAFANA_PASSWORD.",
+        help = "Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history.",
         help_heading = "Authentication Options"
     )]
     pub password: Option<String>,
@@ -171,19 +210,19 @@ pub struct CommonCliArgsNoOrgId {
     #[arg(
         long = "token",
         visible_alias = "api-token",
-        help = "Grafana API token. Preferred flag: --token. Falls back to GRAFANA_API_TOKEN.",
+        help = "Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history.",
         help_heading = "Authentication Options"
     )]
     pub api_token: Option<String>,
     #[arg(
         long = "basic-user",
-        help = "Grafana Basic auth username. Preferred flag: --basic-user. Falls back to GRAFANA_USERNAME.",
+        help = "Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead.",
         help_heading = "Authentication Options"
     )]
     pub username: Option<String>,
     #[arg(
         long = "basic-password",
-        help = "Grafana Basic auth password. Preferred flag: --basic-password. Falls back to GRAFANA_PASSWORD.",
+        help = "Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history.",
         help_heading = "Authentication Options"
     )]
     pub password: Option<String>,

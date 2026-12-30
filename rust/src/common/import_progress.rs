@@ -29,7 +29,7 @@ impl ImportProgress {
     }
 
     fn summary(&self, domain: &str) -> Option<String> {
-        if self.total < 2 || self.position == 0 {
+        if self.position == 0 {
             return None;
         }
         Some(format!(
@@ -38,16 +38,28 @@ impl ImportProgress {
         ))
     }
 
-    pub(crate) fn report(&self, domain: &str) {
+    pub(crate) fn report(&self, domain: &str) -> bool {
         if let Some(summary) = self.summary(domain) {
             eprintln!("{summary}");
+            return true;
         }
+        false
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn single_write_failure_still_offers_recovery() {
+        let mut progress = ImportProgress::new(1);
+        assert!(!progress.report("Dashboard"));
+        progress.start(0, "single");
+        assert!(progress.report("Dashboard"));
+        let summary = progress.summary("Dashboard").unwrap();
+        assert!(summary.contains("1/1") && summary.contains("Acknowledged writes (0)"));
+    }
+
     #[test]
     fn partial_import_separates_skips_acknowledgements_and_uncertain_item() {
         let mut progress = ImportProgress::new(4);

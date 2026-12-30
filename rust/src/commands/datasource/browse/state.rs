@@ -59,8 +59,7 @@ impl BrowserState {
         let status = if document.items.is_empty() {
             "No datasources found in the selected browse scope.".to_string()
         } else {
-            "Loaded datasource browser. Use e for edit, d for delete, and l for refresh."
-                .to_string()
+            "Select a datasource to inspect its settings.".to_string()
         };
         Self {
             document,

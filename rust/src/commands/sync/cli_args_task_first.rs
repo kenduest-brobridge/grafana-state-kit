@@ -261,7 +261,7 @@ pub struct SyncApplyArgs {
 pub enum SyncGroupCommand {
     #[command(
         about = "Preview or apply one native App Platform resource after reviewing its target and version.",
-        after_help = "Examples:\n    grafana-util workspace import-resource region.json --profile lab\n    grafana-util workspace import-resource region.json --profile lab --apply --backup-file previous.json"
+        after_help = "Examples:\n    grafana-util workspace import-resource region.json --profile lab\n    grafana-util workspace import-resource region.json --profile lab --yes --if-match FINGERPRINT --backup-file previous.json"
     )]
     ImportResource(crate::resource::ResourceImportArgs),
     #[command(

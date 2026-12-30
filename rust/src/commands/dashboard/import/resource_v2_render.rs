@@ -78,6 +78,7 @@ impl ResourceV2DryRunRow {
 
 pub(crate) fn render_resource_v2_dry_run_json(
     rows: &[ResourceV2DryRunRow],
+    if_match: Option<&str>,
 ) -> Result<String, serde_json::Error> {
     let dashboards = rows
         .iter()
@@ -95,15 +96,18 @@ pub(crate) fn render_resource_v2_dry_run_json(
         blocked: usize,
     }
     #[derive(Serialize)]
-    struct Document {
+    struct Document<'a> {
         kind: &'static str,
         mode: &'static str,
+        #[serde(rename = "ifMatch", skip_serializing_if = "Option::is_none")]
+        if_match: Option<&'a str>,
         dashboards: Vec<ResourceV2DryRunRow>,
         summary: Summary,
     }
     let document = Document {
         kind: "grafana-util-dashboard-resource-v2-import-dry-run",
         mode: "resource-v2",
+        if_match,
         summary: Summary {
             total: dashboards.len(),
             create: count(ResourceV2DryRunAction::Create),
@@ -120,6 +124,7 @@ pub(crate) fn render_resource_v2_dry_run_json(
 }
 
 pub(crate) fn render_resource_v2_dry_run_text(rows: &[ResourceV2DryRunRow]) -> String {
+    let counts = super::render::preview_counts(rows.iter().map(|row| row.action.as_str()));
     rows.iter()
         .map(ResourceV2DryRunRow::sanitized)
         .map(|row| {
@@ -143,6 +148,7 @@ pub(crate) fn render_resource_v2_dry_run_text(rows: &[ResourceV2DryRunRow]) -> S
             fields.push(format!("sourcePath={}", row.source_path));
             fields.join(" ")
         })
+        .chain(std::iter::once(counts))
         .collect::<Vec<_>>()
         .join("\n")
 }

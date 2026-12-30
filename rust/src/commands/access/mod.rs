@@ -38,6 +38,7 @@ mod org;
 mod pending_delete;
 #[path = "project_status.rs"]
 mod project_status;
+mod recovery;
 #[path = "render.rs"]
 mod render;
 #[path = "request_helpers.rs"]

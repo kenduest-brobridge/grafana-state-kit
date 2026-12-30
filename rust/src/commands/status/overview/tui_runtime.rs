@@ -61,6 +61,7 @@ pub(crate) fn run_overview_interactive(document: OverviewDocument) -> Result<()>
             continue;
         }
 
+        state.search_status.clear();
         let detail_lines_len = state.current_detail_lines().len();
         match key.code {
             KeyCode::Char('/') => state.start_search(SearchDirection::Forward),

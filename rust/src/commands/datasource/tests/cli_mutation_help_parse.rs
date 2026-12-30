@@ -93,7 +93,12 @@ fn import_help_explains_common_operator_flags() {
     assert!(help.contains("--only-org-id"));
     assert!(help.contains("--create-missing-orgs"));
     assert!(help.contains("--require-matching-export-org"));
-    assert!(help.contains("--replace-existing"));
+    assert!(help.contains("--overwrite"));
+    assert!(!help.contains("--replace-existing"));
+    assert!(help.contains("--backup-dir"));
+    assert!(help.contains("--if-match"));
+    assert!(help.contains("Write to Grafana immediately"));
+    assert!(help.contains("--overwrite --if-match @preview.json"));
     assert!(help.contains("--update-existing-only"));
     assert!(help.contains("--secret-values"));
     assert!(help.contains("--dry-run"));

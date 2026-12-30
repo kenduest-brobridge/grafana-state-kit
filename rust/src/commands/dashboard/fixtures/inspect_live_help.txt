@@ -10,11 +10,11 @@ Options:
       --url <URL>
           Grafana base URL. Required unless supplied by --profile or GRAFANA_URL.
       --token <API_TOKEN>
-          Grafana API token. Preferred flag: --token. Falls back to GRAFANA_API_TOKEN. [aliases: --api-token]
+          Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history. [aliases: --api-token]
       --basic-user <USERNAME>
-          Grafana Basic auth username. Preferred flag: --basic-user. Falls back to GRAFANA_USERNAME.
+          Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead.
       --basic-password <PASSWORD>
-          Grafana Basic auth password. Preferred flag: --basic-password. Falls back to GRAFANA_PASSWORD.
+          Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history.
       --prompt-password
           Prompt for the Grafana Basic auth password without echo instead of passing --basic-password on the command line.
       --prompt-token

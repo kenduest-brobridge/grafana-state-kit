@@ -79,7 +79,7 @@ pub(super) trait LiveImportBackend {
         cache: &mut ImportLookupCache,
         uid: &str,
     ) -> Result<Option<serde_json::Map<String, Value>>>;
-    fn import_dashboard(&mut self, payload: &Value) -> Result<()>;
+    fn import_dashboard(&mut self, payload: &Value) -> Result<Value>;
 }
 
 pub(super) struct RequestImportBackend<'a, F>
@@ -205,9 +205,8 @@ where
         super::super::lookup::fetch_folder_if_exists_cached(&mut *self.request_json, cache, uid)
     }
 
-    fn import_dashboard(&mut self, payload: &Value) -> Result<()> {
-        let _ = import_dashboard_request_with_request(&mut *self.request_json, payload)?;
-        Ok(())
+    fn import_dashboard(&mut self, payload: &Value) -> Result<Value> {
+        import_dashboard_request_with_request(&mut *self.request_json, payload)
     }
 }
 
@@ -330,8 +329,7 @@ impl LiveImportBackend for ClientImportBackend<'_> {
         super::super::lookup::fetch_folder_if_exists_cached_with_client(&self.dashboard, cache, uid)
     }
 
-    fn import_dashboard(&mut self, payload: &Value) -> Result<()> {
-        let _ = self.dashboard.import_dashboard_request(payload)?;
-        Ok(())
+    fn import_dashboard(&mut self, payload: &Value) -> Result<Value> {
+        self.dashboard.import_dashboard_request(payload)
     }
 }

@@ -179,15 +179,21 @@ pub struct DashboardRestoreArgs {
     pub(crate) yes: bool,
     #[arg(long, help = "Preview only (default).")]
     pub(crate) dry_run: bool,
-    #[arg(long, conflicts_with = "yes", help = "Print the preview as JSON.")]
+    #[arg(long, conflicts_with_all = ["yes", "output_format"], help = "Shortcut for --output-format json (preview only).", help_heading = "Output Options")]
     pub(crate) json: bool,
+    #[arg(long, conflicts_with = "yes", value_parser = ["text", "table", "json"], help = "Preview format. Defaults to table.", help_heading = "Output Options")]
+    pub(crate) output_format: Option<String>,
     #[arg(
         long,
         conflicts_with = "use_export_org",
         help = "Restore Classic dashboards to this organization using Basic auth."
     )]
     pub(crate) org_id: Option<i64>,
-    #[arg(long, conflicts_with_all = ["if_match", "resource_namespace"], help = "Route a Classic orgs/ backup to existing organizations using Basic auth.")]
+    #[arg(
+        long,
+        conflicts_with = "resource_namespace",
+        help = "Route a Classic orgs/ backup to existing organizations using Basic auth."
+    )]
     pub(crate) use_export_org: bool,
     #[arg(
         long,
@@ -197,14 +203,15 @@ pub struct DashboardRestoreArgs {
     pub(crate) resource_namespace: Option<String>,
     #[arg(
         long,
-        value_name = "FINGERPRINT",
-        help = "Stop if this single-org preview fingerprint no longer matches."
+        value_name = "FINGERPRINT|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Read ifMatch from @preview.json or use the fingerprint from stderr. With --use-export-org it covers all routed organizations."
     )]
     pub(crate) if_match: Option<String>,
     #[arg(
         long,
         value_name = "DIR",
-        help = "Save the current dashboards to a new directory before writing."
+        help = "Override the automatic backup location with a new directory."
     )]
     pub(crate) backup_dir: Option<PathBuf>,
 }
@@ -261,7 +268,7 @@ pub enum DashboardRootCommand {
     Export(DashboardExportArgs),
     #[command(
         name = "import",
-        about = "Import dashboard JSON files through the Grafana API."
+        about = "Preview dashboard imports. Use --yes to create or --overwrite to create and update."
     )]
     Import {
         #[arg(value_name = "PATH", conflicts_with_all = ["input_dir", "local", "run", "run_id"], help = "Dashboard export directory or one Classic or v2 JSON file. Use instead of --input-dir.")]
@@ -270,8 +277,9 @@ pub enum DashboardRootCommand {
         args: ImportArgs,
     },
     #[command(
-        about = "Preview a local backup. Use --yes to restore existing dashboards only.",
-        after_help = "Examples:\n  grafana-util dashboard restore ./before --profile dev\n  grafana-util dashboard restore ./before --profile dev --yes --if-match \"$FINGERPRINT\" --backup-dir ./current\n  grafana-util dashboard restore ./before/orgs --profile admin --use-export-org\n\nCheck for newer edits before writing. Restore does not delete dashboards or rebuild folders or permissions. For a live revision, use dashboard history restore."
+        about = "Preview updates to existing dashboards only. Use dashboard import for missing UIDs.",
+        after_help = "Examples:\n  grafana-util dashboard restore ./before --profile dev\n  grafana-util dashboard restore ./before --profile dev --json > preview.json\n  # Review preview.json before writing.\n  grafana-util dashboard restore ./before --profile dev --yes --if-match @preview.json\n  # Preview missing dashboards only.\n  grafana-util dashboard import ./before --profile dev --missing-only\n\nOverwrites save a before-* backup beside the input or enclosing export. Optional --if-match detects changes since preview.\nAfter an interruption, run dashboard diff before retrying.",
+        after_long_help = "Examples:\n  grafana-util dashboard restore ./before --profile dev\n  grafana-util dashboard restore ./before --profile dev --json > preview.json\n  # Review preview.json before writing.\n  grafana-util dashboard restore ./before --profile dev --yes --if-match @preview.json\n  grafana-util dashboard restore ./before/orgs --profile admin --use-export-org\n  # Preview missing dashboards only.\n  grafana-util dashboard import ./before --profile dev --missing-only\n\nOptional --if-match detects changes since preview.\nAfter an interruption, run dashboard diff before retrying. Overwrites save a before-* backup beside the input or enclosing export. Restore does not delete dashboards or rebuild folders or permissions. For a live revision, use dashboard history restore."
     )]
     Restore(DashboardRestoreArgs),
     #[command(
@@ -484,7 +492,7 @@ where
 pub fn run_cli(args: CliArgs) -> Result<()> {
     set_json_color_choice(args.color);
     crate::profile_config::set_profile_config_path_override(args.config.clone());
-    dispatch_with_handlers(
+    let result = dispatch_with_handlers(
         args,
         crate::dashboard::run_dashboard_cli,
         crate::datasource::run_datasource_cli,
@@ -496,7 +504,9 @@ pub fn run_cli(args: CliArgs) -> Result<()> {
         crate::resource::run_resource_cli,
         crate::overview::run_overview_cli,
         crate::project_status_command::run_project_status_cli,
-    )
+    );
+    crate::common::finish_receipts(result.is_ok());
+    result
 }
 
 pub(crate) use crate::cli_dispatch::dispatch_with_handlers;

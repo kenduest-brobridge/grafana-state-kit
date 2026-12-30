@@ -3,12 +3,14 @@
 //! Flow:
 //! - Parse raw argv for the special `--help-full` pre-check path.
 //! - Fall back to normal unified CLI parse and dispatch.
-//! - Distinguish a completed dashboard diff from a failed comparison.
+//! - Distinguish completed comparisons with differences from failed comparisons.
+use grafana_utils_rust::alert::AlertGroupCommand;
 use grafana_utils_rust::cli::{
     maybe_render_unified_help_from_os_args, parse_cli_from, run_cli, DashboardRootCommand,
     UnifiedCommand,
 };
 use grafana_utils_rust::common::GrafanaCliError;
+use grafana_utils_rust::datasource::DatasourceGroupCommand;
 use std::io::IsTerminal;
 
 /// Binary entrypoint for the Rust unified CLI.
@@ -30,17 +32,25 @@ fn main() {
 
     // Normal execution: parse once, then dispatch through the shared runner.
     let cli = parse_cli_from(args);
-    let dashboard_diff = matches!(
+    let resource_diff = matches!(
         &cli.command,
         UnifiedCommand::Dashboard {
             command: DashboardRootCommand::Diff { .. }
+        } | UnifiedCommand::Alert {
+            command: AlertGroupCommand::Diff(_),
+            ..
+        } | UnifiedCommand::Datasource {
+            command: DatasourceGroupCommand::Diff(_),
+            ..
         }
     );
     if let Err(error) = run_cli(cli) {
         eprintln!("{error}");
         let code = match error {
-            GrafanaCliError::DashboardDifferences(_) => 1,
-            _ if dashboard_diff => 2,
+            GrafanaCliError::DashboardDifferences(_)
+            | GrafanaCliError::AlertDifferences { .. }
+            | GrafanaCliError::DatasourceDifferences { .. } => 1,
+            _ if resource_diff => 2,
             _ => 1,
         };
         std::process::exit(code);

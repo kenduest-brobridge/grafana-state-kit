@@ -1,11 +1,10 @@
 #![cfg(feature = "tui")]
 use crate::tui_shell;
 use ratatui::layout::{Constraint, Direction, Layout};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::Color;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, Paragraph};
+use ratatui::widgets::{List, ListItem, ListState};
 
-use super::super::delete_render::render_delete_dry_run_text;
 use super::browse_state::{BrowserState, PaneFocus, SearchDirection};
 
 #[path = "render_detail.rs"]
@@ -20,85 +19,91 @@ mod browse_render_rows;
 mod browse_render_rust_tests;
 
 use self::browse_render_detail::render_detail_panel;
-use self::browse_render_footer::control_lines;
-use self::browse_render_rows::{build_live_tree_items, build_local_export_tree_items};
+use self::browse_render_footer::controls;
+use self::browse_render_rows::tree_items;
 
 pub(crate) fn render_dashboard_browser_frame(frame: &mut ratatui::Frame, state: &mut BrowserState) {
     let outer = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
+            Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(4),
+            Constraint::Length(2),
         ])
         .split(frame.area());
-    let panes = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(46), Constraint::Percentage(54)])
-        .split(outer[1]);
-
-    let header = tui_shell::build_header("Dashboard Browser", render_summary_lines(state));
+    let tree_focused = state.focus == PaneFocus::Tree;
+    let panes = tui_shell::browser_panes(outer[1], tree_focused, 52);
+    let selected = state.selected_targets();
+    let header = tui_shell::browser_header(
+        outer[0].width,
+        "Dashboard Browser",
+        state.local_mode,
+        summary(state, selected.len()),
+    );
     frame.render_widget(header, outer[0]);
 
-    let selected_targets = state.selected_targets();
-    let tree_items = if state.local_mode {
-        build_local_export_tree_items(&state.document.nodes, &selected_targets)
-    } else {
-        build_live_tree_items(&state.document.nodes, &selected_targets)
-    };
-    let list = List::new(tree_items)
-        .block(
-            pane_block(
-                "Tree",
-                state.focus == PaneFocus::Tree,
-                Color::LightBlue,
-                Color::Rgb(14, 20, 27),
-            )
-            .title(format!(
-                "Tree  {} org(s) / {} folder(s) / {} dashboard(s)",
-                state.document.summary.org_count,
-                state.document.summary.folder_count,
-                state.document.summary.dashboard_count
-            )),
-        )
-        .highlight_symbol("▌ ")
-        .repeat_highlight_symbol(true)
-        .highlight_style(
-            Style::default()
-                .fg(Color::White)
-                .bg(Color::Blue)
-                .add_modifier(Modifier::BOLD),
-        );
-    frame.render_stateful_widget(list, panes[0], &mut state.list_state);
-
-    render_detail_panel(frame, panes[1], state);
-
-    let footer = tui_shell::build_footer(
-        control_lines(
-            state.pending_delete.is_some(),
-            state.pending_edit.is_some(),
-            state.pending_external_edit.is_some(),
-            state.local_mode,
-        ),
-        state.status.clone(),
-    );
+    let footer = tui_shell::browser_footer(outer[2].width, controls(state), &state.status);
     frame.render_widget(footer, outer[2]);
-
-    if let Some(review) = state.pending_delete.as_ref() {
-        tui_shell::render_overlay(
-            frame,
+    if let Some(review) = &state.pending_delete {
+        let plan = &review.plan;
+        let title = format!(
+            "{} · {} dashboards · {} folders",
             if review.is_batch() {
-                "Selected Delete Review"
+                "Selected"
             } else {
-                "Delete Preview"
+                "Delete"
             },
-            render_delete_dry_run_text(&review.plan)
-                .into_iter()
-                .map(Line::from)
-                .collect(),
-            Color::Red,
+            plan.dashboards.len(),
+            plan.folders.len()
         );
+        let width = usize::from(outer[1].width.saturating_sub(4));
+        let target = |kind: &str, uid: &str, name: &str, path: &str| {
+            let text = format!("{kind}  {uid}  {name}  {path}");
+            ListItem::new(tui_shell::wrap_value(Line::default(), &text, width))
+        };
+        let dashboards = plan
+            .dashboards
+            .iter()
+            .map(|d| target("Dashboard", &d.uid, &d.title, &d.folder_path));
+        let folders = plan
+            .folders
+            .iter()
+            .map(|f| target("Folder", &f.uid, &f.title, &f.path));
+        let list = List::new(dashboards.chain(folders))
+            .block(tui_shell::pane_block(
+                &title,
+                true,
+                Color::Red,
+                Color::Reset,
+            ))
+            .highlight_symbol("▌ ")
+            .highlight_style(tui_shell::selection_style(true));
+        let mut cursor = ListState::default().with_selected(Some(review.cursor));
+        frame.render_stateful_widget(list, outer[1], &mut cursor);
+        return;
     }
+
+    if !panes[0].is_empty() {
+        let list = List::new(tree_items(
+            &state.document.nodes,
+            &selected,
+            state.local_mode,
+            panes[0].width.saturating_sub(4) as usize,
+        ))
+        .block(tui_shell::pane_block(
+            "Tree",
+            tree_focused,
+            Color::LightBlue,
+            Color::Rgb(16, 22, 30),
+        ))
+        .highlight_symbol(if tree_focused { "▌ " } else { "  " })
+        .highlight_style(tui_shell::selection_style(tree_focused));
+        frame.render_stateful_widget(list, panes[0], &mut state.list_state);
+    }
+    if !panes[1].is_empty() {
+        render_detail_panel(frame, panes[1], state);
+    }
+
     if let Some(edit_state) = state.pending_edit.as_ref() {
         edit_state.render(frame);
     }
@@ -112,7 +117,11 @@ pub(crate) fn render_dashboard_browser_frame(frame: &mut ratatui::Frame, state: 
         history_state.render(frame);
     }
     if let Some(search_state) = state.pending_search.as_ref() {
-        render_search_prompt(frame, search_state.direction, &search_state.query);
+        tui_shell::render_search(
+            frame,
+            matches!(search_state.direction, SearchDirection::Forward),
+            &search_state.query,
+        );
     }
     if let Some(notice) = state.completion_notice.as_ref() {
         tui_shell::render_overlay(
@@ -128,228 +137,32 @@ pub(crate) fn render_dashboard_browser_frame(frame: &mut ratatui::Frame, state: 
     }
 }
 
-fn render_summary_lines(state: &BrowserState) -> Vec<Line<'static>> {
-    let document = &state.document;
-    vec![
-        if document.summary.org_count > 1 {
-            tui_shell::summary_line(&[
-                tui_shell::summary_cell(
-                    "Scope",
-                    document.summary.scope_label.clone(),
-                    Color::LightBlue,
-                ),
-                tui_shell::summary_cell(
-                    "Orgs",
-                    document.summary.org_count.to_string(),
-                    Color::White,
-                ),
-                tui_shell::summary_cell(
-                    "Folders",
-                    document.summary.folder_count.to_string(),
-                    Color::White,
-                ),
-                tui_shell::summary_cell(
-                    "Dashboards",
-                    document.summary.dashboard_count.to_string(),
-                    Color::White,
-                ),
-                tui_shell::summary_cell(
-                    "Root",
-                    document
-                        .summary
-                        .root_path
-                        .as_deref()
-                        .unwrap_or("all folders"),
-                    Color::White,
-                ),
-            ])
-        } else {
-            tui_shell::summary_line(&[
-                tui_shell::summary_cell(
-                    "Folders",
-                    document.summary.folder_count.to_string(),
-                    Color::White,
-                ),
-                tui_shell::summary_cell(
-                    "Dashboards",
-                    document.summary.dashboard_count.to_string(),
-                    Color::White,
-                ),
-                tui_shell::summary_cell(
-                    "Root",
-                    document
-                        .summary
-                        .root_path
-                        .as_deref()
-                        .unwrap_or("all folders"),
-                    Color::White,
-                ),
-            ])
-        },
-        if state.pending_delete.is_some() {
-            Line::from(vec![
-                tui_shell::label("Mode "),
-                tui_shell::accent("confirm-delete", Color::LightRed),
-                Span::raw("  "),
-                tui_shell::focus_label("Focus "),
-                tui_shell::key_chip(
-                    match state.focus {
-                        PaneFocus::Tree => "Tree",
-                        PaneFocus::Facts => "Facts",
-                    },
-                    Color::Blue,
-                ),
-                Span::raw("  "),
-                tui_shell::label("Confirm: "),
-                tui_shell::accent("y", Color::Yellow),
-                Span::raw("  "),
-                tui_shell::label("Cancel: "),
-                tui_shell::accent("n/Esc/q", Color::Gray),
-            ])
-        } else {
-            let mut spans = vec![
-                tui_shell::label("Mode "),
-                tui_shell::accent(
-                    state.mode_summary(),
-                    if state.pending_search.is_some()
-                        || state.pending_edit.is_some()
-                        || state.pending_external_edit.is_some()
-                        || state.pending_external_edit_error.is_some()
-                        || state.pending_history.is_some()
-                    {
-                        Color::Yellow
-                    } else {
-                        Color::Green
-                    },
-                ),
-                Span::raw("  "),
-                tui_shell::focus_label("Focus "),
-                tui_shell::key_chip(
-                    match state.focus {
-                        PaneFocus::Tree => "Tree",
-                        PaneFocus::Facts => "Facts",
-                    },
-                    Color::Blue,
-                ),
-            ];
-            let selected_count = state.selected_targets().len();
-            if selected_count > 0 {
-                spans.extend([
-                    Span::raw("  "),
-                    tui_shell::label("Selected "),
-                    tui_shell::accent(selected_count.to_string(), Color::Yellow),
-                ]);
-            }
-            spans.extend([
-                Span::raw("  "),
-                tui_shell::label("Row "),
-                tui_shell::accent(state.selected_position_summary(), Color::White),
-                Span::raw("  "),
-                tui_shell::label("Kind "),
-                tui_shell::accent(state.selected_kind_summary(), Color::Yellow),
-                Span::raw("  "),
-                tui_shell::label("Search "),
-                tui_shell::accent(state.search_summary(), Color::LightMagenta),
-            ]);
-            Line::from(spans)
-        },
-    ]
-}
-
-fn pane_block(title: &str, focused: bool, accent: Color, bg: Color) -> Block<'static> {
-    let title_bg = if focused { accent } else { bg };
-    let title_fg = if focused { Color::Black } else { Color::White };
-    Block::default()
-        .borders(Borders::ALL)
-        .title(if focused {
-            format!("{title} [Focused]")
-        } else {
-            title.to_string()
-        })
-        .style(Style::default().bg(bg))
-        .border_style(Style::default().fg(if focused { accent } else { Color::Gray }))
-        .title_style(
-            Style::default()
-                .fg(title_fg)
-                .bg(title_bg)
-                .add_modifier(if focused {
-                    Modifier::BOLD
-                } else {
-                    Modifier::empty()
-                }),
-        )
-}
-
-fn render_focusable_lines(
-    frame: &mut ratatui::Frame,
-    area: ratatui::layout::Rect,
-    lines: Vec<Line<'static>>,
-    block: Block<'static>,
-    focused: bool,
-    scroll: u16,
-) {
-    let lines = if lines.is_empty() {
-        vec![Line::from("-")]
-    } else {
-        lines
-    };
-    let items = lines.into_iter().map(ListItem::new).collect::<Vec<_>>();
-    if focused {
-        let mut state = ratatui::widgets::ListState::default();
-        state.select(Some((scroll as usize).min(items.len().saturating_sub(1))));
-        let list = List::new(items)
-            .block(block)
-            .highlight_symbol("▌ ")
-            .repeat_highlight_symbol(true)
-            .highlight_style(
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Blue)
-                    .add_modifier(Modifier::BOLD),
-            );
-        frame.render_stateful_widget(list, area, &mut state);
-    } else {
-        let list = List::new(items).block(block);
-        frame.render_widget(list, area);
+fn summary(state: &BrowserState, selected: usize) -> Line<'static> {
+    if state.pending_delete.is_some() {
+        return Line::from(tui_shell::accent("Confirm delete", Color::LightRed));
     }
-}
-
-fn render_search_prompt(frame: &mut ratatui::Frame, direction: SearchDirection, query: &str) {
-    let area = ratatui::layout::Rect {
-        x: frame.area().x + 6,
-        y: frame.area().y + frame.area().height.saturating_sub(6),
-        width: frame.area().width.saturating_sub(12).min(78),
-        height: 4,
-    };
-    frame.render_widget(Clear, area);
-    let prefix = match direction {
-        SearchDirection::Forward => "/",
-        SearchDirection::Backward => "?",
-    };
-    let prompt = Paragraph::new(vec![
-        Line::from(vec![
-            Span::styled(
-                format!(" {} ", prefix),
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Rgb(164, 116, 19))
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(" "),
-            Span::styled(query.to_string(), Style::default().fg(Color::White)),
-        ]),
-        Line::from(Span::styled(
-            "Enter search   Esc cancel   n repeat",
-            Style::default().fg(Color::Gray),
-        )),
-    ])
-    .block(
-        Block::default()
-            .borders(Borders::ALL)
-            .title("Search")
-            .style(Style::default().bg(Color::Rgb(18, 20, 26)))
-            .border_style(Style::default().fg(Color::Yellow)),
-    )
-    .style(Style::default().bg(Color::Rgb(18, 20, 26)));
-    frame.render_widget(prompt, area);
+    let scope = &state.document.summary;
+    let mut spans = vec![tui_shell::plain(state.selected_position_summary())];
+    if selected > 0 {
+        spans.push(tui_shell::accent(
+            format!("  Selected {selected}"),
+            Color::Yellow,
+        ));
+    }
+    if !matches!(state.mode_summary(), "browse" | "local-browse" | "search") {
+        spans.push(tui_shell::plain(format!("  {}", state.mode_summary())));
+    } else if state.pending_search.is_none() && state.last_search.is_some() {
+        spans.push(tui_shell::plain(format!("  {}", state.search_summary())));
+    }
+    if scope.org_count > 1 {
+        spans.push(tui_shell::plain(format!("  {} orgs", scope.org_count)));
+    }
+    spans.push(Span::raw(format!(
+        "  Folders {}  Dashboards {}",
+        scope.folder_count, scope.dashboard_count
+    )));
+    if let Some(root) = &scope.root_path {
+        spans.push(tui_shell::muted(format!("  Root {root}")));
+    }
+    Line::from(spans)
 }

@@ -12,6 +12,7 @@ pub(super) struct PreparedImportRun {
     pub(super) metadata: Option<ExportMetadata>,
     pub(super) folders_by_uid: BTreeMap<String, FolderInventoryItem>,
     pub(super) dashboard_files: Vec<PathBuf>,
+    pub(super) skipped_existing: usize,
 }
 
 pub(super) fn validate_import_args(args: &ImportArgs) -> Result<()> {
@@ -21,11 +22,39 @@ pub(super) fn validate_import_args(args: &ImportArgs) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate_import_common_args(args: &ImportArgs) -> Result<()> {
+pub(in crate::dashboard) fn validate_import_common_args(args: &ImportArgs) -> Result<()> {
+    if args.replace_existing && args.update_existing_only {
+        return Err(message(
+            "--overwrite conflicts with --update-existing-only.",
+        ));
+    }
+    if !args.dry_run && args.replace_existing {
+        if args.create_missing_orgs && !args.yes {
+            return Err(message(
+                "Creating organizations with --overwrite requires --yes. Use --dry-run to preview.",
+            ));
+        }
+        if args.list_columns || args.no_header || !args.output_columns.is_empty() {
+            return Err(message(
+                "Preview output options with --overwrite require --dry-run.",
+            ));
+        }
+    }
+    if args.missing_only
+        && (args.replace_existing
+            || args.update_existing_only
+            || args.interactive
+            || args.if_match.is_some()
+            || args.backup_dir.is_some()
+            || args.require_matching_folder_path
+            || args.create_missing_orgs)
+    {
+        return Err(message("--missing-only requires non-interactive creation without overwrite options, folder matching or organization creation."));
+    }
     if args.backup_dir.is_some() {
         if !(args.replace_existing || args.update_existing_only) {
             return Err(message(
-                "--backup-dir requires --replace-existing or --update-existing-only.",
+                "--backup-dir requires --overwrite or --update-existing-only.",
             ));
         }
         if args.use_export_org && (args.interactive || args.create_missing_orgs) {
@@ -37,7 +66,7 @@ pub(super) fn validate_import_common_args(args: &ImportArgs) -> Result<()> {
             || token.len() != 64
             || !token.bytes().all(|c| c.is_ascii_hexdigit())
         {
-            return Err(message("--if-match requires a single-org, non-interactive --replace-existing or --update-existing-only import and a SHA-256 preview fingerprint."));
+            return Err(message("--if-match requires a non-interactive --overwrite or --update-existing-only import without --create-missing-orgs and a SHA-256 preview fingerprint."));
         }
     }
     super::datasource_mapping::validate_options(args)?;
@@ -212,6 +241,7 @@ where
                     metadata,
                     folders_by_uid,
                     dashboard_files: Vec::new(),
+                    skipped_existing: 0,
                 });
             }
             None => discovered_dashboard_files,
@@ -227,6 +257,7 @@ where
         metadata,
         folders_by_uid,
         dashboard_files,
+        skipped_existing: 0,
     })
 }
 
@@ -234,6 +265,21 @@ where
 mod backup_args_tests {
     use super::validate_import_common_args;
     use crate::dashboard::dashboard_rust_tests::make_import_args;
+
+    #[test]
+    fn routed_if_match_requires_existing_organizations_without_interaction() {
+        let mut args = make_import_args("input".into());
+        args.use_export_org = true;
+        args.if_match = Some("a".repeat(64));
+        assert!(validate_import_common_args(&args).is_err());
+        args.update_existing_only = true;
+        assert!(validate_import_common_args(&args).is_ok());
+        args.create_missing_orgs = true;
+        assert!(validate_import_common_args(&args).is_err());
+        args.create_missing_orgs = false;
+        args.interactive = true;
+        assert!(validate_import_common_args(&args).is_err());
+    }
 
     #[test]
     fn backup_requires_update_mode_and_existing_orgs_for_routed_imports() {

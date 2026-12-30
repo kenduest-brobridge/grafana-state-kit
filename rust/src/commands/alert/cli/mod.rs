@@ -17,7 +17,7 @@ pub use self::alert_cli_args::{
     AlertApplyArgs, AlertCliArgs, AlertCloneRuleArgs, AlertCommonArgs, AlertDeleteArgs,
     AlertDiffArgs, AlertExportArgs, AlertImportArgs, AlertInitArgs, AlertLegacyArgs, AlertListArgs,
     AlertNamespaceArgs, AlertNewResourceArgs, AlertPlanArgs, AlertPreviewRouteArgs,
-    AlertSetRouteArgs,
+    AlertRestoreArgs, AlertSetRouteArgs,
 };
 pub use self::alert_cli_auth::{build_auth_context, AlertAuthContext};
 pub use self::alert_cli_commands::{

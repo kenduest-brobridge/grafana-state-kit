@@ -175,7 +175,7 @@ pub struct OrgExportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Overwrite existing export files instead of failing."
+        help = "Overwrite local export files only."
     )]
     pub overwrite: bool,
     #[arg(
@@ -228,21 +228,47 @@ pub struct OrgImportArgs {
     )]
     pub run_id: Option<String>,
     #[arg(
-        long,
+        long = "overwrite",
         default_value_t = false,
-        help = "Update matching existing orgs or create missing orgs instead of skipping them."
+        help = "Create or update organizations in Grafana immediately. Existing records are backed up automatically."
     )]
     pub replace_existing: bool,
     #[arg(
         long,
-        default_value_t = false,
-        help = "Preview import changes without writing to Grafana."
+        requires = "replace_existing",
+        value_name = "DIR",
+        help = "Use a new directory for the automatic backup. Backups exclude passwords and tokens."
+    )]
+    pub backup_dir: Option<PathBuf>,
+    #[arg(
+        long,
+        requires = "replace_existing",
+        conflicts_with_all = ["dry_run", "json"],
+        value_name = "SHA256|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Optional. Write only if the preview fingerprint still matches. Use @preview.json or a SHA-256 digest."
+    )]
+    pub if_match: Option<String>,
+    #[arg(
+        long,
+        default_value_t = true,
+        default_value_if("yes", "true", "false"),
+        default_value_if("replace_existing", "true", "false"),
+        required_if_eq_all([("replace_existing", "true"), ("json", "true")]),
+        help = "Preview without writing (default). Add this flag to preview --overwrite safely."
     )]
     pub dry_run: bool,
     #[arg(
         long,
+        help = "Show one JSON preview. Use --overwrite --dry-run --json to include ifMatch."
+    )]
+    pub json: bool,
+    #[arg(
+        long,
         default_value_t = false,
-        help = "Acknowledge destructive import operations when required."
+        conflicts_with_all = ["dry_run", "json"],
+        requires = "replace_existing",
+        hide = true
     )]
     pub yes: bool,
 }

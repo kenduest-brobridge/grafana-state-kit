@@ -145,7 +145,7 @@ fn history_restore_help_mentions_prompt() {
     assert!(help.contains("--version"));
     assert!(help.contains("--if-current-version"));
     assert!(help.contains("Required unless --prompt is used"));
-    assert!(help.contains("Required unless --dry-run or --prompt is set"));
+    assert!(help.contains("Required to write"));
 }
 
 #[test]
@@ -449,6 +449,7 @@ fn parse_cli_supports_dashboard_clone_folder_command() {
         "--recursive",
         "--uid-suffix",
         "-staging",
+        "--overwrite",
         "--dry-run",
         "--json",
     ]);
@@ -461,6 +462,7 @@ fn parse_cli_supports_dashboard_clone_folder_command() {
             assert!(args.create_target_folder);
             assert!(args.recursive);
             assert_eq!(args.uid_suffix, "-staging");
+            assert!(args.replace_existing);
             assert!(args.dry_run);
             assert!(args.json);
         }

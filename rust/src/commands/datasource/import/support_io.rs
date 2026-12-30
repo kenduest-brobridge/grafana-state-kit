@@ -227,6 +227,7 @@ fn load_provisioning_import_records(
         .collect::<Vec<DatasourceImportRecord>>();
     Ok((
         DatasourceExportMetadata {
+            recovery: None,
             schema_version: TOOL_SCHEMA_VERSION,
             kind: ROOT_INDEX_KIND.to_string(),
             variant: "provisioning".to_string(),

@@ -53,6 +53,7 @@ pub(crate) fn build_datasource_import_dry_run_json_value(
         ),
         ("reviewRequired".to_string(), Value::Bool(true)),
         ("reviewed".to_string(), Value::Bool(false)),
+        ("ifMatch".to_string(), Value::from(report.if_match.clone())),
         ("mode".to_string(), Value::String(report.mode.clone())),
         (
             "sourceOrgId".to_string(),
@@ -177,6 +178,11 @@ pub(crate) fn print_datasource_import_dry_run_report(
                 "Secret placeholder visibility: {}",
                 Value::Array(secret_visibility)
             );
+        }
+    }
+    if !args.json && !args.use_export_org {
+        if let Some(token) = &report.if_match {
+            println!("ifMatch: {token}");
         }
     }
     Ok(())

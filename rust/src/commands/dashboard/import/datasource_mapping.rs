@@ -14,14 +14,9 @@ pub(in crate::dashboard) fn validate_options(args: &ImportArgs) -> Result<()> {
     if args.map_datasource.is_empty() {
         return Ok(());
     }
-    if args.interactive {
-        return Err(validation(
-            "--map-datasource cannot be combined with --interactive. Remove --interactive and use --dry-run to preview the mapped import.",
-        ));
-    }
     if args.use_export_org {
         return Err(validation(
-            "--map-datasource requires a non-interactive single-organization import.",
+            "--map-datasource requires a single-organization import.",
         ));
     }
     Mappings::parse(&args.map_datasource)?;
@@ -158,6 +153,13 @@ pub(crate) struct MappedDashboards {
 }
 
 impl MappedDashboards {
+    pub(super) fn pin_selected(documents: BTreeMap<PathBuf, Value>) -> Self {
+        Self {
+            selected: None,
+            documents: Some(documents),
+        }
+    }
+
     pub(crate) fn prepare(
         args: &ImportArgs,
         files: &[PathBuf],
@@ -170,10 +172,7 @@ impl MappedDashboards {
                     .iter()
                     .map(|file| Ok((file.clone(), load_json_file(file)?)))
                     .collect::<Result<_>>()?;
-                return Ok(Self {
-                    selected: None,
-                    documents: Some(documents),
-                });
+                return Ok(Self::pin_selected(documents));
             }
             return Ok(Self {
                 selected: args.interactive.then(|| files.iter().cloned().collect()),
@@ -193,6 +192,50 @@ impl MappedDashboards {
             return Ok(Self::default());
         }
         let mut mappings = Mappings::parse(pairs)?;
+        let mapped = Self::map_files(&mut mappings, files, root, metadata)?;
+        mappings.finish()?;
+        Ok(mapped)
+    }
+
+    #[cfg(feature = "tui")]
+    pub(in crate::dashboard) fn review_document(
+        args: &ImportArgs,
+        file: &Path,
+        root: &Path,
+        metadata: Option<&ExportMetadata>,
+    ) -> Result<Value> {
+        if args.map_datasource.is_empty() {
+            return load_json_file(file);
+        }
+        // Other pairs may belong to other rows. Check usage across the final selection.
+        let mut mappings = Mappings::parse(&args.map_datasource)?;
+        Self::map_files(&mut mappings, &[file.to_path_buf()], root, metadata)?.load(file)
+    }
+
+    pub(crate) fn verify_review(
+        &self,
+        args: &ImportArgs,
+        cache: &super::ImportLookupCache,
+    ) -> Result<()> {
+        if args.interactive && (!args.map_datasource.is_empty() || args.backup_dir.is_some()) {
+            for (file, document) in self.documents.iter().flatten() {
+                if cache.reviewed_sources.get(file) != Some(document) {
+                    return Err(validation(format!(
+                        "Dashboard source changed after review: {}. Review it again before importing.",
+                        file.display()
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn map_files(
+        mappings: &mut Mappings<'_>,
+        files: &[PathBuf],
+        root: &Path,
+        metadata: Option<&ExportMetadata>,
+    ) -> Result<Self> {
         let mut documents = BTreeMap::new();
         let mut inventory = None;
         let mut source_type = |uid: &str| {
@@ -222,7 +265,6 @@ impl MappedDashboards {
             mappings.rewrite(body, false, &mut source_type)?;
             documents.insert(path.clone(), document);
         }
-        mappings.finish()?;
         Ok(Self {
             selected: None,
             documents: Some(documents),
@@ -278,9 +320,35 @@ fn check_path(root: &Path, path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn map_v2(args: &ImportArgs, resources: &mut [ResourceV2ImportDocument]) -> Result<()> {
+#[derive(Default)]
+pub(crate) struct V2MappingUsage(BTreeMap<String, BTreeSet<String>>);
+
+impl V2MappingUsage {
+    pub(crate) fn verify_selection<'a>(
+        &self,
+        args: &ImportArgs,
+        selected_names: impl Iterator<Item = &'a str>,
+    ) -> Result<()> {
+        if !args.interactive || args.map_datasource.is_empty() {
+            return Ok(());
+        }
+        let mut mappings = Mappings::parse(&args.map_datasource)?;
+        for name in selected_names {
+            if let Some(used) = self.0.get(name) {
+                mappings.used.extend(used.iter().cloned());
+            }
+        }
+        mappings.finish()
+    }
+}
+
+pub(crate) fn map_v2(
+    args: &ImportArgs,
+    resources: &mut [ResourceV2ImportDocument],
+) -> Result<V2MappingUsage> {
+    let mut usage = V2MappingUsage::default();
     if args.map_datasource.is_empty() {
-        return Ok(());
+        return Ok(usage);
     }
     let mut mappings = Mappings::parse(&args.map_datasource)?;
     for resource in resources {
@@ -295,6 +363,14 @@ pub(crate) fn map_v2(args: &ImportArgs, resources: &mut [ResourceV2ImportDocumen
                 "Cannot map datasource UID {uid:?} without a DataQuery group."
             )))
         })?;
+        if args.interactive {
+            usage
+                .0
+                .insert(resource.name.clone(), std::mem::take(&mut mappings.used));
+        }
     }
-    mappings.finish()
+    if !args.interactive {
+        mappings.finish()?;
+    }
+    Ok(usage)
 }

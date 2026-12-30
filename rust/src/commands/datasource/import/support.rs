@@ -52,6 +52,7 @@ const DATASOURCE_RECOVERY_IMPORT_EXTRA_FIELDS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 pub(crate) struct DatasourceExportMetadata {
+    pub(crate) recovery: Option<String>,
     pub(crate) schema_version: i64,
     pub(crate) kind: String,
     pub(crate) variant: String,
@@ -316,6 +317,7 @@ pub(crate) struct DatasourceExportOrgTargetPlan {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DatasourceImportDryRunReport {
+    pub(crate) if_match: Option<String>,
     pub(crate) mode: String,
     pub(crate) input_dir: PathBuf,
     pub(crate) input_format: DatasourceImportInputFormat,

@@ -142,6 +142,7 @@ fn diff_dashboards_with_client_returns_zero_for_matching_dashboard() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 
@@ -158,6 +159,51 @@ fn diff_dashboards_with_client_returns_zero_for_matching_dashboard() {
     .unwrap();
 
     assert_eq!(count, 0);
+}
+
+#[test]
+fn dashboard_diff_json_shortcut_resolves_in_both_parsers() {
+    use crate::cli::{CliArgs, DashboardRootCommand, UnifiedCommand};
+
+    for (flags, expected) in [
+        (vec![], DiffOutputFormat::Text),
+        (vec!["--json"], DiffOutputFormat::Json),
+        (vec!["--output-format", "json"], DiffOutputFormat::Json),
+    ] {
+        let unified = ["grafana-util", "dashboard", "diff", "./backup"];
+        let UnifiedCommand::Dashboard {
+            command: DashboardRootCommand::Diff { args, .. },
+        } = CliArgs::try_parse_from(unified.into_iter().chain(flags.iter().copied()))
+            .unwrap()
+            .command
+        else {
+            panic!("expected dashboard diff");
+        };
+        assert_eq!(args.output_format, expected);
+
+        let dashboard = ["grafana-util", "diff", "--input-dir", "./backup"];
+        let DashboardCommand::Diff(args) =
+            DashboardCliArgs::try_parse_from(dashboard.into_iter().chain(flags))
+                .unwrap()
+                .command
+        else {
+            panic!("expected dashboard diff");
+        };
+        assert_eq!(args.output_format, expected);
+    }
+    for format in ["text", "json"] {
+        let error = CliArgs::try_parse_from([
+            "grafana-util",
+            "dashboard",
+            "diff",
+            "./backup",
+            "--json",
+            "--output-format",
+            format,
+        ])
+        .unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+    }
 }
 
 #[test]
@@ -224,6 +270,7 @@ fn migration_diff_compares_unwrapped_dashboard_with_indexed_folder() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
     for (folder, expected) in [("ops", 0), ("other", 1)] {
@@ -293,6 +340,7 @@ fn diff_dashboards_with_client_detects_dashboard_difference() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 
@@ -337,6 +385,7 @@ fn diff_dashboards_with_client_supports_provisioning_root() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 
@@ -381,6 +430,7 @@ fn diff_dashboards_with_client_supports_provisioning_dashboards_dir() {
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 
@@ -442,6 +492,7 @@ fn diff_dashboards_with_client_rejects_raw_dashboard_v2_resource_before_remote_c
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 
@@ -489,6 +540,7 @@ fn diff_dashboards_with_client_rejects_provisioning_dashboard_v2_resource_before
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     };
 

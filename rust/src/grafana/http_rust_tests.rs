@@ -28,6 +28,11 @@ fn rate_limit_requests(
         loop {
             match listener.accept() {
                 Ok((mut stream, _)) => {
+                    // On macOS the accepted socket can inherit nonblocking mode.
+                    stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
                     let mut request = std::io::BufReader::new(&stream);
                     let mut line = String::new();
                     loop {

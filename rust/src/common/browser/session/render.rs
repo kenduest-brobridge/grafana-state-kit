@@ -1,4 +1,4 @@
-use crate::tui_shell;
+use crate::tui_shell::{self, pane_block};
 use ratatui::layout::{Constraint, Direction, Layout};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -68,26 +68,6 @@ pub(crate) fn detail_title(
     )
 }
 
-fn pane_block(title: &str, focused: bool, accent: Color, bg: Color) -> Block<'static> {
-    let title_bg = if focused { accent } else { bg };
-    let title_fg = if focused { Color::Black } else { Color::White };
-    Block::default()
-        .borders(Borders::ALL)
-        .title(if focused {
-            format!("{title} [Focused]")
-        } else {
-            title.to_string()
-        })
-        .style(Style::default().bg(bg))
-        .border_style(Style::default().fg(if focused { accent } else { Color::Gray }))
-        .title_style(
-            Style::default()
-                .fg(title_fg)
-                .bg(title_bg)
-                .add_modifier(Modifier::BOLD),
-        )
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_browser_frame(
     frame: &mut ratatui::Frame,
@@ -109,13 +89,10 @@ pub(super) fn render_browser_frame(
         .constraints([
             Constraint::Length((runtime_summary_lines.len().max(1) + 2) as u16),
             Constraint::Min(1),
-            Constraint::Length(4),
+            Constraint::Length(2),
         ])
         .split(frame.area());
-    let panes = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
-        .split(outer[1]);
+    let panes = tui_shell::browser_panes(outer[1], pane_focus == BrowserPane::Items, 42);
     let selected_visible = state.selected().unwrap_or(0);
     let selected_item = visible_indexes
         .get(selected_visible)
@@ -137,148 +114,133 @@ pub(super) fn render_browser_frame(
         .block(Block::default().borders(Borders::ALL).title(title));
     frame.render_widget(summary, outer[0]);
 
-    let list = List::new(
-        visible_indexes
-            .iter()
-            .enumerate()
-            .map(|(visible_index, item_index)| {
-                let item = &items[*item_index];
-                let line = Line::from(vec![
-                    Span::styled(
-                        format!("{:>2}. ", visible_index + 1),
-                        Style::default().fg(Color::DarkGray),
-                    ),
-                    Span::styled(
-                        format!("[{}]", item.kind.to_uppercase()),
-                        Style::default()
-                            .fg(item_color(&item.kind))
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::raw(format!(" {}", item.title)),
-                    Span::styled(
-                        format!("  {}", item.meta),
-                        Style::default().fg(Color::DarkGray),
-                    ),
-                ]);
-                ListItem::new(line)
-            })
-            .collect::<Vec<_>>(),
-    )
-    .block(
-        pane_block(
-            "Items",
+    if !panes[0].is_empty() {
+        let list = List::new(
+            visible_indexes
+                .iter()
+                .enumerate()
+                .map(|(visible_index, item_index)| {
+                    let item = &items[*item_index];
+                    let line = Line::from(vec![
+                        Span::styled(
+                            format!("{:>2}. ", visible_index + 1),
+                            Style::default().fg(Color::DarkGray),
+                        ),
+                        Span::styled(
+                            format!("[{}]", item.kind.to_uppercase()),
+                            Style::default()
+                                .fg(item_color(&item.kind))
+                                .add_modifier(Modifier::BOLD),
+                        ),
+                        Span::raw(format!(" {}", item.title)),
+                        Span::styled(
+                            format!("  {}", item.meta),
+                            Style::default().fg(Color::DarkGray),
+                        ),
+                    ]);
+                    ListItem::new(tui_shell::fit_line(
+                        line,
+                        panes[0].width.saturating_sub(4).into(),
+                    ))
+                })
+                .collect::<Vec<_>>(),
+        )
+        .block(pane_block(
+            &format!("Items {}/{}", visible_indexes.len(), items.len()),
             pane_focus == BrowserPane::Items,
             Color::Cyan,
             Color::Black,
-        )
-        .title(format!(
-            "Items {}/{}  filter:{}",
-            visible_indexes.len(),
-            items.len(),
-            kind_filters[active_filter]
-        )),
-    )
-    .highlight_symbol("▌ ")
-    .repeat_highlight_symbol(true)
-    .highlight_style(
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD | Modifier::REVERSED),
-    );
-    frame.render_stateful_widget(list, panes[0], state);
-
-    let detail_title = selected_item
-        .map(|item| {
-            detail_title(
-                item,
-                selected_visible,
-                visible_indexes.len(),
-                detail_scroll,
-                total_detail_lines,
-            )
-        })
-        .unwrap_or_else(|| "Detail".to_string());
-    let detail_items = detail_lines
-        .iter()
-        .map(|line| {
-            ListItem::new(Line::from(Span::styled(
-                line.clone(),
-                Style::default().fg(Color::White),
-            )))
-        })
-        .collect::<Vec<_>>();
-    if pane_focus == BrowserPane::Detail {
-        let mut detail_state = ListState::default();
-        detail_state.select(Some(detail_selected));
-        let detail = List::new(detail_items)
-            .block(pane_block("Detail", true, Color::LightBlue, Color::Black).title(detail_title))
-            .highlight_symbol("▌ ")
-            .repeat_highlight_symbol(true)
-            .highlight_style(
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Blue)
-                    .add_modifier(Modifier::BOLD),
-            );
-        frame.render_stateful_widget(detail, panes[1], &mut detail_state);
-    } else {
-        let detail = List::new(detail_items)
-            .block(pane_block("Detail", false, Color::LightBlue, Color::Black).title(detail_title));
-        frame.render_widget(detail, panes[1]);
+        ))
+        .highlight_symbol("▌ ")
+        .repeat_highlight_symbol(true)
+        .highlight_style(
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(Modifier::BOLD | Modifier::REVERSED),
+        );
+        frame.render_stateful_widget(list, panes[0], state);
     }
-
+    if !panes[1].is_empty() {
+        let detail_title = selected_item
+            .map(|item| {
+                detail_title(
+                    item,
+                    selected_visible,
+                    visible_indexes.len(),
+                    detail_scroll,
+                    total_detail_lines,
+                )
+            })
+            .unwrap_or_else(|| "Detail".to_string());
+        let detail_items = detail_lines
+            .iter()
+            .map(|line| {
+                ListItem::new(Line::from(Span::styled(
+                    line.clone(),
+                    Style::default().fg(Color::White),
+                )))
+            })
+            .collect::<Vec<_>>();
+        if pane_focus == BrowserPane::Detail {
+            let mut detail_state = ListState::default();
+            detail_state.select(Some(detail_selected));
+            let detail = List::new(detail_items)
+                .block(pane_block(
+                    &detail_title,
+                    true,
+                    Color::LightBlue,
+                    Color::Black,
+                ))
+                .highlight_symbol("▌ ")
+                .repeat_highlight_symbol(true)
+                .highlight_style(
+                    Style::default()
+                        .fg(Color::White)
+                        .bg(Color::Blue)
+                        .add_modifier(Modifier::BOLD),
+                );
+            frame.render_stateful_widget(detail, panes[1], &mut detail_state);
+        } else {
+            let detail = List::new(detail_items).block(pane_block(
+                &detail_title,
+                false,
+                Color::LightBlue,
+                Color::Black,
+            ));
+            frame.render_widget(detail, panes[1]);
+        }
+    }
+    let status = format!(
+        "{} / {}    Filter {}    {}",
+        state.selected().map_or(0, |i| i + 1),
+        visible_indexes.len(),
+        kind_filters[active_filter],
+        search.footer_label()
+    );
+    let controls: &[(&str, &str)] = if search.has_pending() {
+        &[]
+    } else {
+        &[
+            ("Esc/q", "exit"),
+            ("Tab", "pane"),
+            ("/?", "search"),
+            ("f/F", "filter"),
+            ("↑↓", "move"),
+            ("n", "repeat"),
+            ("Home/End", "jump"),
+            ("PgUp/PgDn", "page"),
+        ]
+    };
     frame.render_widget(
-        tui_shell::build_footer_controls(vec![
-            Line::from(vec![
-                tui_shell::label("Selection "),
-                tui_shell::accent(
-                    format!(
-                        "{}/{}",
-                        state.selected().map(|index| index + 1).unwrap_or(0),
-                        visible_indexes.len()
-                    ),
-                    Color::White,
-                ),
-                Span::raw("  "),
-                tui_shell::label("Filter "),
-                tui_shell::accent(kind_filters[active_filter].to_string(), Color::Yellow),
-                Span::raw("  "),
-                tui_shell::focus_label("Focus "),
-                tui_shell::key_chip(
-                    match pane_focus {
-                        BrowserPane::Items => "Items",
-                        BrowserPane::Detail => "Detail",
-                    },
-                    Color::Blue,
-                ),
-                Span::raw("  "),
-                tui_shell::label("Search "),
-                tui_shell::accent(search.footer_label(), Color::LightGreen),
-            ]),
-            tui_shell::control_line(&[
-                ("Tab", Color::Blue, "next pane"),
-                ("Shift+Tab", Color::Blue, "previous pane"),
-                ("Up/Down", Color::Blue, "move"),
-                ("PgUp/PgDn", Color::Blue, "scroll detail"),
-            ]),
-            if search.has_pending() {
-                tui_shell::control_line(&[
-                    ("Backspace", Color::Blue, "edit"),
-                    ("Enter", Color::LightGreen, "search"),
-                    ("Esc", Color::Yellow, "cancel"),
-                    ("q", Color::LightGreen, "search text"),
-                ])
-            } else {
-                tui_shell::control_line(&[
-                    ("f/F", Color::Yellow, "change filter"),
-                    ("Home/End", Color::Blue, "jump"),
-                    ("/ ?", Color::LightGreen, "search"),
-                    ("n", Color::LightGreen, "repeat"),
-                    ("Esc/q", Color::Gray, "exit"),
-                ])
-            },
-        ]),
+        tui_shell::browser_footer(outer[2].width, controls, &status),
         outer[2],
     );
+    if let Some(prompt) = &search.pending {
+        tui_shell::render_search(
+            frame,
+            matches!(prompt.direction, super::model::SearchDirection::Forward),
+            &prompt.query,
+        );
+    }
 }

@@ -443,7 +443,7 @@ fn parse_cli_supports_service_account_export_import_and_diff() {
         "import",
         "--input-dir",
         "/tmp/access-service-accounts",
-        "--replace-existing",
+        "--overwrite",
         "--dry-run",
         "--output-format",
         "table",

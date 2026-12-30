@@ -511,7 +511,7 @@ fn profile_regression_apply_profile_add_writes_os_store_refs_and_preserves_dupli
     apply_profile_add_with_store(&args, &config_path, &store).unwrap();
     args.basic_password = Some("unwanted-replacement".to_string());
     let error = apply_profile_add_with_store(&args, &config_path, &store).unwrap_err();
-    assert!(error.to_string().contains("--replace-existing"));
+    assert!(error.to_string().contains("--overwrite"));
     let config = load_profile_config_file(&config_path).unwrap();
     let profile = &config.profiles["prod"];
 

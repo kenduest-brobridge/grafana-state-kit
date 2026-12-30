@@ -18,7 +18,7 @@ use super::super::sync_live_apply_folder::apply_folder_operation_with_request;
 use super::super::sync_live_apply_phase::execute_live_apply_phase;
 
 pub(crate) fn execute_live_apply_with_request<F>(
-    mut request_json: F,
+    request_json: F,
     operations: &[SyncApplyOperation],
     allow_folder_delete: bool,
     allow_policy_reset: bool,
@@ -30,7 +30,19 @@ where
         operations,
         allow_folder_delete,
         allow_policy_reset,
-        |operation| apply_live_operation_with_request(&mut request_json, operation),
+        request_json,
+        |request| {
+            crate::grafana_api::expect_object_list(
+                request(
+                    Method::GET,
+                    "/api/v1/provisioning/contact-points",
+                    &[],
+                    None,
+                )?,
+                "Unexpected contact-point list response from Grafana.",
+            )
+        },
+        apply_live_operation_with_request,
     )
 }
 

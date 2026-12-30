@@ -551,11 +551,19 @@ where
         if fetch_folder_if_exists_cached(&mut *request_json, cache, &folder.uid)?.is_some() {
             continue;
         }
-        live::create_folder_entry_with_request(
+        let org = cache.current_org_id.as_deref().unwrap_or("current");
+        super::super::begin_creation("folder", org, &folder.uid)?;
+        let response = live::create_folder_entry_with_request(
             &mut *request_json,
             &folder.title,
             &folder.uid,
             folder.parent_uid.as_deref(),
+        )?;
+        super::super::record_creation(
+            "folder",
+            org,
+            &folder.uid,
+            response.get("id").and_then(Value::as_u64),
         )?;
         let mut created = Map::new();
         created.insert("uid".to_string(), Value::String(folder.uid.clone()));
@@ -597,78 +605,10 @@ pub(crate) fn ensure_folder_inventory_entry_with_client(
     folders_by_uid: &BTreeMap<String, FolderInventoryItem>,
     folder_uid: &str,
 ) -> Result<()> {
-    if folder_uid.is_empty() {
-        return Ok(());
-    }
-    if cache.ensured_folder_uids.contains(folder_uid) {
-        return Ok(());
-    }
-    let mut create_chain = Vec::new();
-    let mut current_uid: String = folder_uid.to_string();
-    let mut existing_ancestor_uid = None;
-    loop {
-        if super::import_lookup_cache::fetch_folder_if_exists_cached_with_client(
-            client,
-            cache,
-            &current_uid,
-        )?
-        .is_some()
-        {
-            existing_ancestor_uid = Some(current_uid.clone());
-            break;
-        }
-        let folder = folders_by_uid.get(&current_uid).ok_or_else(|| {
-            message(format!(
-                "Missing exported folder inventory for folderUid {current_uid}."
-            ))
-        })?;
-        create_chain.push(folder.clone());
-        let Some(parent_uid) = folder.parent_uid.as_deref() else {
-            break;
-        };
-        current_uid = parent_uid.to_string();
-    }
-    for folder in create_chain.into_iter().rev() {
-        if super::import_lookup_cache::fetch_folder_if_exists_cached_with_client(
-            client,
-            cache,
-            &folder.uid,
-        )?
-        .is_some()
-        {
-            continue;
-        }
-        let mut created = Map::new();
-        created.insert("uid".to_string(), Value::String(folder.uid.clone()));
-        created.insert("title".to_string(), Value::String(folder.title.clone()));
-        if let Some(parent_uid) = folder.parent_uid.as_ref() {
-            let parents = if let Some(parent_folder) =
-                super::import_lookup_cache::fetch_folder_if_exists_cached_with_client(
-                    client, cache, parent_uid,
-                )? {
-                let parent_title = string_field(&parent_folder, "title", parent_uid);
-                vec![Value::Object(Map::from_iter(vec![
-                    ("uid".to_string(), Value::String(parent_uid.clone())),
-                    ("title".to_string(), Value::String(parent_title)),
-                ]))]
-            } else {
-                vec![Value::Object(Map::from_iter(vec![
-                    ("uid".to_string(), Value::String(parent_uid.to_string())),
-                    ("title".to_string(), Value::String(parent_uid.to_string())),
-                ]))]
-            };
-            created.insert("parents".to_string(), Value::Array(parents));
-        } else {
-            created.insert("parents".to_string(), Value::Array(Vec::new()));
-        }
-        cache
-            .folders_by_uid
-            .insert(folder.uid.clone(), Some(created));
-        cache.ensured_folder_uids.insert(folder.uid.clone());
-    }
-    if let Some(existing_ancestor_uid) = existing_ancestor_uid {
-        cache.ensured_folder_uids.insert(existing_ancestor_uid);
-    }
-    cache.ensured_folder_uids.insert(folder_uid.to_string());
-    Ok(())
+    ensure_folder_inventory_entry_cached(
+        &mut |method, path, params, body| client.request_json(method, path, params, body),
+        cache,
+        folders_by_uid,
+        folder_uid,
+    )
 }

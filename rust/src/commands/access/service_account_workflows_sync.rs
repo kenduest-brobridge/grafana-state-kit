@@ -7,6 +7,7 @@
 use reqwest::Method;
 use serde_json::{Map, Value};
 
+use crate::access::recovery::{self, Recovery};
 use crate::common::{message, render_json_value, string_field, write_json_file, Result};
 
 use super::super::super::render::{
@@ -16,12 +17,9 @@ use super::super::super::render::{
 use super::super::super::{
     ServiceAccountDiffArgs, ServiceAccountExportArgs, ServiceAccountImportArgs,
     ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS, ACCESS_EXPORT_METADATA_FILENAME, ACCESS_EXPORT_VERSION,
-    ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME, DEFAULT_PAGE_SIZE,
+    ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME,
 };
-use super::super::{
-    create_service_account_with_request, list_service_accounts_with_request,
-    update_service_account_with_request,
-};
+use super::super::{create_service_account_with_request, update_service_account_with_request};
 use super::service_account_workflows_support::{
     assert_not_overwrite, attach_service_account_target, build_record_diff_fields,
     build_service_account_diff_map, build_service_account_diff_review_line,
@@ -108,7 +106,25 @@ where
     Ok(records.len())
 }
 
-/// Purpose: implementation note.
+fn account_snapshot(
+    inventory: &[Map<String, Value>],
+    name: &str,
+) -> Result<Option<Map<String, Value>>> {
+    let mut matches = inventory
+        .iter()
+        .filter(|row| string_field(row, "name", "") == name);
+    let target = matches.next().map(|row| {
+        let mut clean = normalize_service_account_row(row);
+        clean
+            .retain(|key, _| matches!(key.as_str(), "id" | "name" | "role" | "disabled" | "login"));
+        clean
+    });
+    if matches.next().is_some() {
+        return Err(message("Ambiguous service-account import identity."));
+    }
+    Ok(target)
+}
+
 pub(crate) fn import_service_accounts_with_request<F>(
     mut request_json: F,
     args: &ServiceAccountImportArgs,
@@ -119,6 +135,47 @@ where
     validate_service_account_import_dry_run_output(args)?;
     let records =
         load_service_account_import_records(&args.input_dir, ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS)?;
+    let inventory =
+        list_all_service_accounts_with_request(recovery::strict_read(&mut request_json))?;
+    let mut targets = Vec::with_capacity(records.len());
+    for record in &records {
+        if !args.dry_run && args.replace_existing {
+            normalize_service_account_import_role(&string_field(record, "role", ""))?;
+        }
+        let name = string_field(record, "name", "");
+        let target = account_snapshot(&inventory, &name)?;
+        if let Some(row) = &target {
+            if args.replace_existing
+                && (normalize_service_account_import_role(&string_field(row, "role", ""))?
+                    .is_none()
+                    || value_bool(row.get("disabled")).is_none())
+            {
+                return Err(message("Incomplete service-account role or disabled state. Cannot back up this account."));
+            }
+        }
+        targets.push(target);
+    }
+    let mut org = String::new();
+    let digest = if args.replace_existing {
+        org = recovery::current_org(&mut request_json, &args.common)?;
+        Some(
+            Recovery {
+                kind: ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS,
+                filename: ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME,
+                scope: "access service-account",
+                url: &crate::access::build_auth_context(&args.common)?.url,
+                org: &org,
+                source: &args.input_dir,
+                destination: args.backup_dir.as_deref(),
+                expected: args.if_match.as_deref(),
+                preview: args.dry_run,
+                json: args.json,
+            }
+            .prepare(&records, &targets, &Value::Null)?,
+        )
+    } else {
+        None
+    };
     let mut created = 0usize;
     let mut updated = 0usize;
     let mut skipped = 0usize;
@@ -136,20 +193,23 @@ where
                 args.input_dir.display()
             )));
         }
-        let existing = list_service_accounts_with_request(
-            &mut request_json,
-            Some(&identity),
-            1,
-            DEFAULT_PAGE_SIZE,
-        )?
-        .into_iter()
-        .find(|item| string_field(item, "name", "") == identity);
+        let existing = targets[index].take();
         let desired_role_raw = string_field(record, "role", "");
+
+        if args.replace_existing && !args.dry_run {
+            recovery::ensure_unchanged(
+                &org,
+                &recovery::current_org(&mut request_json, &args.common)?,
+            )?;
+            let refreshed =
+                list_all_service_accounts_with_request(recovery::strict_read(&mut request_json))?;
+            recovery::ensure_unchanged(&existing, &account_snapshot(&refreshed, &identity)?)?;
+        }
 
         if existing.is_none() {
             if !args.replace_existing {
                 skipped += 1;
-                let detail = "missing and --replace-existing was not set.";
+                let detail = "missing and --overwrite was not set.";
                 if structured_output {
                     dry_run_rows.push(build_service_account_import_dry_run_row(
                         index + 1,
@@ -233,7 +293,17 @@ where
                     ),
                 ),
             ]));
-            let _ = create_service_account_with_request(&mut request_json, &payload)?;
+            crate::common::begin_creation(
+                "access-service-account",
+                &org,
+                &format!("row:{}", index + 1),
+            )?;
+            let account = create_service_account_with_request(&mut request_json, &payload)?;
+            recovery::created(
+                "access-service-account",
+                &org,
+                &scalar_text(account.get("id")),
+            )?;
             created += 1;
             println!("Created service-account {}", identity);
             continue;
@@ -242,7 +312,7 @@ where
         let existing = existing.unwrap();
         if !args.replace_existing {
             skipped += 1;
-            let detail = "existing and --replace-existing was not set.";
+            let detail = "existing and --overwrite was not set.";
             if structured_output {
                 dry_run_rows.push(build_service_account_import_dry_run_row(
                     index + 1,
@@ -382,13 +452,16 @@ where
         if args.json {
             print!(
                 "{}",
-                render_json_value(&build_service_account_import_dry_run_document(
-                    &dry_run_rows,
-                    processed,
-                    created,
-                    updated,
-                    skipped,
-                    &args.input_dir,
+                render_json_value(&recovery::preview(
+                    build_service_account_import_dry_run_document(
+                        &dry_run_rows,
+                        processed,
+                        created,
+                        updated,
+                        skipped,
+                        &args.input_dir,
+                    ),
+                    digest
                 ))?
             );
             return Ok(0);
@@ -591,6 +664,7 @@ mod tests {
         )
         .unwrap();
 
+        let backup_root = tempdir().unwrap();
         let args = ServiceAccountImportArgs {
             common: CommonCliArgs {
                 profile: None,
@@ -611,6 +685,8 @@ mod tests {
             run: None,
             run_id: None,
             replace_existing: true,
+            if_match: None,
+            backup_dir: Some(backup_root.path().join("backup")),
             dry_run: false,
             table: false,
             json: false,
@@ -628,6 +704,7 @@ mod tests {
                     payload.cloned(),
                 ));
                 match path {
+                    "/api/org" => Ok(Some(json!({"id": 1}))),
                     "/api/serviceaccounts/search" => Ok(Some(json!({"serviceAccounts": []}))),
                     _ => panic!("unexpected path {path}"),
                 }

@@ -393,6 +393,7 @@ fn build_publish_import_args(temp_input: PathBuf, args: &PublishArgs) -> ImportA
         ensure_folders: false,
         replace_existing: args.replace_existing,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -402,6 +403,7 @@ fn build_publish_import_args(temp_input: PathBuf, args: &PublishArgs) -> ImportA
         import_message: args.message.clone(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: !args.dry_run,
         dry_run: args.dry_run,
         table: args.table,
         json: args.json,
@@ -555,6 +557,9 @@ pub(crate) fn publish_dashboard_with_client(
     client: &JsonHttpClient,
     args: &PublishArgs,
 ) -> Result<()> {
+    let mut scoped = args.clone();
+    scoped.common.url = client.base_url().to_owned();
+    let args = &scoped;
     if args.watch {
         watch_publish_dashboard_with_client(client, args)
     } else {

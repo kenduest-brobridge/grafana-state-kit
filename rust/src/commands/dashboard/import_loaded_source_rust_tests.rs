@@ -82,6 +82,7 @@ fn make_diff_args(input_dir: PathBuf, input_format: DashboardImportInputFormat) 
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     }
 }

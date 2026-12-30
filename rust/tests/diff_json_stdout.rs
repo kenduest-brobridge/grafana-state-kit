@@ -18,6 +18,32 @@ fn check_json_result(
     expected_exit: i32,
     summary_key: &str,
 ) {
+    let out = run_diff(
+        domain,
+        filename,
+        &local.to_string(),
+        200,
+        &remote.to_string(),
+        options,
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(expected_exit),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["summary"][summary_key], 1);
+}
+
+fn run_diff(
+    domain: &str,
+    filename: &str,
+    local: &str,
+    status: u16,
+    body: &str,
+    options: &[&str],
+) -> std::process::Output {
     let tmp = tempfile::tempdir().unwrap();
     if domain == "datasource" {
         std::fs::write(tmp.path().join("export-metadata.json"),json!({
@@ -26,21 +52,26 @@ fn check_json_result(
         }).to_string()).unwrap();
     }
     let file = tmp.path().join(filename);
-    std::fs::write(&file, local.to_string()).unwrap();
+    std::fs::write(&file, local).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
+    let addr = listener.local_addr().unwrap();
+    let url = format!("http://{addr}");
+    let body = body.to_owned();
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut reader = BufReader::new(&stream);
         let mut line = String::new();
         loop {
             line.clear();
-            if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+            if reader.read_line(&mut line).unwrap() == 0 {
+                return false;
+            }
+            if line == "\r\n" {
                 break;
             }
         }
-        let body = remote.to_string();
-        write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        write!(stream,"HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+        true
     });
     let out = Command::new(env!("CARGO_BIN_EXE_grafana-util"))
         .current_dir(tmp.path())
@@ -58,25 +89,26 @@ fn check_json_result(
         .args(options)
         .output()
         .unwrap();
-    assert!(
-        out.status.code() == Some(expected_exit),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
     if domain == "dashboard" {
         let stderr = String::from_utf8_lossy(&out.stderr);
         assert!(stderr.contains("selected=raw"), "{stderr}");
-        if options.contains(&"auto") {
+        if options.contains(&"auto") || !options.contains(&"--input-format") {
             assert!(stderr.contains("input=auto"), "{stderr}");
             assert!(stderr.contains("Dashboard diff routing:"), "{stderr}");
-        } else if !options.contains(&"--input-format") {
-            assert!(stderr.contains("--input-format auto"), "{stderr}");
+        } else {
+            assert!(!stderr.contains("input=auto"), "{stderr}");
         }
     }
-    server.join().unwrap();
-    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(doc["summary"][summary_key], 1);
-    assert_eq!(std::fs::read_to_string(file).unwrap(), local.to_string());
+    // Local validation can fail before the CLI makes a request.
+    if !server.is_finished() {
+        drop(std::net::TcpStream::connect(addr));
+    }
+    let requested = server.join().unwrap();
+    if serde_json::from_str::<Value>(local).is_ok() {
+        assert!(requested, "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    assert_eq!(std::fs::read_to_string(file).unwrap(), local);
+    out
 }
 
 #[test]
@@ -184,4 +216,60 @@ fn datasource_match_is_one_json_document() {
         source,
         &[],
     );
+}
+
+#[test]
+fn alert_and_datasource_differences_exit_one_with_json_report() {
+    for (domain, file, local, changed) in diff_cases() {
+        for (remote, key) in [(changed, "different"), (json!([]), "missingRemote")] {
+            check_json_result(domain, file, local.clone(), remote, &[], 1, key);
+        }
+    }
+}
+
+fn diff_cases() -> [(&'static str, &'static str, Value, Value); 2] {
+    [
+        (
+            "alert",
+            "mute.json",
+            json!({"kind":"grafana-mute-timing","apiVersion":1,
+                "spec":{"name":"weekend","time_intervals":[]}}),
+            json!([{"name":"weekend","time_intervals":[{"weekdays":["sunday"]}]}]),
+        ),
+        (
+            "datasource",
+            "datasources.json",
+            json!([{"uid":"metrics","name":"Metrics","type":"prometheus","url":"http://local.invalid"}]),
+            json!([{"uid":"metrics","name":"Metrics","type":"prometheus","url":"http://remote.invalid"}]),
+        ),
+    ]
+}
+
+#[test]
+fn alert_and_datasource_diff_errors_exit_two_without_json_report() {
+    for (domain, file, local, _) in diff_cases() {
+        let corrupt = run_diff(domain, file, "{", 200, "[]", &[]);
+        assert_eq!(corrupt.status.code(), Some(2));
+        assert!(corrupt.stdout.is_empty());
+        assert!(!corrupt.stderr.is_empty());
+        for (status, body) in [
+            (403, "{}"),
+            (500, "{}"),
+            (200, "{}"),
+            (200, "[{}]"),
+            (200, "[false]"),
+            (200, "{"),
+            (200, ""),
+        ] {
+            let out = run_diff(domain, file, &local.to_string(), status, body, &[]);
+            assert_eq!(
+                out.status.code(),
+                Some(2),
+                "{domain} {status} {body:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(out.stdout.is_empty());
+            assert!(!out.stderr.is_empty());
+        }
+    }
 }

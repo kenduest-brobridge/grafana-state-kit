@@ -23,7 +23,7 @@ pub use alert_cli_args_authoring::{
 };
 pub use alert_cli_args_runtime::{
     AlertApplyArgs, AlertDeleteArgs, AlertDiffArgs, AlertExportArgs, AlertImportArgs,
-    AlertListArgs, AlertPlanArgs,
+    AlertListArgs, AlertPlanArgs, AlertRestoreArgs,
 };
 
 #[derive(Debug, Clone, Parser)]
@@ -65,19 +65,19 @@ pub struct AlertCommonArgs {
     #[arg(
         long = "token",
         visible_alias = "api-token",
-        help = "Grafana API token. Preferred flag: --token. Falls back to GRAFANA_API_TOKEN.",
+        help = "Grafana API token. Prefer --prompt-token or GRAFANA_API_TOKEN to keep secrets out of shell history.",
         help_heading = "Connection Options"
     )]
     pub api_token: Option<String>,
     #[arg(
         long = "basic-user",
-        help = "Grafana Basic auth username. Preferred flag: --basic-user. Falls back to GRAFANA_USERNAME.",
+        help = "Grafana Basic auth username. Use with --prompt-password, or set both GRAFANA_USERNAME and GRAFANA_PASSWORD instead.",
         help_heading = "Connection Options"
     )]
     pub username: Option<String>,
     #[arg(
         long = "basic-password",
-        help = "Grafana Basic auth password. Preferred flag: --basic-password. Falls back to GRAFANA_PASSWORD.",
+        help = "Grafana Basic auth password. Prefer --prompt-password to keep secrets out of shell history.",
         help_heading = "Connection Options"
     )]
     pub password: Option<String>,
@@ -143,15 +143,9 @@ pub struct AlertLegacyArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Overwrite existing exported files."
+        help = "Overwrite local export files. With --input-dir, preview updates to Grafana."
     )]
     pub overwrite: bool,
-    #[arg(
-        long,
-        default_value_t = false,
-        help = "Update existing resources with the same identity instead of failing on import."
-    )]
-    pub replace_existing: bool,
     #[arg(
         long,
         default_value_t = false,
@@ -199,7 +193,10 @@ pub struct AlertCliArgs {
     pub flat: bool,
     pub overwrite: bool,
     pub replace_existing: bool,
+    pub missing_only: bool,
     pub dry_run: bool,
+    pub backup_dir: Option<PathBuf>,
+    pub if_match: Option<String>,
     pub dashboard_uid_map: Option<PathBuf>,
     pub panel_id_map: Option<PathBuf>,
     pub verify_ssl: bool,
@@ -257,7 +254,10 @@ pub fn cli_args_from_common(common: AlertCommonArgs) -> AlertCliArgs {
         flat: false,
         overwrite: false,
         replace_existing: false,
+        missing_only: false,
         dry_run: false,
+        backup_dir: None,
+        if_match: None,
         dashboard_uid_map: None,
         panel_id_map: None,
         verify_ssl: common.verify_ssl,
@@ -329,7 +329,6 @@ pub(crate) fn empty_legacy_args() -> AlertLegacyArgs {
         diff_dir: None,
         flat: false,
         overwrite: false,
-        replace_existing: false,
         dry_run: false,
         dashboard_uid_map: None,
         panel_id_map: None,

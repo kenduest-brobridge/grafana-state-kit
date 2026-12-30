@@ -1,9 +1,148 @@
 use super::super::{prepare_import_run, RequestImportBackend};
-use super::{run_live_import, ImportLookupCache};
+use super::{run_live_import, ImportLookupCache, OverwriteWarning};
 use crate::common::api_response;
 use crate::dashboard::dashboard_rust_tests::make_import_args;
 use reqwest::Method;
 use serde_json::{json, Value};
+
+#[test]
+fn dashboard_review_binds_the_resolved_client_url_when_cli_url_is_empty() {
+    use crate::dashboard::import::fingerprint::Fingerprint;
+    use crate::http::{JsonHttpClient, JsonHttpClientConfig};
+
+    let mut args = make_import_args("input".into());
+    args.common.url.clear();
+    args.common.profile = Some("stage".into());
+    args.update_existing_only = true;
+    let bound = |url: &str| {
+        let client = JsonHttpClient::new(JsonHttpClientConfig {
+            base_url: url.into(),
+            headers: Vec::new(),
+            timeout_secs: 5,
+            verify_ssl: true,
+        })
+        .unwrap();
+        super::super::args_for_client(&client, &args)
+    };
+    let preview = bound("https://example.invalid/first/");
+    assert_eq!(preview.common.url, "https://example.invalid/first");
+    assert_eq!(preview.common.profile.as_deref(), Some("stage"));
+    assert!(args.common.url.is_empty());
+    let token = Fingerprint::new(&preview).unwrap().token().unwrap();
+    for (url, accepted) in [
+        ("https://example.invalid/first", true),
+        ("https://example.invalid/second", false),
+        ("https://other.invalid/first", false),
+    ] {
+        let mut write = bound(url);
+        write.dry_run = false;
+        write.if_match = Some(token.clone());
+        assert_eq!(
+            Fingerprint::new(&write).unwrap().verify(&write).is_ok(),
+            accepted
+        );
+    }
+}
+
+#[test]
+fn classic_target_counts_follow_selected_files_and_update_policy() {
+    let temp = tempfile::tempdir().unwrap();
+    for uid in ["changed", "same", "missing", "unselected"] {
+        let dashboard = json!({"uid":uid,"title":uid,"schemaVersion":39,"panels":[]});
+        std::fs::write(
+            temp.path().join(format!("{uid}.json")),
+            dashboard.to_string(),
+        )
+        .unwrap();
+    }
+    for update_only in [true, false] {
+        let mut args = make_import_args(temp.path().into());
+        args.replace_existing = !update_only;
+        args.update_existing_only = update_only;
+        args.dry_run = false;
+        args.backup_dir = Some(temp.path().join("before"));
+        let prepared = prepare_import_run(
+            &mut |_, mut files| {
+                files.retain(|path| !path.ends_with("unselected.json"));
+                Ok(Some(files))
+            },
+            &args,
+        )
+        .unwrap();
+        let mut reads = 0;
+        let mut request = |method: Method,
+                           path: &str,
+                           _: &[(String, String)],
+                           _: Option<&Value>| {
+            assert_eq!(method, Method::GET);
+            reads += 1;
+            let uid = path.strip_prefix("/api/dashboards/uid/").unwrap();
+            if uid == "missing" {
+                return Err(api_response(404, path, "missing"));
+            }
+            let title = if uid == "same" { uid } else { "old" };
+            Ok(Some(
+                json!({"dashboard":{"uid":uid,"title":title,"id":7,"version":9,"schemaVersion":39,"panels":[]},"meta":{}}),
+            ))
+        };
+        let (_, backups, counts) = super::review_targets(
+            &mut RequestImportBackend::new(&mut request),
+            &args,
+            &prepared,
+            &mut ImportLookupCache::default(),
+            &Default::default(),
+        )
+        .unwrap();
+        assert_eq!(reads, 3);
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0]["dashboard"]["uid"], "changed");
+        assert_eq!(
+            counts.summary(),
+            if update_only {
+                "create=0 update=1 no_change=1 skip=1 blocked=0"
+            } else {
+                "create=1 update=1 no_change=1 skip=0 blocked=0"
+            }
+        );
+    }
+}
+
+#[test]
+fn direct_classic_overwrite_rejects_drift_without_a_preview_token() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp.path().join("demo.json"),
+        r#"{"uid":"demo","title":"Desired","schemaVersion":39,"panels":[]}"#,
+    )
+    .unwrap();
+    let mut args = make_import_args(temp.path().into());
+    args.replace_existing = true;
+    args.dry_run = false;
+    let prepared = prepare_import_run(&mut |_, files| Ok(Some(files)), &args).unwrap();
+    let mut reads = 0;
+    let mut request = |method: Method, path: &str, _: &[(String, String)], _: Option<&Value>| {
+        assert_eq!(method, Method::GET);
+        assert_eq!(path, "/api/dashboards/uid/demo");
+        reads += 1;
+        Ok(Some(
+            json!({"dashboard":{"id":17,"uid":"demo","title":"Old","version":reads}}),
+        ))
+    };
+    let error = run_live_import(
+        &mut RequestImportBackend::new(&mut request),
+        &args,
+        &prepared,
+        &mut ImportLookupCache::default(),
+        &args,
+        &mut OverwriteWarning::new(&args),
+    )
+    .unwrap_err();
+    assert_eq!(reads, 2);
+    assert!(
+        error.to_string().contains("changed after review"),
+        "{error}"
+    );
+}
 
 #[test]
 fn interactive_classic_rechecks_preview_before_overwrite() {
@@ -57,7 +196,8 @@ fn interactive_classic_rechecks_preview_before_overwrite() {
             &args,
             &prepared,
             &mut cache,
-            None,
+            &args,
+            &mut OverwriteWarning::new(&args),
         );
         assert_eq!(writes, usize::from(scenario == "stable"), "{scenario}");
         assert_eq!(
@@ -84,8 +224,8 @@ fn interactive_classic_backup_contains_only_selected_reviewed_targets_before_wri
     args.interactive = true;
     args.replace_existing = true;
     args.dry_run = false;
-    let backup = temp.path().join("before");
-    args.backup_dir = Some(backup.clone());
+    crate::dashboard::import::select_destination(&mut args).unwrap();
+    let backup = args.backup_dir.clone().unwrap();
     let prepared = prepare_import_run(
         &mut |_, files| {
             Ok(Some(
@@ -141,7 +281,8 @@ fn interactive_classic_backup_contains_only_selected_reviewed_targets_before_wri
         &args,
         &prepared,
         &mut cache,
-        None,
+        &args,
+        &mut OverwriteWarning::new(&args),
     )
     .unwrap();
     assert_eq!(writes, 1);
@@ -178,7 +319,8 @@ fn interactive_classic_cancel_does_not_create_backup_or_write() {
             &args,
             &prepared,
             &mut cache,
-            None
+            &args,
+            &mut OverwriteWarning::new(&args),
         )
         .unwrap(),
         0
@@ -220,7 +362,8 @@ fn interactive_backup_rejects_changed_source_before_backup_and_write() {
         &args,
         &prepared,
         &mut cache,
-        None,
+        &args,
+        &mut OverwriteWarning::new(&args),
     )
     .unwrap_err();
     assert!(

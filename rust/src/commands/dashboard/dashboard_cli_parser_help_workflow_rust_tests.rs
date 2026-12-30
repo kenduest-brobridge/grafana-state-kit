@@ -114,13 +114,28 @@ fn import_help_shows_guarded_preview_and_recovery() {
     assert_contains_all(
         &help,
         &[
-            "--backup-dir ./before --dry-run",
-            "--if-match \"$FINGERPRINT\"",
-            "--update-existing-only --dry-run",
+            "--backup-dir ./before --table",
+            "--overwrite --dry-run --json > preview.json",
+            "--overwrite --if-match @preview.json",
+            "--if-match is optional",
+            "./before --profile dev --update-existing-only --table",
             "Recovery does not delete newly created dashboards",
         ],
     );
     assert!(!help.contains("--basic-password admin"));
+}
+
+#[test]
+fn overwrite_help_distinguishes_local_files_from_remote_dashboard_writes() {
+    let export = render_dashboard_subcommand_help("export");
+    assert!(export.contains("Replace local export files"));
+    let import = render_dashboard_subcommand_help("import");
+    assert!(import.contains("Create and update dashboards in Grafana"));
+    assert!(import
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .contains("--yes creates dashboards only"));
 }
 
 #[test]
@@ -137,13 +152,70 @@ fn parse_cli_supports_export_progress_and_verbose_flags() {
 }
 
 #[test]
+fn overwrite_is_explicit_and_dry_run_always_previews() {
+    use clap::Parser;
+    for (flags, preview) in [
+        (vec![], true),
+        (vec!["--yes"], false),
+        (vec!["--overwrite"], false),
+        (vec!["--overwrite", "--yes"], false),
+        (vec!["--interactive", "--overwrite"], false),
+        (vec!["--overwrite", "--dry-run"], true),
+        (vec!["--overwrite", "--dry-run", "--json"], true),
+        (vec!["--missing-only"], true),
+        (vec!["--update-existing-only"], true),
+    ] {
+        let args = parse_cli_from(
+            ["grafana-util", "import"]
+                .into_iter()
+                .chain(flags.iter().copied()),
+        );
+        let DashboardCommand::Import(args) = args.command else {
+            unreachable!()
+        };
+        assert_eq!(args.dry_run, preview, "{flags:?}");
+        assert_eq!(args.replace_existing, flags.contains(&"--overwrite"));
+    }
+    for command in ["import", "publish", "clone-folder"] {
+        let error = crate::dashboard::DashboardCliArgs::try_parse_from([
+            "grafana-util",
+            command,
+            "--replace-existing",
+        ])
+        .unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+    }
+}
+
+#[test]
+fn import_accepts_review_json_as_if_match() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("preview.json");
+    let digest = "a".repeat(64);
+    std::fs::write(&file, serde_json::json!({"ifMatch":digest}).to_string()).unwrap();
+    let args = parse_cli_from([
+        "grafana-util",
+        "import",
+        "--input-dir",
+        "./dashboards",
+        "--overwrite",
+        "--if-match",
+        &format!("@{}", file.display()),
+    ]);
+    let DashboardCommand::Import(args) = args.command else {
+        panic!("expected dashboard import");
+    };
+    assert_eq!(args.if_match, Some(digest));
+}
+
+#[test]
 fn parse_cli_supports_import_progress_and_verbose_flags() {
     let args = parse_cli_from([
         "grafana-util",
         "import",
         "--input-dir",
         "./dashboards/raw",
-        "--replace-existing",
+        "--overwrite",
         "--if-match",
         &"a".repeat(64),
         "--backup-dir",
@@ -220,7 +292,7 @@ fn import_help_mentions_interactive_review_picker() {
             "interactive review picker",
             "--if-match",
             "--backup-dir",
-            "Save existing dashboards to a new directory before writes",
+            "automatic before-* directory",
             "create/update/skip action",
             "With --dry-run",
             "--input-format",
@@ -335,6 +407,7 @@ fn parse_cli_supports_publish_command() {
         "infra",
         "--message",
         "Promote CPU dashboard",
+        "--overwrite",
         "--dry-run",
         "--table",
     ]);
@@ -347,6 +420,7 @@ fn parse_cli_supports_publish_command() {
             assert_eq!(publish_args.input, PathBuf::from("./drafts/cpu-main.json"));
             assert_eq!(publish_args.folder_uid.as_deref(), Some("infra"));
             assert_eq!(publish_args.message, "Promote CPU dashboard");
+            assert!(publish_args.replace_existing);
             assert!(publish_args.dry_run);
             assert!(!publish_args.watch);
             assert!(publish_args.table);

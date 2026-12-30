@@ -4,7 +4,12 @@ use std::process::{Command, Output};
 use std::sync::mpsc;
 use std::time::Duration;
 
-fn restore(routed: bool, flags: &[&str], selected_org: i64) -> (Output, Vec<String>) {
+fn run_dashboard(
+    command: &str,
+    routed: bool,
+    flags: &[&str],
+    selected_org: i64,
+) -> (Output, Vec<String>) {
     let tmp = tempfile::tempdir().unwrap();
     let raw = tmp.path().join("orgs/org_2/raw");
     std::fs::create_dir_all(&raw).unwrap();
@@ -85,7 +90,7 @@ fn restore(routed: bool, flags: &[&str], selected_org: i64) -> (Output, Vec<Stri
         .env("HOME", tmp.path())
         .args([
             "dashboard",
-            "restore",
+            command,
             if routed { "orgs" } else { "orgs/org_2/raw" },
         ])
         .args([
@@ -110,7 +115,7 @@ fn restore(routed: bool, flags: &[&str], selected_org: i64) -> (Output, Vec<Stri
 fn restore_rejects_wrong_org_before_reading_or_writing_dashboards() {
     for routed in [false, true] {
         for flags in [&["--json"][..], &["--yes"]] {
-            let (out, calls) = restore(routed, flags, 1);
+            let (out, calls) = run_dashboard("restore", routed, flags, 1);
             let error = String::from_utf8_lossy(&out.stderr);
             assert!(
                 !out.status.success() && error.contains("requested organization 2"),
@@ -124,11 +129,82 @@ fn restore_rejects_wrong_org_before_reading_or_writing_dashboards() {
 }
 
 #[test]
+fn routed_restore_returns_one_fingerprint_and_rejects_stale_apply() {
+    for flags in [&["--json"][..], &[], &["--output-format", "text"]] {
+        let (out, calls) = run_dashboard("restore", true, flags, 2);
+        assert!(out.status.success(), "{calls:?}: {out:?}");
+        assert!(calls.iter().all(|s| s.starts_with("GET ")));
+        assert!(calls.iter().any(|s| s == "GET /api/dashboards/uid/cpu"));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let tokens: Vec<_> = stderr
+            .lines()
+            .filter_map(|line| line.strip_prefix("Preview fingerprint: "))
+            .collect();
+        assert_eq!(tokens.len(), 1, "{stderr}");
+        assert_eq!(tokens[0].len(), 64);
+        if flags == ["--json"] {
+            let preview: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(preview["ifMatch"], tokens[0]);
+        }
+    }
+    let (out, calls) = run_dashboard(
+        "restore",
+        true,
+        &["--yes", "--if-match", &"0".repeat(64)],
+        2,
+    );
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("changed after preview"),
+        "{out:?}"
+    );
+    assert!(calls.iter().all(|s| s.starts_with("GET ")));
+}
+
+#[test]
 fn restore_writes_only_after_verifying_selected_org() {
     for routed in [false, true] {
-        let (out, calls) = restore(routed, &["--yes"], 2);
+        let (out, calls) = run_dashboard("restore", routed, &["--yes"], 2);
         assert!(out.status.success(), "{calls:?}: {out:?}");
         assert!(calls.iter().any(|s| s == "GET /api/org"), "{calls:?}");
         assert_eq!(calls.last().unwrap(), "POST /api/dashboards/db");
     }
+}
+
+#[test]
+fn import_overwrite_writes_unless_explicitly_previewed() {
+    for routed in [false, true] {
+        let (out, calls) =
+            run_dashboard("import", routed, &["--overwrite", "--dry-run", "--json"], 2);
+        assert!(out.status.success(), "{calls:?}: {out:?}");
+        let preview: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert!(preview["ifMatch"].is_string());
+        assert!(
+            calls.iter().any(|s| s == "GET /api/dashboards/uid/cpu"),
+            "{calls:?}"
+        );
+        assert!(calls.iter().all(|s| s.starts_with("GET ")), "{calls:?}");
+
+        for flags in [&["--overwrite"][..], &["--overwrite", "--yes"]] {
+            let (out, calls) = run_dashboard("import", routed, flags, 2);
+            assert!(out.status.success(), "{calls:?}: {out:?}");
+            assert_eq!(calls.last().unwrap(), "POST /api/dashboards/db");
+        }
+        for flags in [
+            &["--overwrite", "--json"][..],
+            &["--overwrite", "--table"],
+            &["--overwrite", "--output-format", "text"],
+            &["--overwrite", "--list-columns"],
+            &["--overwrite", "--update-existing-only"],
+            &["--replace-existing"],
+        ] {
+            let (out, calls) = run_dashboard("import", routed, flags, 2);
+            assert!(!out.status.success(), "{flags:?}: {out:?}");
+            assert!(calls.is_empty(), "{flags:?}: {calls:?}");
+        }
+    }
+    let (out, calls) = run_dashboard("import", true, &["--overwrite", "--create-missing-orgs"], 2);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--yes"));
+    assert!(calls.is_empty());
 }

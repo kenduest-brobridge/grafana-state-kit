@@ -8,10 +8,12 @@ mod apply_guard_tests;
 mod auto;
 mod backup;
 pub(super) use auto::verify_export_variant;
+pub(super) use backup::select_destination;
 pub(crate) mod compare;
 mod dry_run;
 mod fingerprint;
 pub(crate) mod lookup;
+mod overwrite_warning;
 pub(crate) mod render;
 mod replay;
 mod resource_v2;
@@ -27,6 +29,33 @@ pub(crate) mod validation;
 
 use crate::common::{message, Result};
 use std::path::{Path, PathBuf};
+
+fn creation_identity(uid: &str, id: Option<u64>) -> Option<String> {
+    if !uid.is_empty()
+        && uid.len() <= 253
+        && uid
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+    {
+        Some(uid.to_owned())
+    } else {
+        id.filter(|id| *id > 0).map(|id| format!("id:{id}"))
+    }
+}
+
+fn begin_creation(kind: &str, org: &str, uid: &str) -> Result<()> {
+    let id = creation_identity(uid, None);
+    crate::common::begin_creation(kind, org, id.as_deref().unwrap_or(""))
+}
+
+fn record_creation(kind: &str, org: &str, uid: &str, id: Option<u64>) -> Result<()> {
+    if let Some(identity) = creation_identity(uid, id) {
+        crate::common::record_created(kind, org, &identity)?;
+    } else {
+        eprintln!("Created {kind} without a usable UID or ID. Check Grafana before recovery.");
+    }
+    Ok(())
+}
 
 fn load_required_folder_inventory(
     input_dir: &Path,
@@ -71,7 +100,9 @@ use super::{
     FolderInventoryStatus, FolderInventoryStatusKind, ImportArgs, LoadedDashboardSource,
     DEFAULT_UNKNOWN_UID, FOLDER_INVENTORY_FILENAME, PROVISIONING_EXPORT_SUBDIR, RAW_EXPORT_SUBDIR,
 };
-pub(super) use apply::datasource_mapping::validate_options as validate_mapping_options;
+#[cfg(feature = "tui")]
+pub(super) use apply::datasource_mapping::MappedDashboards;
+pub(super) use apply::validate_import_common_args;
 pub use apply::{diff_dashboards_with_client, import_dashboards_with_client};
 #[allow(unused_imports)]
 pub(crate) use apply::{import_dashboards_with_org_clients, import_dashboards_with_request};
@@ -95,7 +126,7 @@ pub(crate) use resource_v2::{
     dashboard_v2_managed_source, dashboard_v2_resources_equal, discover_dashboard_v2_resources,
     normalize_dashboard_v2_create_payload, normalize_dashboard_v2_update_payload,
 };
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use routed::{
     build_routed_import_dry_run_json_with_request, import_dashboards_by_export_org_with_request,
 };

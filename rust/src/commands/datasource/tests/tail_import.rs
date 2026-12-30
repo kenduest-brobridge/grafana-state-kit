@@ -52,6 +52,8 @@ fn routed_datasource_import_text_dry_run_never_writes() {
                     }
                     Err(error) => panic!("failed to accept test request: {error}"),
                 };
+                // Accepted sockets can inherit the listener's nonblocking mode on macOS.
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
@@ -100,17 +102,30 @@ fn routed_datasource_import_text_dry_run_never_writes() {
             "--input-dir",
             input_dir.to_str().unwrap(),
             "--use-export-org",
-            "--dry-run",
         ];
         if create_missing_orgs {
             args.push("--create-missing-orgs");
+        } else {
+            args.push("--dry-run");
         }
-        let DatasourceGroupCommand::Import(args) =
+        let DatasourceGroupCommand::Import(mut args) =
             DatasourceCliArgs::parse_normalized_from(args).command
         else {
             unreachable!();
         };
         let result = crate::datasource::import_datasources_by_export_org(&args);
+        if !create_missing_orgs {
+            args.if_match = Some("0".repeat(64));
+            for (table, json) in [(true, false), (false, true), (false, false)] {
+                args.table = table;
+                args.json = json;
+                let error = crate::datasource::import_datasources_by_export_org(&args).unwrap_err();
+                assert!(
+                    error.to_string().contains("changed since preview"),
+                    "{error}"
+                );
+            }
+        }
         done.store(true, Ordering::Release);
         let requests = server.join().unwrap();
 

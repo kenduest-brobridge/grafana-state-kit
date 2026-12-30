@@ -52,7 +52,7 @@ pub struct ImportArgs {
         long,
         default_value_t = false,
         requires = "use_export_org",
-        help = "With --use-export-org, create a missing destination org when an exported source org ID does not exist in Grafana. The new org is created from the exported org name and then used as the import target.",
+        help = "With --use-export-org, create a missing destination org from the exported name. Organization creation requires --yes even with --overwrite.",
         help_heading = "Routing Options"
     )]
     pub create_missing_orgs: bool,
@@ -118,9 +118,9 @@ pub struct ImportArgs {
     )]
     pub ensure_folders: bool,
     #[arg(
-        long,
-        default_value_t = false,
-        help = "Update an existing destination dashboard when the imported dashboard UID already exists. Without this flag, existing UIDs are blocked.",
+        long = "overwrite",
+        conflicts_with = "update_existing_only",
+        help = "Create and update dashboards in Grafana immediately. Add --dry-run to preview without writing.",
         help_heading = "Safety Options"
     )]
     pub replace_existing: bool,
@@ -131,6 +131,13 @@ pub struct ImportArgs {
         help_heading = "Safety Options"
     )]
     pub update_existing_only: bool,
+    #[arg(
+        long,
+        conflicts_with_all = ["replace_existing", "update_existing_only", "interactive", "if_match", "backup_dir", "require_matching_folder_path", "create_missing_orgs"],
+        help = "Create missing dashboards only. Skip existing UIDs without updating them. Requires a UID or v2 resource name.",
+        help_heading = "Safety Options"
+    )]
+    pub missing_only: bool,
     #[arg(
         long,
         default_value_t = false,
@@ -161,15 +168,16 @@ pub struct ImportArgs {
     pub target_schema_version: Option<i64>,
     #[arg(
         long,
-        value_name = "FINGERPRINT",
-        help = "Stop before writing if the input or target changed. A single-org, non-interactive --dry-run with --replace-existing or --update-existing-only prints a fingerprint and suggests a guarded command for pending changes.",
+        value_name = "FINGERPRINT|@FILE",
+        value_parser = crate::common::parse_preview_fingerprint,
+        help = "Optional. Stop if the input or target changed. Pass @preview.json or the fingerprint from a non-interactive preview with --overwrite --dry-run or --update-existing-only. With --use-export-org, preview existing organizations only and omit --create-missing-orgs.",
         help_heading = "Safety Options"
     )]
     pub if_match: Option<String>,
     #[arg(
         long,
         value_name = "DIR",
-        help = "Save existing dashboards to a new directory before writes. Use --replace-existing or --update-existing-only. Supports interactive selection or separate backups for existing organizations with --use-export-org.",
+        help = "Choose a new backup directory instead of the automatic before-* directory beside the input. Only overwritten dashboards are saved. With --use-export-org, specify a directory only for non-interactive imports into existing organizations.",
         help_heading = "Safety Options"
     )]
     pub backup_dir: Option<PathBuf>,
@@ -191,60 +199,64 @@ pub struct ImportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Open an interactive review picker before import and preview each create/update/skip action. Classic input lets you choose which exported dashboards to import; resource-v2 reviews every action and confirms only create/update for live apply. With --dry-run, resource-v2 retains all reviewed rows in the output.",
+        help = "Open an interactive review picker to preview each create/update/skip action and choose which exported dashboards to import. For Classic and resource-v2, only selected dashboards are eligible for backup and writes. With --dry-run, preview without writing.",
         help_heading = "Review Output Options"
     )]
     pub interactive: bool,
     #[arg(
         long,
+        conflicts_with_all = ["dry_run", "table", "json", "output_format", "output_columns", "no_header", "list_columns"],
+        help = "Write the selected mode to Grafana. By itself, --yes creates dashboards only. Optional with --overwrite unless creating organizations.",
+        help_heading = "Safety Options"
+    )]
+    pub yes: bool,
+    #[arg(
+        long,
         default_value_t = false,
-        help = "Preview what import would do without changing Grafana. This reports whether each dashboard would create, update, or be skipped/blocked.",
+        help = "Preview without writing, including with --overwrite. This is the default without --overwrite or --yes.",
         help_heading = "Review Output Options"
     )]
     pub dry_run: bool,
     #[arg(
         long,
         default_value_t = false,
-        help = "For --dry-run only, render a compact table instead of per-dashboard log lines. With --ensure-folders, the folder check is also shown in table form.",
+        help = "Render a compact preview table, including folder checks with --ensure-folders.",
         help_heading = "Review Output Options"
     )]
     pub table: bool,
     #[arg(
         long,
         default_value_t = false,
-        help = "For --dry-run only, render one JSON document with mode, folder checks, dashboard actions, and summary counts.",
+        help = "Render the preview as JSON, including folder checks, actions and summary counts.",
         help_heading = "Review Output Options"
     )]
     pub json: bool,
     #[arg(
         long,
         value_enum,
-        requires = "dry_run",
         conflicts_with_all = ["table", "json"],
-        help = "Alternative single-flag output selector for --dry-run output. Use text, table, or json.",
+        help = "Render the preview as text, table, or json.",
         help_heading = "Review Output Options"
     )]
     pub output_format: Option<DryRunOutputFormat>,
     #[arg(
         long,
         default_value_t = false,
-        help = "For --dry-run --table only, omit the table header row.",
+        help = "Omit the preview table header row.",
         help_heading = "Review Output Options"
     )]
     pub no_header: bool,
     #[arg(
         long,
         value_delimiter = ',',
-        requires = "dry_run",
         value_parser = super::super::dashboard_runtime::parse_dashboard_import_output_column,
-        help = "For --dry-run --table only, render only comma-separated columns. Classic import supports uid, destination, action, folder_path, source_folder_path, destination_folder_path, reason, file; resource-v2 also supports api_version, namespace, name, source_path, folder, ownership, blocker, changed_fields.",
+        help = "For table previews, render only comma-separated columns. Classic import supports uid, destination, action, folder_path, source_folder_path, destination_folder_path, reason, file; resource-v2 also supports api_version, namespace, name, source_path, folder, ownership, blocker, changed_fields.",
         help_heading = "Review Output Options"
     )]
     pub output_columns: Vec<String>,
     #[arg(
         long,
         default_value_t = false,
-        requires = "dry_run",
         help = "Print the supported --output-columns values and exit.",
         help_heading = "Review Output Options"
     )]
@@ -284,6 +296,7 @@ impl ImportArgs {
             ensure_folders: false,
             replace_existing: false,
             update_existing_only: false,
+            missing_only: false,
             require_matching_folder_path: false,
             require_matching_export_org: false,
             strict_schema: false,
@@ -293,7 +306,8 @@ impl ImportArgs {
             import_message: DEFAULT_IMPORT_MESSAGE.into(),
             map_datasource: Vec::new(),
             interactive: false,
-            dry_run: false,
+            yes: false,
+            dry_run: true,
             table: false,
             json: false,
             output_format: None,
@@ -381,8 +395,7 @@ pub struct PublishArgs {
     )]
     pub input: PathBuf,
     #[arg(
-        long,
-        default_value_t = false,
+        long = "overwrite",
         help = "Update an existing dashboard when the UID already exists instead of failing on duplicates."
     )]
     pub replace_existing: bool,

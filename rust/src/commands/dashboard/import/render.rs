@@ -20,12 +20,62 @@ pub(crate) struct ImportDryRunReport {
     pub skipped_folder_mismatch_count: usize,
 }
 
+pub(super) fn display_namespace(namespace: &str) -> &str {
+    if !namespace.is_empty()
+        && namespace.len() <= 63
+        && namespace
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        namespace
+    } else {
+        "<redacted>"
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ImportCounts {
+    pub(super) create: usize,
+    pub(super) update: usize,
+    pub(super) unchanged: usize,
+    pub(super) skip: usize,
+    blocked: usize,
+}
+
+impl ImportCounts {
+    pub(super) fn record(&mut self, action: &str) {
+        match action {
+            "create" => self.create += 1,
+            "update" => self.update += 1,
+            "no_change" => self.unchanged += 1,
+            "skip" | "skip-missing" | "skip-existing" | "skip-folder-mismatch" => self.skip += 1,
+            _ => self.blocked += 1,
+        }
+    }
+
+    pub(super) fn summary(&self) -> String {
+        format!(
+            "create={} update={} no_change={} skip={} blocked={}",
+            self.create, self.update, self.unchanged, self.skip, self.blocked
+        )
+    }
+}
+
+pub(super) fn preview_counts<'a>(actions: impl Iterator<Item = &'a str>) -> String {
+    let mut counts = ImportCounts::default();
+    for action in actions {
+        counts.record(action);
+    }
+    format!("Dry-run {}", counts.summary())
+}
+
 pub(crate) fn describe_import_action(action: &str) -> (&'static str, &str) {
     match action {
         "would-create" => ("missing", "create"),
         "would-update" => ("exists", "update"),
         "no_change" => ("exists", "no_change"),
         "would-skip-missing" => ("missing", "skip-missing"),
+        "would-skip-existing" => ("exists", "skip-existing"),
         "would-skip-folder-mismatch" => ("exists", "skip-folder-mismatch"),
         "would-fail-existing" => ("exists", "blocked-existing"),
         _ => (DEFAULT_UNKNOWN_UID, action),
@@ -61,8 +111,11 @@ pub(crate) fn target_review_counts(records: &[[String; 8]]) -> (usize, usize) {
 pub(crate) fn describe_dashboard_import_mode(
     replace_existing: bool,
     update_existing_only: bool,
+    missing_only: bool,
 ) -> &'static str {
-    if update_existing_only {
+    if missing_only {
+        "create-or-skip-existing"
+    } else if update_existing_only {
         "update-or-skip-missing"
     } else if replace_existing {
         "create-or-update"
@@ -452,6 +505,7 @@ pub(crate) fn build_import_dry_run_json_value(report: &ImportDryRunReport) -> Va
             "noChangeDashboards": report.dashboard_records.iter().filter(|row| row[2] == "no_change").count(),
             "missingDashboards": report.dashboard_records.iter().filter(|row| row[1] == "missing").count(),
             "skippedMissingDashboards": report.skipped_missing_count,
+            "skippedExistingDashboards": report.dashboard_records.iter().filter(|row| row[2] == "skip-existing").count(),
             "skippedFolderMismatchDashboards": report.skipped_folder_mismatch_count,
             "targetWarningCount": target_warning_count,
             "targetBlockedCount": target_blocked_count,
@@ -462,8 +516,9 @@ pub(crate) fn build_import_dry_run_json_value(report: &ImportDryRunReport) -> Va
 pub(crate) fn build_routed_import_dry_run_json_document(
     orgs: &[Value],
     imports: &[Value],
+    if_match: Option<&str>,
 ) -> Result<String> {
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "mode": "routed-import-preview",
         "orgs": orgs,
         "imports": imports,
@@ -475,26 +530,21 @@ pub(crate) fn build_routed_import_dry_run_json_document(
             "dashboardCount": orgs.iter().map(|entry| entry.get("dashboardCount").and_then(Value::as_u64).unwrap_or(0)).sum::<u64>(),
         }
     });
+    if let Some(token) = if_match {
+        payload["ifMatch"] = Value::from(token);
+    }
     render_json_value(&payload)
 }
 
 pub(crate) fn render_import_dry_run_json(
-    mode: &str,
-    folder_statuses: &[FolderInventoryStatus],
-    dashboard_records: &[[String; 8]],
-    input_dir: &Path,
-    skipped_missing_count: usize,
-    skipped_folder_mismatch_count: usize,
+    report: &ImportDryRunReport,
+    if_match: Option<&str>,
 ) -> Result<String> {
-    let report = ImportDryRunReport {
-        mode: mode.to_string(),
-        input_dir: input_dir.to_path_buf(),
-        folder_statuses: folder_statuses.to_vec(),
-        dashboard_records: dashboard_records.to_vec(),
-        skipped_missing_count,
-        skipped_folder_mismatch_count,
-    };
-    render_json_value(&build_import_dry_run_json_value(&report))
+    let mut document = build_import_dry_run_json_value(report);
+    if let Some(token) = if_match {
+        document["ifMatch"] = Value::from(token);
+    }
+    render_json_value(&document)
 }
 
 pub(crate) fn format_import_progress_line(

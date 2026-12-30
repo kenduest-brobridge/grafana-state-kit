@@ -24,29 +24,27 @@ pub(super) struct DashboardAutoRoutingDecision {
 
 impl DashboardAutoRoutingDecision {
     fn stderr_line(&self, operation: &str) -> String {
-        let namespace = self
-            .namespace
-            .as_deref()
-            .map(|value| format!(" namespace={value}"))
-            .unwrap_or_default();
+        let (namespace, api) = match self.namespace.as_deref() {
+            Some(value) if super::render::display_namespace(value) != value => {
+                (" namespace=<redacted>".to_owned(), "<redacted>")
+            }
+            Some(value) => (format!(" namespace={value}"), self.api.as_str()),
+            None => (String::new(), self.api.as_str()),
+        };
         format!(
             "Dashboard {operation} routing: input=auto selected={}{} api={} fallback={} reason={}",
-            self.selected, namespace, self.api, self.fallback, self.reason
+            self.selected, namespace, api, self.fallback, self.reason
         )
     }
 }
 
-pub(super) fn selection_stderr_line(
-    resolved: &ResolvedAutoImport,
-    operation: &str,
-    default_directory_raw: bool,
-) -> String {
+pub(super) fn selection_stderr_line(resolved: &ResolvedAutoImport, operation: &str) -> String {
     if let Some(decision) = &resolved.decision {
         let mut line = decision.stderr_line(operation);
         if resolved.mixed {
             line.push_str(match (operation, resolved.args.input_format) {
                 ("import", DashboardImportInputFormat::Raw) => ". Mixed backup: compare with dashboard diff --input-format raw.",
-                ("import", DashboardImportInputFormat::ResourceV2) => ". Mixed backup: compare with dashboard diff --input-format auto on the same target and namespace.",
+                ("import", DashboardImportInputFormat::ResourceV2) => ". Mixed backup: compare with dashboard diff on the same target and namespace.",
                 ("diff", DashboardImportInputFormat::Raw) => ". Mixed backup: use dashboard import --input-format raw to keep this selection.",
                 ("diff", DashboardImportInputFormat::ResourceV2) => ". Mixed backup: for import with --ensure-folders, use --input-format raw on both commands.",
                 _ => "",
@@ -60,17 +58,7 @@ pub(super) fn selection_stderr_line(
         DashboardImportInputFormat::ResourceV2 => "resource-v2",
         DashboardImportInputFormat::Auto => unreachable!("auto input must be resolved"),
     };
-    if default_directory_raw {
-        let root = &resolved.args.input_dir;
-        if root.join("resource-v2/objects").is_dir()
-            && (root.join("classic/raw").is_dir() || root.join("raw").is_dir())
-        {
-            return format!("Dashboard input format: selected={selected} (directory default). Mixed backup: use dashboard import --input-format raw to keep this selection or rerun diff with --input-format auto to check the import default.");
-        }
-        format!("Dashboard input format: selected={selected} (directory default; use --input-format auto to detect available formats)")
-    } else {
-        format!("Dashboard input format: selected={selected}")
-    }
+    format!("Dashboard input format: selected={selected}")
 }
 
 #[derive(Debug, Clone)]
@@ -1126,6 +1114,76 @@ mod tests {
         }
     }
 
+    fn diff_args(input_dir: &Path) -> crate::dashboard::DiffArgs {
+        match crate::dashboard::DashboardCliArgs::try_parse_from([
+            "grafana-util",
+            "diff",
+            "--input-dir",
+            input_dir.to_str().unwrap(),
+        ])
+        .unwrap()
+        .command
+        {
+            crate::dashboard::DashboardCommand::Diff(args) => args,
+            _ => panic!("expected dashboard diff"),
+        }
+    }
+
+    #[test]
+    fn default_directory_diff_probes_once_and_only_falls_back_on_collection_404() {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        write_json(
+            &root.join("classic/raw/cpu.json"),
+            &classic_dashboard("cpu"),
+        );
+        write_json(
+            &root.join("resource-v2/objects/cpu.json"),
+            &resource_v2("cpu", Some("team")),
+        );
+        let mut args = diff_args(root);
+        let collection = "/apis/dashboard.grafana.app/v2/namespaces/team/dashboards";
+        let raw = "/api/dashboards/uid/cpu";
+        for status in [200, 401, 403, 404, 500] {
+            let mut calls = Vec::new();
+            let result = super::super::compare::diff_dashboards_with_request(
+                |method, path, _, _| {
+                    assert_eq!(method, Method::GET);
+                    calls.push(path.to_string());
+                    if path == collection {
+                        if status != 200 {
+                            return Err(crate::common::api_response(status, path, "failure"));
+                        }
+                        return Ok(Some(json!({
+                            "apiVersion":"dashboard.grafana.app/v2","kind":"DashboardList","items":[]
+                        })));
+                    }
+                    Err(crate::common::api_response(404, path, "missing"))
+                },
+                &args,
+            );
+            if matches!(status, 200 | 404) {
+                assert_eq!(result.unwrap(), 1);
+                let item = format!("{collection}/cpu");
+                assert_eq!(calls, [collection, if status == 200 { &item } else { raw }]);
+            } else {
+                assert_eq!(result.unwrap_err().status_code(), Some(status));
+                assert_eq!(calls, [collection]);
+            }
+        }
+        args.input_format = Some(DashboardImportInputFormat::Raw);
+        args.input_dir = root.join("classic/raw");
+        let count = super::super::compare::diff_dashboards_with_request(
+            |_, path, _, _| {
+                assert_eq!(path, raw);
+                Err(crate::common::api_response(404, path, "missing"))
+            },
+            &args,
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+    }
+
     #[test]
     fn empty_classic_export_is_indexed_and_rejects_stale_files() {
         let temp = tempdir().unwrap();
@@ -1155,6 +1213,14 @@ mod tests {
             )
         };
         assert_eq!(export().unwrap(), 0);
+        assert_eq!(
+            super::super::compare::diff_dashboards_with_request(
+                |_, path, _, _| panic!("unexpected request {path}"),
+                &diff_args(temp.path()),
+            )
+            .unwrap(),
+            0
+        );
         let inventory = inventory_dashboard_import_source(temp.path()).unwrap();
         assert!(inventory.raw);
         assert!(
@@ -1853,6 +1919,18 @@ mod tests {
     }
 
     #[test]
+    fn unsafe_namespace_is_also_redacted_from_the_api_path() {
+        let decision = DashboardAutoRoutingDecision {
+            selected: "resource-v2",
+            namespace: Some("token=secret".into()),
+            api: "/apis/dashboard.grafana.app/v2/namespaces/token%3Dsecret/dashboards".into(),
+            fallback: "disabled",
+            reason: "available".into(),
+        };
+        assert!(!decision.stderr_line("import").contains("secret"));
+    }
+
+    #[test]
     fn mixed_backup_shows_how_to_compare_the_import_format() {
         let temp = tempdir().unwrap();
         write_combined_root(temp.path());
@@ -1860,17 +1938,15 @@ mod tests {
         args.input_format = DashboardImportInputFormat::Raw;
         let raw =
             resolve_auto_import_with_request(&mut |_, _, _, _| unreachable!(), &args).unwrap();
-        let default = selection_stderr_line(&raw, "diff", true);
-        assert!(
-            default.contains("selected=raw") && default.contains("import --input-format raw"),
-            "{default}"
+        assert_eq!(
+            selection_stderr_line(&raw, "diff"),
+            "Dashboard input format: selected=raw"
         );
-        assert!(!selection_stderr_line(&raw, "diff", false).contains("Mixed backup"));
         args.input_format = DashboardImportInputFormat::Auto;
         args.ensure_folders = true;
         let classic =
             resolve_auto_import_with_request(&mut |_, _, _, _| unreachable!(), &args).unwrap();
-        let line = selection_stderr_line(&classic, "import", false);
+        let line = selection_stderr_line(&classic, "import");
         assert!(
             line.contains("--ensure-folders") && line.contains("diff --input-format raw"),
             "{line}"
@@ -1907,9 +1983,9 @@ mod tests {
             Some("team-ops")
         );
         assert!(resolved.resource_v2_preflight_complete);
-        let line = selection_stderr_line(&resolved, "import", false);
+        let line = selection_stderr_line(&resolved, "import");
         assert!(
-            line.contains("diff --input-format auto") && line.contains("team-ops"),
+            line.contains("dashboard diff on the same target") && line.contains("team-ops"),
             "{line}"
         );
         let (method, path, params) = captured.unwrap();
@@ -1944,7 +2020,7 @@ mod tests {
             crate::dashboard::DashboardImportInputFormat::Raw
         );
         assert!(!resolved.resource_v2_preflight_complete);
-        let line = selection_stderr_line(&resolved, "diff", false);
+        let line = selection_stderr_line(&resolved, "diff");
         assert!(line.contains("import --input-format raw"), "{line}");
         assert!(line.contains("resource-v2 unavailable (404)"), "{line}");
         assert!(line.contains("classic raw"), "{line}");
@@ -2199,10 +2275,9 @@ mod tests {
         assert!(resolved.decision.is_none());
         assert!(!requested);
         assert_eq!(
-            selection_stderr_line(&resolved, "import", false),
+            selection_stderr_line(&resolved, "import"),
             "Dashboard input format: selected=raw"
         );
-        assert!(selection_stderr_line(&resolved, "diff", true).contains("--input-format auto"));
         for (format, name) in [
             (DashboardImportInputFormat::Provisioning, "provisioning"),
             (DashboardImportInputFormat::ResourceV2, "resource-v2"),
@@ -2211,7 +2286,7 @@ mod tests {
             let resolved =
                 resolve_auto_import_with_request(&mut |_, _, _, _| unreachable!(), &args).unwrap();
             assert_eq!(
-                selection_stderr_line(&resolved, "diff", false),
+                selection_stderr_line(&resolved, "diff"),
                 format!("Dashboard input format: selected={name}")
             );
         }

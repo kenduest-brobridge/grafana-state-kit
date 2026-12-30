@@ -27,7 +27,7 @@ pub struct ResourceImportArgs {
     input_file: PathBuf,
     #[arg(
         long,
-        conflicts_with = "apply",
+        conflicts_with = "yes",
         help = "Show the planned change without writing (default)."
     )]
     dry_run: bool,
@@ -35,16 +35,16 @@ pub struct ResourceImportArgs {
         long,
         help = "Write once and verify. Updates also require --backup-file."
     )]
-    apply: bool,
+    yes: bool,
     #[arg(
         long,
-        requires = "apply",
+        requires = "yes",
         help = "Optional preview fingerprint. Stop if the input or target changed."
     )]
     if_match: Option<String>,
     #[arg(
         long,
-        requires = "apply",
+        requires = "yes",
         help = "New private recovery file for updates. May contain sensitive data."
     )]
     backup_file: Option<PathBuf>,
@@ -439,7 +439,7 @@ pub(crate) fn run_import(args: &ResourceImportArgs) -> Result<()> {
     ));
     let binding = serde_json::to_vec(&(&report, &input, connection.verify_ssl))?;
     let token = format!("{:x}", Sha256::digest(binding));
-    if !args.apply {
+    if !args.yes {
         report["fingerprint"] = json!(token);
         report["dryRun"] = json!(true);
     } else {

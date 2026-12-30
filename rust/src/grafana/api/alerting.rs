@@ -356,25 +356,31 @@ pub(crate) fn request_array_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    match request_json(method, path, &[], payload)? {
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| {
-                item.as_object()
-                    .cloned()
-                    .ok_or_else(|| message(error_message))
-            })
-            .collect(),
-        Some(_) => Err(message(error_message)),
-        None => Ok(Vec::new()),
-    }
+    expect_object_list(request_json(method, path, &[], payload)?, error_message)
 }
 
 pub(crate) fn request_optional_object_with_request<F>(
+    request_json: F,
+    method: Method,
+    path: &str,
+    payload: Option<&Value>,
+) -> Result<Option<Map<String, Value>>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    request_optional_object(request_json, method, path, payload, None)
+}
+
+// One read-only preview on one target. Never share this index with apply.
+#[derive(Default)]
+pub(crate) struct RulePreviewIndex(Option<std::collections::HashSet<String>>);
+
+pub(super) fn request_optional_object<F>(
     mut request_json: F,
     method: Method,
     path: &str,
     payload: Option<&Value>,
+    preview: Option<&mut RulePreviewIndex>,
 ) -> Result<Option<Map<String, Value>>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
@@ -398,6 +404,15 @@ where
             let Some((base, id, field)) = item else {
                 return Err(error);
             };
+            let preview = preview.filter(|_| field == "uid");
+            if let Some(ids) = preview.as_ref().and_then(|index| index.0.as_ref()) {
+                if ids.contains(id) {
+                    return Err(error.with_context(
+                        "Grafana lists the requested item but its detail endpoint returned 404",
+                    ));
+                }
+                return Ok(None);
+            }
             let result = request_json(Method::GET, base, &[], None)?;
             let rows = match result {
                 Some(Value::Null) if field == "name" => return Ok(None),
@@ -408,17 +423,25 @@ where
                     )))
                 }
             };
+            let mut keys = std::collections::HashSet::new();
             for row in rows {
                 let key = row
                     .get(field)
                     .and_then(Value::as_str)
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| message(format!("Missing {field} in {base}.")))?;
-                if encode_resource_path_segment(key) == id {
+                let encoded = encode_resource_path_segment(key);
+                if encoded == id {
                     return Err(error.with_context(
                         "Grafana lists the requested item but its detail endpoint returned 404",
                     ));
                 }
+                if preview.is_some() {
+                    keys.insert(encoded);
+                }
+            }
+            if let Some(index) = preview {
+                index.0 = Some(keys);
             }
             return Ok(None);
         }
@@ -466,7 +489,6 @@ pub(crate) fn expect_object_list(
                 _ => Err(message(error_message)),
             })
             .collect(),
-        None => Ok(Vec::new()),
         _ => Err(message(error_message)),
     }
 }
@@ -475,19 +497,11 @@ pub(crate) fn parse_template_list_response(
     value: Option<Value>,
 ) -> Result<Vec<Map<String, Value>>> {
     match value {
-        Some(Value::Array(items)) => items
-            .into_iter()
-            .map(|item| match item {
-                Value::Object(object) => Ok(object),
-                _ => Err(message(
-                    "Unexpected notification-template list response from Grafana.",
-                )),
-            })
-            .collect(),
-        Some(Value::Null) | None => Ok(Vec::new()),
-        _ => Err(message(
+        Some(Value::Null) => Ok(Vec::new()),
+        other => expect_object_list(
+            other,
             "Unexpected notification-template list response from Grafana.",
-        )),
+        ),
     }
 }
 

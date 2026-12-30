@@ -72,6 +72,27 @@ struct Command {
 }
 
 #[test]
+fn native_import_requires_yes_to_write() {
+    let args = Command::try_parse_from(["import", "input.json"])
+        .unwrap()
+        .args;
+    assert!(!args.yes);
+    for flags in [
+        &["--apply"][..],
+        &["--dry-run", "--yes"][..],
+        &["--backup-file", "backup.json"][..],
+        &["--if-match", "fingerprint"][..],
+    ] {
+        assert!(Command::try_parse_from(
+            ["import", "input.json"]
+                .into_iter()
+                .chain(flags.iter().copied())
+        )
+        .is_err());
+    }
+}
+
+#[test]
 fn import_preflight_distinguishes_denial_and_invalid_responses() {
     for (code, hint) in [
         (401, "credentials"),
@@ -112,7 +133,7 @@ fn import_requires_a_valid_write_receipt_even_when_readback_matches() {
         let args = Command::try_parse_from([
             "import-resource",
             file.to_str().unwrap(),
-            "--apply",
+            "--yes",
             "--backup-file",
             backup.to_str().unwrap(),
             "--url",
@@ -163,7 +184,7 @@ fn import_conflicts_do_not_retry_and_uncertain_writes_only_read_back() {
         let args = Command::try_parse_from([
             "import-resource",
             file.to_str().unwrap(),
-            "--apply",
+            "--yes",
             "--backup-file",
             backup.to_str().unwrap(),
             "--url",

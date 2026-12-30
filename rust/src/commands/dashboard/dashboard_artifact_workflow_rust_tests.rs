@@ -71,6 +71,7 @@ fn artifact_test_import_args() -> crate::dashboard::ImportArgs {
         ensure_folders: false,
         replace_existing: false,
         update_existing_only: false,
+        missing_only: false,
         require_matching_folder_path: false,
         require_matching_export_org: false,
         strict_schema: false,
@@ -80,6 +81,7 @@ fn artifact_test_import_args() -> crate::dashboard::ImportArgs {
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
+        yes: true,
         dry_run: false,
         table: false,
         json: false,
@@ -99,12 +101,13 @@ fn artifact_test_diff_args(run_id: &str) -> crate::dashboard::DiffArgs {
         local: false,
         run: None,
         run_id: Some(run_id.to_string()),
-        input_format: Some(DashboardImportInputFormat::Raw),
+        input_format: None,
         resource_namespace: None,
         import_folder_uid: None,
         ignore_version: false,
         map_datasource: Vec::new(),
         context_lines: 3,
+        json: false,
         output_format: DiffOutputFormat::Text,
     }
 }
@@ -223,6 +226,25 @@ fn dashboard_diff_run_id_materializes_artifact_dashboard_lane_input_dir() {
                     diff_args.input_dir,
                     dashboard_artifact_lane_path(scope_root, run_id)
                 );
+                assert_eq!(diff_args.input_format, None);
+                std::fs::create_dir_all(&diff_args.input_dir).unwrap();
+                std::fs::write(
+                    diff_args.input_dir.join("cpu.json"),
+                    r#"{"apiVersion":"dashboard.grafana.app/v2","kind":"Dashboard","metadata":{"name":"cpu"},"spec":{}}"#,
+                )
+                .unwrap();
+                let error = crate::dashboard::import::diff_dashboards_with_request(
+                    |_, path, _, _| {
+                        assert_eq!(
+                            path,
+                            "/apis/dashboard.grafana.app/v2/namespaces/default/dashboards"
+                        );
+                        Err(crate::common::api_response(403, path, "forbidden"))
+                    },
+                    &diff_args,
+                )
+                .unwrap_err();
+                assert_eq!(error.status_code(), Some(403));
             }
             _ => panic!("expected diff command"),
         }

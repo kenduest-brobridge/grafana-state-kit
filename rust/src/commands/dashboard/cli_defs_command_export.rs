@@ -123,7 +123,7 @@ pub struct ExportArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Replace existing export files in the target directory.",
+        help = "Replace local export files in the output directory. Grafana dashboards stay unchanged.",
         help_heading = "Safety Options"
     )]
     pub overwrite: bool,

@@ -537,6 +537,13 @@ where
             input_dir: scope.input_dir.clone(),
         });
     }
+    crate::common::report_import_target(
+        "Dashboard",
+        &args.common.url,
+        "new",
+        &format!("create_org=1 source_org={}", scope.source_org_id),
+    );
+    crate::common::begin_creation("organization", "new", "")?;
     let created = create_org_with_request(&mut *request_json, &scope.source_org_name)?;
     let created_org_id =
         org_id_string_from_value(created.get("orgId").or_else(|| created.get("id")));
@@ -552,6 +559,8 @@ where
             created_org_id, scope.source_org_name, scope.source_org_id
         ))
     })?;
+    let org = parsed_org_id.to_string();
+    crate::common::record_created("organization", &org, &org)?;
     Ok(ExportOrgTargetPlan {
         source_org_id: scope.source_org_id,
         source_org_name: scope.source_org_name.clone(),

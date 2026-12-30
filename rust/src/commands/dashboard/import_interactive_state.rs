@@ -589,10 +589,8 @@ impl InteractiveImportState {
                         matches!(item.review, InteractiveImportReviewState::Pending)
                             && self.selected_paths.contains(&item.path)
                     }) {
-                        self.status = format!(
-                            "Review uid={} before importing with --backup-dir.",
-                            item.uid
-                        );
+                        self.status =
+                            format!("Review uid={} before confirming the selection.", item.uid);
                         return InteractiveImportAction::Continue;
                     }
                 }

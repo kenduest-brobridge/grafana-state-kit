@@ -72,7 +72,7 @@ impl OverviewWorkbenchState {
             detail_scroll: 0,
             pending_search: None,
             last_search: None,
-            search_status: "Search idle. Use / or ? within the current view items.".to_string(),
+            search_status: String::new(),
         };
         state.sync_view_selection();
         state.reset_items();
@@ -181,33 +181,35 @@ impl OverviewWorkbenchState {
         })
     }
 
+    fn overall_label(&self) -> &str {
+        match self.document.project_status.overall.status.as_str() {
+            "partial" => "Incomplete",
+            status => status,
+        }
+    }
+
     fn project_home_lines(&self) -> Vec<String> {
         let overall = &self.document.project_status.overall;
         let mut lines = vec![
             format!(
-                "Overall: status={} scope={} domains={} present={} blocked={} blockers={} warnings={}",
-                overall.status,
+                "Overall: {} ({})\nDomains present: {}/{}  Blocked domains: {}",
+                self.overall_label(),
                 self.document.project_status.scope,
-                overall.domain_count,
                 overall.present_count,
-                overall.blocked_count,
-                overall.blocker_count,
-                overall.warning_count
+                overall.domain_count,
+                overall.blocked_count
             ),
-            match self.project_home_target_label() {
-                Some(label) => format!(
-                    "Recommended handoff section: {label} | Project Home -> Sections -> Views -> Items -> Details"
-                ),
-                None => {
-                    "Recommended handoff section: none | Project Home -> Sections -> Views -> Items -> Details"
-                        .to_string()
-                }
-            },
+            format!(
+                "Recommended handoff section: {}",
+                self.project_home_target_label()
+                    .as_deref()
+                    .unwrap_or("none")
+            ),
         ];
 
         if let Some(domain) = self.project_home_domain() {
             let mut line = format!(
-                "Top action: {} status={} reason={} primary={} blockers={} warnings={}",
+                "Top action: {} status={} reason={} primary={}\nBlockers: {}  Warnings: {}",
                 domain.id,
                 domain.status,
                 domain.reason_code,
@@ -216,7 +218,7 @@ impl OverviewWorkbenchState {
                 domain.warning_count
             );
             if let Some(action) = domain.next_actions.first() {
-                line.push_str(&format!(" next={action}"));
+                line.push_str(&format!("\nNext action: {action}"));
             }
             lines.push(line);
         } else {
@@ -236,40 +238,10 @@ impl OverviewWorkbenchState {
         lines
     }
 
-    fn status_focus_label(&self) -> &'static str {
-        match self.focus {
-            OverviewPane::ProjectHome => "Home",
-            OverviewPane::Sections => "Sections",
-            OverviewPane::Views => "Views",
-            OverviewPane::Items => "Items",
-            OverviewPane::Details => "Details",
-        }
-    }
-
     fn current_items(&self) -> &[OverviewSectionItem] {
         self.current_view()
             .map(|view| view.items.as_slice())
             .unwrap_or(&[])
-    }
-
-    fn search_summary(&self) -> String {
-        if let Some(search) = &self.pending_search {
-            let prefix = match search.direction {
-                SearchDirection::Forward => "/",
-                SearchDirection::Backward => "?",
-            };
-            return format!("prompt {prefix}{}", search.query);
-        }
-        match &self.last_search {
-            Some(search) => {
-                let prefix = match search.direction {
-                    SearchDirection::Forward => "/",
-                    SearchDirection::Backward => "?",
-                };
-                format!("last {prefix}{}", search.query)
-            }
-            None => "idle".to_string(),
-        }
     }
 
     fn selected_item(&self) -> Option<&OverviewSectionItem> {
@@ -278,40 +250,39 @@ impl OverviewWorkbenchState {
             .and_then(|index| self.current_items().get(index))
     }
 
-    fn current_detail_lines(&self) -> Vec<String> {
+    fn current_detail_lines(&self) -> Vec<(&str, &str)> {
         self.selected_item()
             .map(|item| {
-                let mut lines = vec![
-                    format!("Kind: {}", item.kind),
-                    format!("Title: {}", item.title),
-                ];
-                if !item.meta.is_empty() {
-                    lines.push(format!("Summary: {}", item.meta));
+                let mut lines = vec![("Kind", item.kind.as_str()), ("Title", item.title.as_str())];
+                if !item.meta.is_empty()
+                    && item.meta != super::overview_sections::summary_facts_to_meta(&item.facts)
+                {
+                    lines.push(("Summary", &item.meta));
                 }
                 if !item.facts.is_empty() {
-                    lines.push(String::new());
+                    lines.push(("", ""));
                     lines.extend(
                         item.facts
                             .iter()
-                            .map(|fact| format!("{}: {}", fact.label, fact.value)),
+                            .map(|fact| (fact.label.as_str(), fact.value.as_str())),
                     );
                 }
                 if !item.details.is_empty() {
-                    lines.push(String::new());
+                    lines.push(("", ""));
                     let summary_line = format!("Summary: {}", item.meta);
                     lines.extend(
                         item.details
                             .iter()
                             .filter(|line| line.as_str() != summary_line)
-                            .cloned(),
+                            .map(|line| line.split_once(": ").unwrap_or(("", line.as_str()))),
                     );
                 }
                 if lines.len() == 2 {
-                    lines.push("No detail lines available.".to_string());
+                    lines.push(("", "No detail lines available."));
                 }
                 lines
             })
-            .unwrap_or_else(|| vec!["No item selected.".to_string()])
+            .unwrap_or_else(|| vec![("", "No item selected.")])
     }
 
     fn sync_view_selection(&mut self) {
@@ -478,8 +449,7 @@ impl OverviewWorkbenchState {
                 if query.is_empty() {
                     self.search_status = "Search query is empty.".to_string();
                 } else if let Some(index) = self.find_match(&query, search.direction) {
-                    self.item_state.select(Some(index));
-                    self.detail_scroll = 0;
+                    self.select_match(index);
                     self.last_search = Some(SearchState {
                         direction: search.direction,
                         query: query.clone(),
@@ -511,6 +481,14 @@ impl OverviewWorkbenchState {
         }
     }
 
+    fn select_match(&mut self, index: usize) {
+        self.item_state.select(Some(index));
+        self.detail_scroll = 0;
+        if self.focus != OverviewPane::Details {
+            self.focus = OverviewPane::Items;
+        }
+    }
+
     fn repeat_search(&mut self) {
         let Some(search) = self.last_search.clone() else {
             self.search_status =
@@ -518,8 +496,7 @@ impl OverviewWorkbenchState {
             return;
         };
         if let Some(index) = self.repeat_last_search() {
-            self.item_state.select(Some(index));
-            self.detail_scroll = 0;
+            self.select_match(index);
             self.search_status = format!(
                 "Next match for '{}' at item {} of {} in the current view.",
                 search.query,

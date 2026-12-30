@@ -2,6 +2,41 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn interactive_v2_mapping_requires_matches_in_selected_resources() {
+    use crate::dashboard::{DashboardCliArgs, DashboardCommand};
+    use clap::Parser;
+    let dir = tempfile::tempdir().unwrap();
+    let DashboardCommand::Import(mut args) = DashboardCliArgs::try_parse_from([
+        "grafana-util",
+        "import",
+        "--interactive",
+        "--map-datasource",
+        "old=new",
+    ])
+    .unwrap()
+    .command
+    else {
+        unreachable!()
+    };
+    args.input_dir = dir.path().into();
+    let mut resources = ["old", "new"].map(|name| ResourceV2ImportDocument {
+        path: dir.path().join(format!("{name}.json")),
+        name: name.to_string(),
+        document: json!({"spec":{"query":{"kind":"DataQuery","group":"prometheus","datasource":{"name":name}}}}),
+    });
+    let usage = super::super::apply::datasource_mapping::map_v2(&args, &mut resources).unwrap();
+    assert_eq!(resources[0].document, resources[1].document);
+    usage
+        .verify_selection(&args, std::iter::once("old"))
+        .unwrap();
+    assert!(usage
+        .verify_selection(&args, std::iter::once("new"))
+        .unwrap_err()
+        .to_string()
+        .contains("old"));
+}
+
+#[test]
 fn v2_discovery_loads_dashboard_named_index() {
     let temp = tempfile::tempdir().unwrap();
     let objects = temp.path().join("objects");

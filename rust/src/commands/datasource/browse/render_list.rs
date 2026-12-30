@@ -5,7 +5,10 @@ use ratatui::widgets::ListItem;
 use super::super::datasource_browse_support::DatasourceBrowseItem;
 use super::render_summary::blank_dash;
 
-pub(super) fn build_list_items(items: &[DatasourceBrowseItem]) -> Vec<ListItem<'_>> {
+pub(super) fn build_list_items(
+    items: &[DatasourceBrowseItem],
+    width: usize,
+) -> Vec<ListItem<'static>> {
     let mut rendered = Vec::new();
     for (index, item) in items.iter().enumerate() {
         if item.is_org_row() {
@@ -32,11 +35,7 @@ pub(super) fn build_list_items(items: &[DatasourceBrowseItem]) -> Vec<ListItem<'
                     Style::default().fg(Color::Gray),
                 ),
             ]);
-            if index > 0 {
-                rendered.push(ListItem::new(vec![Line::from(Span::raw(" ")), line]));
-            } else {
-                rendered.push(ListItem::new(line));
-            }
+            rendered.push(ListItem::new(crate::tui_shell::fit_line(line, width)));
             continue;
         }
         let badge_color = if item.is_default {
@@ -46,7 +45,6 @@ pub(super) fn build_list_items(items: &[DatasourceBrowseItem]) -> Vec<ListItem<'
         };
         let branch = datasource_tree_branch(items, index);
         let line = Line::from(vec![
-            Span::styled("     ", Style::default().fg(Color::DarkGray)),
             Span::styled(branch, Style::default().fg(Color::DarkGray)),
             Span::raw(" "),
             Span::styled(
@@ -57,19 +55,19 @@ pub(super) fn build_list_items(items: &[DatasourceBrowseItem]) -> Vec<ListItem<'
             Span::styled(
                 item.name.clone(),
                 Style::default()
-                    .fg(Color::Yellow)
+                    .fg(Color::White)
                     .add_modifier(Modifier::BOLD),
             ),
             Span::styled(
                 format!(
-                    "  │  {}  │  {}",
+                    " │ {} │ {}",
                     blank_dash(&item.datasource_type),
                     blank_dash(&item.uid)
                 ),
                 Style::default().fg(Color::DarkGray),
             ),
         ]);
-        rendered.push(ListItem::new(line));
+        rendered.push(ListItem::new(crate::tui_shell::fit_line(line, width)));
     }
     rendered
 }

@@ -57,7 +57,7 @@ pub enum DatasourceGroupCommand {
     Export(DatasourceExportArgs),
     #[command(about = "Import datasource inventory through the Grafana API.", after_help = DATASOURCE_IMPORT_HELP_TEXT)]
     Import(DatasourceImportArgs),
-    #[command(about = "Compare local datasource export files against live Grafana datasources.", after_help = DATASOURCE_DIFF_HELP_TEXT)]
+    #[command(about = "Compare local datasources with Grafana. Exit codes: 0 identical, 1 differences, 2 comparison failed.", after_help = DATASOURCE_DIFF_HELP_TEXT)]
     Diff(DatasourceDiffArgs),
     #[command(about = "Build a review-first datasource reconcile plan against live Grafana.", after_help = DATASOURCE_PLAN_HELP_TEXT)]
     Plan(DatasourcePlanArgs),

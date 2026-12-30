@@ -117,7 +117,7 @@ pub enum DashboardCommand {
     Export(ExportArgs),
     #[command(
         name = "import",
-        about = "Import dashboard JSON files through the Grafana API.",
+        about = "Preview dashboard imports. Use --yes to create or --overwrite to create and update.",
         after_help = DASHBOARD_IMPORT_AFTER_HELP
     )]
     Import(ImportArgs),

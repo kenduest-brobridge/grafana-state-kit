@@ -250,7 +250,7 @@ pub fn run_dashboard_cli_with_client(
     client: &JsonHttpClient,
     args: DashboardCliArgs,
 ) -> Result<()> {
-    match args.command {
+    match super::normalize_dashboard_cli_args(args).command {
         DashboardCommand::Browse(browse_args) => {
             let _ = browse::browse_dashboards_with_client(client, &browse_args)?;
             Ok(())
@@ -290,11 +290,13 @@ pub fn run_dashboard_cli_with_client(
         DashboardCommand::EditLive(edit_live_args) => {
             run_dashboard_edit_live(Some(client), &edit_live_args)
         }
-        DashboardCommand::Import(import_args) => {
+        DashboardCommand::Import(mut import_args) => {
+            import::validate_import_common_args(&import_args)?;
             if import_args.list_columns {
                 print_supported_columns(DASHBOARD_IMPORT_OUTPUT_COLUMNS);
                 return Ok(());
             }
+            import::select_destination(&mut import_args)?;
             let _ = import::import_dashboards_with_client(client, &import_args)?;
             Ok(())
         }
@@ -387,7 +389,7 @@ pub fn run_dashboard_cli(args: DashboardCliArgs) -> Result<()> {
     set_json_color_choice(args.color);
     let mut args = super::normalize_dashboard_cli_args(args);
     if let DashboardCommand::Import(import_args) = &args.command {
-        import::validate_mapping_options(import_args)?;
+        import::validate_import_common_args(import_args)?;
     }
     command_artifacts::materialize_dashboard_artifact_args(&mut args)?;
     match &args.command {
@@ -447,7 +449,8 @@ pub fn run_dashboard_cli(args: DashboardCliArgs) -> Result<()> {
             let client = build_http_client(&edit_live_args.common)?;
             run_dashboard_edit_live(Some(&client), &edit_live_args)
         }
-        DashboardCommand::Import(import_args) => {
+        DashboardCommand::Import(mut import_args) => {
+            import::select_destination(&mut import_args)?;
             let _ = import::import_dashboards_with_org_clients(&import_args)?;
             Ok(())
         }

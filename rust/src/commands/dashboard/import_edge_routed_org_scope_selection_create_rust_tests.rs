@@ -421,6 +421,7 @@ fn import_dashboards_with_use_export_org_round_trips_combined_export_root_into_s
             ignore_version: false,
             map_datasource: Vec::new(),
             context_lines: 3,
+            json: false,
             output_format: crate::common::DiffOutputFormat::Text,
         };
         let differences = diff_dashboards_with_request(

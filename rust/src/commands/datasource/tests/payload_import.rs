@@ -234,6 +234,7 @@ fn build_datasource_import_dry_run_json_value_includes_secret_visibility() {
     .unwrap();
 
     let report = crate::datasource::DatasourceImportDryRunReport {
+        if_match: None,
         mode: "create-or-update".to_string(),
         input_dir: input_dir.clone(),
         input_format: DatasourceImportInputFormat::Inventory,

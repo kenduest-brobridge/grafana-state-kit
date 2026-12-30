@@ -133,6 +133,27 @@ impl PreviewChecks {
     }
 }
 
+#[cfg(feature = "tui")]
+fn cancelled_preview(args: &ImportArgs) -> (ImportDryRunReport, Option<String>) {
+    eprintln!("Interactive dry-run cancelled.");
+    (
+        ImportDryRunReport {
+            mode: describe_dashboard_import_mode(
+                args.replace_existing,
+                args.update_existing_only,
+                args.missing_only,
+            )
+            .to_string(),
+            input_dir: args.input_dir.clone(),
+            folder_statuses: Vec::new(),
+            dashboard_records: Vec::new(),
+            skipped_missing_count: 0,
+            skipped_folder_mismatch_count: 0,
+        },
+        None,
+    )
+}
+
 pub(crate) fn collect_import_dry_run_report_with_request<F>(
     request_json: F,
     args: &ImportArgs,
@@ -140,12 +161,13 @@ pub(crate) fn collect_import_dry_run_report_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    preview_with_request(request_json, args).map(|(report, _)| report)
+    preview_with_request(request_json, args, false).map(|(report, _)| report)
 }
 
 pub(super) fn preview_with_request<F>(
     mut request_json: F,
     args: &ImportArgs,
+    routed: bool,
 ) -> Result<(ImportDryRunReport, Option<String>)>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
@@ -188,15 +210,18 @@ where
     let dashboard_files = {
         #[cfg(feature = "tui")]
         {
-            super::selected_dashboard_files(
+            match super::selected_dashboard_files(
                 &mut request_json,
                 &mut lookup_cache,
                 args,
                 &resolved_import,
                 resolved_import.dashboard_dir(),
                 discovered_dashboard_files.clone(),
-            )?
-            .unwrap_or(discovered_dashboard_files)
+            )? {
+                Some(files) => files,
+                None if args.interactive => return Ok(cancelled_preview(args)),
+                None => discovered_dashboard_files,
+            }
         }
         #[cfg(not(feature = "tui"))]
         {
@@ -222,6 +247,7 @@ where
         resolved_import.metadata_dir(),
         metadata.as_ref(),
     )?;
+    mapped.verify_review(args, &lookup_cache)?;
     let mut review = super::fingerprint::Fingerprint::classic(args, &indexed, &folders_by_uid)?;
     let mut seen = BTreeMap::new();
     for dashboard_file in &dashboard_files {
@@ -239,6 +265,27 @@ where
         let dashboard = extract_dashboard_object(document_object)?;
         let uid = string_field(dashboard, "uid", "");
         super::validation::record_dashboard_uid(&mut seen, &uid, dashboard_file)?;
+        if args.missing_only {
+            super::lookup::missing_only_uid(&uid)?;
+            if super::lookup::fetch_dashboard_if_exists_cached(
+                &mut request_json,
+                &mut lookup_cache,
+                &uid,
+            )?
+            .is_some()
+            {
+                dashboard_records.push(build_import_dry_run_record(
+                    dashboard_file,
+                    &uid,
+                    "would-skip-existing",
+                    "",
+                    "",
+                    None,
+                    "",
+                ));
+                continue;
+            }
+        }
         let source_folder_path = if args.require_matching_folder_path || args.json || args.table {
             Some(super::lookup::resolve_indexed_source_folder_path(
                 indexed.get(&uid),
@@ -377,11 +424,19 @@ where
         ));
     }
     checks.finish()?;
-    let token = review.finish(args)?;
+    let token = if routed {
+        review.verify(args)?
+    } else {
+        review.finish(args)?
+    };
     Ok((
         ImportDryRunReport {
-            mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
-                .to_string(),
+            mode: describe_dashboard_import_mode(
+                args.replace_existing,
+                args.update_existing_only,
+                args.missing_only,
+            )
+            .to_string(),
             input_dir: args.input_dir.clone(),
             folder_statuses,
             skipped_missing_count: if args.update_existing_only {
@@ -444,7 +499,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
     let dashboard_files = {
         #[cfg(feature = "tui")]
         {
-            super::selected_dashboard_files(
+            match super::selected_dashboard_files(
                 &mut |method, path, params, payload| {
                     client.request_json(method, path, params, payload)
                 },
@@ -453,8 +508,11 @@ pub(crate) fn collect_import_dry_run_report_with_client(
                 &resolved_import,
                 resolved_import.dashboard_dir(),
                 discovered_dashboard_files.clone(),
-            )?
-            .unwrap_or(discovered_dashboard_files)
+            )? {
+                Some(files) => files,
+                None if args.interactive => return Ok(cancelled_preview(args)),
+                None => discovered_dashboard_files,
+            }
         }
         #[cfg(not(feature = "tui"))]
         {
@@ -480,6 +538,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         resolved_import.metadata_dir(),
         metadata.as_ref(),
     )?;
+    mapped.verify_review(args, &lookup_cache)?;
     let mut review = super::fingerprint::Fingerprint::classic(args, &indexed, &folders_by_uid)?;
     let mut seen = BTreeMap::new();
     for dashboard_file in &dashboard_files {
@@ -497,6 +556,27 @@ pub(crate) fn collect_import_dry_run_report_with_client(
         let dashboard = extract_dashboard_object(document_object)?;
         let uid = string_field(dashboard, "uid", "");
         super::validation::record_dashboard_uid(&mut seen, &uid, dashboard_file)?;
+        if args.missing_only {
+            super::lookup::missing_only_uid(&uid)?;
+            if super::lookup::fetch_dashboard_if_exists_cached_with_client(
+                &dashboard_client,
+                &mut lookup_cache,
+                &uid,
+            )?
+            .is_some()
+            {
+                dashboard_records.push(build_import_dry_run_record(
+                    dashboard_file,
+                    &uid,
+                    "would-skip-existing",
+                    "",
+                    "",
+                    None,
+                    "",
+                ));
+                continue;
+            }
+        }
         let source_folder_path = if args.require_matching_folder_path || args.json || args.table {
             Some(super::lookup::resolve_indexed_source_folder_path(
                 indexed.get(&uid),
@@ -638,8 +718,12 @@ pub(crate) fn collect_import_dry_run_report_with_client(
     let token = review.finish(args)?;
     Ok((
         ImportDryRunReport {
-            mode: describe_dashboard_import_mode(args.replace_existing, args.update_existing_only)
-                .to_string(),
+            mode: describe_dashboard_import_mode(
+                args.replace_existing,
+                args.update_existing_only,
+                args.missing_only,
+            )
+            .to_string(),
             input_dir: args.input_dir.clone(),
             folder_statuses,
             skipped_missing_count: if args.update_existing_only {

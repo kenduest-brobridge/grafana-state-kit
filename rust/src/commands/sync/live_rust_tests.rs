@@ -776,6 +776,33 @@ fn execute_live_apply_with_request_propagates_datasource_uid_update_error_withou
 }
 
 #[test]
+fn workspace_contact_secret_guard_precedes_all_writes() {
+    for (action, settings) in [
+        ("would-create", json!({"password":"[REDACTED]"})),
+        ("would-update", json!({"url":"https://example.invalid"})),
+    ] {
+        let ops = load_apply_operations(vec![
+            json!({"kind":"dashboard","identity":"a","action":"would-create","desired":{"title":"A"}}),
+            json!({"kind":"alert-contact-point","identity":"cp","action":action,
+                "desired":{"name":"test","type":"webhook","settings":settings}}),
+        ]);
+        let err = execute_live_apply_with_request(
+            |method, _, _, _| {
+                assert_eq!(method, Method::GET);
+                Ok(Some(
+                    json!([{"uid":"cp","type":"webhook","settings":{"password":"[REDACTED]"}}]),
+                ))
+            },
+            &ops,
+            false,
+            false,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("secret"));
+    }
+}
+
+#[test]
 fn execute_live_apply_with_request_supports_non_rule_alert_resources() {
     let mut calls = Vec::new();
     let operations = load_apply_operations(vec![
@@ -821,6 +848,9 @@ fn execute_live_apply_with_request_supports_non_rule_alert_resources() {
         |method, path, _, payload| {
             calls.push((method.clone(), path.to_string(), payload.cloned()));
             match (method, path) {
+                (Method::GET, "/api/v1/provisioning/contact-points") => Ok(Some(
+                    json!([{"uid":"cp-main","type":"webhook","settings":{}}]),
+                )),
                 (Method::PUT, "/api/v1/provisioning/contact-points/cp-main") => {
                     Ok(Some(json!({"uid": "cp-main", "status": "updated"})))
                 }

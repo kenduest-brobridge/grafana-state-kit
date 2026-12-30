@@ -27,45 +27,29 @@ fn daily_examples(name: &str) -> Option<&'static str> {
   grafana-util dashboard export --profile dev --dashboard-uid cpu-main --output-dir ./one
 
 Notes:
-  Use the Classic backup root for diff and import. Use prompt/ for UI import.
-  Import ./one/share/cpu-main.classic.json directly. Use --share-externally
-  only for Grafana UI import with datasource selection.
-  Add --native for supported native formats. Only v2 supports native replay."
+  Use ./dashboards or ./one/share/cpu-main.classic.json for diff and import.
+  Use prompt/ for Grafana UI import."
         }
         "import" => {
             "Examples:
-  grafana-util dashboard import ./dashboards --profile dev --dry-run
-  grafana-util dashboard import ./one/share/cpu-main.classic.json --profile dev --dry-run
+  grafana-util dashboard import ./dashboards --profile dev
+  grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run --json > preview.json
+  # Review preview.json before writing.
+  grafana-util dashboard import ./dashboards --profile dev --overwrite --if-match @preview.json
 
-  Review and update in the terminal, saving the previous dashboards first:
-  grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before
-
-  Existing UIDs are blocked by default. For scripts, preview with
-  --replace-existing --dry-run. For pending changes, stderr suggests a
-  command with --if-match and --backup-dir. Check it before running.
-  Preview recovery on the same target:
-  grafana-util dashboard restore ./before --profile dev
-  For a new Classic dashboard going to General, preview with --ensure-folders
-  to check the exported folder layout.
-  Recovery leaves new dashboards, folders and permissions in place.
-  To map datasource UIDs, use --map-datasource OLD=NEW with --dry-run
-  instead of --interactive. Keep the mapping when writing.
-  For one Grafana revision, see grafana-util dashboard history restore --help."
+  --yes alone creates dashboards. --overwrite creates and updates dashboards in Grafana.
+  Add --dry-run to preview overwrites. --if-match is an optional fingerprint check.
+  Use --missing-only to fill gaps, or dashboard restore to update existing UIDs only.
+  Before overwriting, the CLI automatically saves a before-* backup beside the input.
+  After an interruption, run dashboard diff before retrying."
         }
         "diff" => {
             "Examples:
   grafana-util dashboard diff ./dashboards --profile dev
-  grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
-  grafana-util dashboard diff ./native --profile dev --input-format resource-v2
+  grafana-util dashboard diff ./dashboards --profile dev --json
 
-  Single files are detected automatically. Directories default to raw.
-  For mixed exports use --input-format auto on both commands unless importing
-  with Classic options like --ensure-folders. Then use --input-format raw on both.
-  Use the same --map-datasource OLD=NEW as import.
-  Exit codes: 0 identical, 1 differences, 2 comparison failed.
-
-  Use diff for content changes, plan for proposed actions and import --dry-run
-  to check the exact import options before writing."
+  Files and directories use auto detection. Check selected= on stderr.
+  Exit codes: 0 identical, 1 differences, 2 comparison failed."
         }
         _ => return None,
     })
@@ -92,11 +76,11 @@ fn render_history_restore_help(colorize: bool, full: bool) -> Option<String> {
             .mut_args(|arg| match arg.get_long() {
                 None | Some("config" | "profile" | "dashboard-uid" | "version"
                     | "if-current-version" | "prompt" | "dry-run" | "output-format"
-                    | "yes" | "help") => arg,
+                    | "yes" | "json" | "help") => arg,
                 _ => arg.hide(true),
             })
             .help_template("{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}")
-            .before_help("Examples:\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --dry-run --output-format json\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --prompt\n\nCheck currentVersion in the preview before restoring. A restore creates a new revision.")
+            .before_help("Examples:\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --output-format json\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --version 17 --if-current-version 20 --yes\n  grafana-util dashboard history restore --profile dev --dashboard-uid cpu-main --prompt\n\nCheck currentVersion in the preview before restoring. A restore creates a new revision.")
             .after_help("All options and examples:\n  grafana-util dashboard history restore --help-full");
     }
     let mut output = Vec::new();
@@ -150,34 +134,33 @@ fn render_dashboard_subcommand_help_text(
     if let Some(examples) = daily_examples(canonical_name).filter(|_| !full) {
         *subcommand = std::mem::take(subcommand)
             .mut_args(|arg| match arg.get_long() {
+                Some("profile") => arg.help("Use a saved Grafana connection."),
+                Some("url") => arg.help("Grafana URL (or set GRAFANA_URL)."),
+                Some("if-match") => arg.help(
+                    "Optional. Stop if the input or target changed since a non-interactive preview.",
+                ),
+                Some("interactive") if canonical_name == "import" => {
+                    arg.help("Choose dashboards to review. Use --dry-run with --overwrite to preview.")
+                }
+                Some("json") if canonical_name == "import" => arg
+                    .help_heading("Output Options")
+                    .help("Shortcut for --output-format json (preview only)."),
+                Some("json" | "output-format") => arg.help_heading("Output Options"),
                 None
                 | Some(
                     "config"
-                    | "profile"
-                    | "url"
                     | "output-dir"
                     | "dashboard-uid"
-                    | "share-externally"
-                    | "include-history"
-                    | "native"
                     | "overwrite"
                     | "dry-run"
-                    | "replace-existing"
-                    | "update-existing-only"
-                    | "if-match"
-                    | "backup-dir"
-                    | "map-datasource"
+                    | "yes"
+                    | "missing-only"
                     | "ignore-version"
-                    | "input-format"
-                    | "output-format"
-                    | "interactive"
                     | "help",
                 ) => arg,
                 _ => arg.hide(true),
             })
-            .help_template(
-                "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}",
-            )
+            .help_template(crate::cli_help::DAILY_HELP_TEMPLATE)
             .before_help(examples)
             .after_help(format!(
                 "All options and examples:\n  grafana-util dashboard {canonical_name} --help-full"

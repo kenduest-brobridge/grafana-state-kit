@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::common::{message, render_json_value, string_field, write_json_file, Result};
 
+use crate::access::recovery::{self, Recovery};
 use crate::access::render::{
     access_export_summary_line, access_import_summary_line, format_table, map_get_text,
     normalize_team_row, scalar_text, value_bool,
@@ -22,22 +23,24 @@ use crate::access::team_import_export_diff::{
 };
 use crate::access::team_runtime::{
     add_team_member_with_request, create_team_with_request, iter_teams_with_request,
-    list_team_members_with_request, lookup_team_by_name, normalize_access_identity,
-    remove_team_member_with_request, team_member_identity, team_member_is_admin,
-    update_team_members_with_request, user_id_from_record,
+    list_team_members_with_request, normalize_access_identity, remove_team_member_with_request,
+    team_member_identity, team_member_is_admin, update_team_members_with_request,
+    user_id_from_record,
 };
-use crate::access::user::lookup_org_user_by_identity;
+use crate::access::user::list_org_users_with_request;
 use crate::access::{
     TeamExportArgs, TeamImportArgs, ACCESS_EXPORT_KIND_TEAMS, ACCESS_EXPORT_METADATA_FILENAME,
     ACCESS_EXPORT_VERSION, ACCESS_TEAM_EXPORT_FILENAME,
 };
 
+#[derive(PartialEq)]
 struct ResolvedTeamMember {
     identity: String,
     email: String,
     user_id: String,
 }
 
+#[derive(PartialEq)]
 struct ResolvedTeamMemberships {
     members: Vec<String>,
     admins: Vec<String>,
@@ -75,14 +78,11 @@ fn attach_team_target(row: &mut Map<String, Value>, team: &Map<String, Value>) {
     }
 }
 
-fn resolve_team_memberships_for_bulk<F>(
-    request_json: &mut F,
+fn resolve_team_memberships_for_bulk(
+    users: &[Map<String, Value>],
     record_members: &[String],
     record_admins: &[String],
-) -> Result<ResolvedTeamMemberships>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
+) -> Result<ResolvedTeamMemberships> {
     let mut seen_email_keys = BTreeSet::new();
     let mut members = Vec::new();
     let mut admins = Vec::new();
@@ -93,14 +93,24 @@ where
         .map(|identity| (identity, true))
         .chain(record_members.iter().map(|identity| (identity, false)))
     {
-        let user = lookup_org_user_by_identity(&mut *request_json, identity)?;
-        let email = string_field(&user, "email", "");
+        let mut matches = users
+            .iter()
+            .filter(|user| recovery::members::org_identity_matches(user, identity));
+        let user = matches
+            .next()
+            .ok_or_else(|| message(format!("Grafana org user lookup did not find {identity}.")))?;
+        if matches.next().is_some() {
+            return Err(message(format!(
+                "Ambiguous team member identity: {identity}"
+            )));
+        }
+        let email = string_field(user, "email", "");
         if email.is_empty() {
             return Err(message(format!(
                 "Team member identity {identity} resolved without an email; Grafana bulk team membership updates require user emails."
             )));
         }
-        let user_id = user_id_from_record(&user);
+        let user_id = user_id_from_record(user);
         if user_id.is_empty() {
             return Err(message(format!(
                 "Team member lookup did not return an id: {}",
@@ -245,6 +255,82 @@ where
 {
     validate_team_import_dry_run_output(args)?;
     let records = load_team_import_records(&args.input_dir, ACCESS_EXPORT_KIND_TEAMS)?;
+    let mut memberships = Vec::with_capacity(records.len());
+    let mut resolved_ids = BTreeMap::new();
+    for record in &records {
+        if record.contains_key("recoveryTarget") && !args.replace_existing && !args.dry_run {
+            return Err(message(
+                "Use --overwrite with a team backup to verify the original target.",
+            ));
+        }
+        recovery::members::validate_roster(record, "members")?;
+        recovery::members::validate_roster(record, "admins")?;
+        let members = parse_access_identity_list(record.get("members").unwrap_or(&Value::Null));
+        let admins = parse_access_identity_list(record.get("admins").unwrap_or(&Value::Null));
+        if members.is_empty() && admins.is_empty() {
+            memberships.push(Ok(None));
+            continue;
+        }
+        let users = list_org_users_with_request(recovery::strict_read(&mut request_json))?;
+        match resolve_team_memberships_for_bulk(&users, &members, &admins) {
+            Ok(resolved) => {
+                for member in &resolved.merged {
+                    if record.contains_key("recoveryTarget")
+                        && record
+                            .get("memberUserIds")
+                            .and_then(|ids| ids.get(&member.identity))
+                            .and_then(Value::as_str)
+                            != Some(member.user_id.as_str())
+                    {
+                        return Err(message("Team backup member ID no longer matches."));
+                    }
+                    resolved_ids.insert(
+                        member.identity.clone(),
+                        (member.user_id.clone(), member.email.clone()),
+                    );
+                }
+                memberships.push(Ok(Some(resolved)));
+            }
+            Err(error) if args.dry_run => memberships.push(Err(error)),
+            Err(error) => return Err(error),
+        }
+    }
+    let mut targets = None;
+    let mut digest = None;
+    let mut org = String::new();
+    if args.replace_existing || !args.dry_run {
+        org = recovery::current_org(&mut request_json, &args.common)?;
+    }
+    if args.replace_existing {
+        let live = recovery::members::teams(
+            &mut recovery::strict_read(&mut request_json),
+            args,
+            &records,
+        )?;
+        digest = Some(
+            Recovery {
+                kind: ACCESS_EXPORT_KIND_TEAMS,
+                filename: ACCESS_TEAM_EXPORT_FILENAME,
+                scope: "access team",
+                url: &crate::access::build_auth_context(&args.common)?.url,
+                org: &org,
+                source: &args.input_dir,
+                destination: args.backup_dir.as_deref(),
+                expected: args.if_match.as_deref(),
+                preview: args.dry_run,
+                json: args.json,
+            }
+            .prepare(&records, &live, &serde_json::json!(resolved_ids))?,
+        );
+        targets = Some(live);
+    } else if !args.dry_run {
+        crate::common::report_import_target(
+            "access team",
+            &crate::access::build_auth_context(&args.common)?.url,
+            &org,
+            &format!("create-only input={}", records.len()),
+        );
+    }
     let mut created = 0usize;
     let mut updated = 0usize;
     let mut skipped = 0usize;
@@ -252,7 +338,7 @@ where
     let mut dry_run_rows: Vec<Map<String, Value>> = Vec::new();
     let is_dry_run_table_or_json = args.dry_run && (args.table || args.json);
 
-    for (index, record) in records.iter().enumerate() {
+    for (index, (record, membership)) in records.iter().zip(memberships).enumerate() {
         processed += 1;
         let team_name = string_field(record, "name", "");
         if team_name.is_empty() {
@@ -263,46 +349,56 @@ where
             )));
         }
 
-        let record_members =
-            parse_access_identity_list(record.get("members").unwrap_or(&Value::Null));
-        let record_admins =
-            parse_access_identity_list(record.get("admins").unwrap_or(&Value::Null));
-        let has_membership_payload = !(record_members.is_empty() && record_admins.is_empty());
-        let resolved_memberships = if has_membership_payload {
-            match resolve_team_memberships_for_bulk(
-                &mut request_json,
-                &record_members,
-                &record_admins,
-            ) {
-                Ok(resolved) => Some(resolved),
-                Err(error) if args.dry_run => {
-                    let detail = error.to_string();
-                    if is_dry_run_table_or_json {
-                        let mut row = build_team_import_dry_run_row(
-                            index + 1,
-                            &team_name,
-                            "blocked",
-                            &detail,
-                        );
-                        mark_team_import_row_blocked(&mut row, &detail);
-                        dry_run_rows.push(row);
-                    } else {
-                        println!("Blocked team {} import: {}", team_name, detail);
-                    }
-                    updated += 1;
-                    continue;
+        let resolved_memberships = match membership {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                let detail = error.to_string();
+                if is_dry_run_table_or_json {
+                    let mut row =
+                        build_team_import_dry_run_row(index + 1, &team_name, "blocked", &detail);
+                    mark_team_import_row_blocked(&mut row, &detail);
+                    dry_run_rows.push(row);
+                } else {
+                    println!("Blocked team {} import: {}", team_name, detail);
                 }
-                Err(error) => return Err(error),
+                updated += 1;
+                continue;
             }
-        } else {
-            None
         };
+        let has_membership_payload = resolved_memberships.is_some();
         let target_keys = resolved_memberships
             .as_ref()
             .map(|resolved| resolved.target_keys.clone())
             .unwrap_or_default();
 
-        let existing = lookup_team_by_name(&mut request_json, &team_name).ok();
+        let existing = if let Some(live) = &targets {
+            live[index].clone()
+        } else {
+            iter_teams_with_request(recovery::strict_read(&mut request_json), Some(&team_name))?
+                .into_iter()
+                .find(|team| string_field(team, "name", "") == team_name)
+        };
+
+        if args.replace_existing && !args.dry_run {
+            recovery::ensure_unchanged(
+                &org,
+                &recovery::current_org(&mut request_json, &args.common)?,
+            )?;
+            if let Some(resolved) = &resolved_memberships {
+                let fresh = resolve_team_memberships_for_bulk(
+                    &list_org_users_with_request(recovery::strict_read(&mut request_json))?,
+                    &parse_access_identity_list(record.get("members").unwrap_or(&Value::Null)),
+                    &parse_access_identity_list(record.get("admins").unwrap_or(&Value::Null)),
+                )?;
+                recovery::ensure_unchanged(resolved, &fresh)?;
+            }
+            let current = recovery::members::teams(
+                &mut recovery::strict_read(&mut request_json),
+                args,
+                std::slice::from_ref(record),
+            )?;
+            recovery::ensure_unchanged(&existing, &current[0])?;
+        }
 
         let existing_team_id = existing.as_ref().and_then(|team| {
             let team_id = scalar_text(team.get("teamId"));
@@ -364,6 +460,7 @@ where
                 continue;
             }
 
+            crate::common::begin_creation("access-team", &org, &format!("row:{}", index + 1))?;
             let created_team = create_team_with_request(
                 &mut request_json,
                 &Value::Object(Map::from_iter([
@@ -389,10 +486,17 @@ where
                 )));
             }
 
+            recovery::created("access-team", &org, &team_id)?;
             if let Some(resolved) = resolved_memberships {
-                // Add every referenced user first so the later bulk membership
-                // update only has to flip admin-state, not create missing edges.
+                // Grafana can automatically add the creator as a team admin.
+                let existing_ids = list_team_members_with_request(&mut request_json, &team_id)?
+                    .iter()
+                    .map(user_id_from_record)
+                    .collect::<BTreeSet<_>>();
                 for member in resolved.merged.iter() {
+                    if existing_ids.contains(&member.user_id) {
+                        continue;
+                    }
                     add_team_member_with_request(&mut request_json, &team_id, &member.user_id)?;
                 }
 
@@ -419,7 +523,7 @@ where
                     index + 1,
                     &team_name,
                     "skip",
-                    "existing and --replace-existing was not set.",
+                    "existing and --overwrite was not set.",
                 );
                 if let Some(team) = existing.as_ref() {
                     attach_team_target(&mut row, team);
@@ -438,19 +542,12 @@ where
             .unwrap_or(false);
 
         let mut existing_members = BTreeMap::<String, (String, bool, String)>::new();
-        for member in list_team_members_with_request(&mut request_json, &team_id)? {
-            let identity = team_member_identity(&member);
-            if identity.is_empty() {
-                continue;
-            }
-            existing_members.insert(
-                normalize_access_identity(&identity),
-                (
-                    identity,
-                    team_member_is_admin(&member),
-                    scalar_text(member.get("userId")),
-                ),
-            );
+        let team = existing.as_ref().expect("matched team");
+        let admins = parse_access_identity_list(&team["admins"]);
+        for identity in parse_access_identity_list(&team["members"]) {
+            let id = scalar_text(team["memberUserIds"].get(&identity));
+            let admin = admins.contains(&identity);
+            existing_members.insert(normalize_access_identity(&identity), (identity, admin, id));
         }
 
         let remove_keys: Vec<String> = existing_members
@@ -458,7 +555,7 @@ where
             .filter(|identity| !target_keys.contains(*identity))
             .cloned()
             .collect();
-        if !remove_keys.is_empty() && !args.yes {
+        if !args.dry_run && !remove_keys.is_empty() && !args.yes {
             return Err(message(format!(
                 "Team import would remove team memberships for {}. Add --yes to confirm.",
                 team_name
@@ -512,6 +609,21 @@ where
                 }
             }
 
+            // Compare the post-add/remove state before replacing member roles.
+            // Retained members keep their previous role and new members start as viewers.
+            let current =
+                list_team_members_with_request(recovery::strict_read(&mut request_json), &team_id)?;
+            recovery::ensure_unchanged(existing_members.len(), current.len())?;
+            for member in current {
+                let identity = normalize_access_identity(&team_member_identity(&member));
+                let expected = existing_members
+                    .remove(&identity)
+                    .map(|(_, admin, id)| (admin, id));
+                recovery::ensure_unchanged(
+                    expected,
+                    Some((team_member_is_admin(&member), user_id_from_record(&member))),
+                )?;
+            }
             let _ = update_team_members_with_request(
                 &mut request_json,
                 &team_id,
@@ -592,13 +704,16 @@ where
         if args.json {
             print!(
                 "{}",
-                render_json_value(&build_team_import_dry_run_document(
-                    &dry_run_rows,
-                    processed,
-                    created,
-                    updated,
-                    skipped,
-                    &args.input_dir,
+                render_json_value(&recovery::preview(
+                    build_team_import_dry_run_document(
+                        &dry_run_rows,
+                        processed,
+                        created,
+                        updated,
+                        skipped,
+                        &args.input_dir,
+                    ),
+                    digest
                 ))?
             );
             return Ok(0);

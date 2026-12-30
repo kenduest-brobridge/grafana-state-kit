@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
+use crate::access::recovery::{self, Recovery};
 use crate::access::render::{
     access_import_summary_line, bool_label, format_table, map_get_text, normalize_org_role,
     scalar_text, value_bool,
@@ -23,8 +24,7 @@ use crate::common::{
 
 use super::super::{
     build_access_import_dry_run_row, build_access_import_dry_run_rows, build_auth_context,
-    build_user_import_dry_run_document, create_user_with_request, list_user_teams_with_request,
-    lookup_global_user_by_identity, lookup_org_user_by_identity, normalize_access_identity,
+    build_user_import_dry_run_document, create_user_with_request, normalize_access_identity,
     parse_access_identity_list, request_object, request_object_list_field,
     update_user_org_role_with_request, update_user_permissions_with_request,
     update_user_with_request, user_id_json_value, validate_user_import_dry_run_output, Scope,
@@ -270,9 +270,69 @@ pub(crate) fn import_users_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let _auth_mode = build_auth_context(&args.common)?.auth_mode;
+    let context = build_auth_context(&args.common)?;
     validate_user_import_dry_run_output(args)?;
     let records = load_access_import_records(&args.input_dir, ACCESS_EXPORT_KIND_USERS)?;
+    let mut targets = recovery::members::users(
+        &mut recovery::strict_read(&mut request_json),
+        args,
+        &records,
+    )?;
+    let mut resolved_teams = std::collections::BTreeMap::new();
+    let mut digest = None;
+    let mut org = String::new();
+    if args.replace_existing {
+        org = recovery::current_org(&mut request_json, &args.common)?;
+        if args.scope == Scope::Org {
+            for (record, target) in records.iter().zip(&targets) {
+                let Some(target) = target else { continue };
+                for name in parse_access_identity_list(record.get("teams").unwrap_or(&Value::Null))
+                {
+                    let old_id = target.get("teamIds").and_then(|ids| ids.get(&name));
+                    let id = if let Some(id) = old_id {
+                        scalar_text(Some(id))
+                    } else {
+                        let team = lookup_team_with_request(
+                            recovery::strict_read(&mut request_json),
+                            &name,
+                        )?;
+                        scalar_text(team.get("id"))
+                    };
+                    if id.is_empty()
+                        || (record.contains_key("recoveryTarget")
+                            && record
+                                .get("teamIds")
+                                .and_then(|ids| ids.get(&name))
+                                .and_then(Value::as_str)
+                                != Some(id.as_str()))
+                    {
+                        return Err(message(
+                            "Missing or changed user team ID. Review the team before import.",
+                        ));
+                    }
+                    resolved_teams.insert(name, id);
+                }
+            }
+        }
+        digest = Some(
+            Recovery {
+                kind: ACCESS_EXPORT_KIND_USERS,
+                filename: ACCESS_USER_EXPORT_FILENAME,
+                scope: match args.scope {
+                    Scope::Global => "access user global",
+                    Scope::Org => "access user org",
+                },
+                url: &context.url,
+                org: &org,
+                source: &args.input_dir,
+                destination: args.backup_dir.as_deref(),
+                expected: args.if_match.as_deref(),
+                preview: args.dry_run,
+                json: args.json,
+            }
+            .prepare(&records, &targets, &serde_json::json!(resolved_teams))?,
+        );
+    }
 
     let mut created = 0usize;
     let mut updated = 0usize;
@@ -298,30 +358,41 @@ where
             )));
         }
 
-        // Scope controls both lookup shape and what mutations are legal later.
-        let existing = match args.scope {
-            Scope::Global => lookup_global_user_by_identity(
-                &mut request_json,
-                if !login.is_empty() {
-                    Some(&login)
-                } else {
-                    None
-                },
-                if !email.is_empty() {
-                    Some(&email)
-                } else {
-                    None
-                },
-            )
-            .ok(),
-            Scope::Org => lookup_org_user_by_identity(
-                &mut request_json,
-                if !login.is_empty() { &login } else { &email },
-            )
-            .ok(),
-        };
+        let existing = targets[index].take();
 
         let target_teams = parse_access_identity_list(record.get("teams").unwrap_or(&Value::Null));
+
+        if args.replace_existing && !args.dry_run {
+            recovery::ensure_unchanged(
+                &org,
+                &recovery::current_org(&mut request_json, &args.common)?,
+            )?;
+            if args.scope == Scope::Org {
+                for name in &target_teams {
+                    if existing
+                        .as_ref()
+                        .and_then(|user| user.get("teamIds"))
+                        .and_then(|ids| ids.get(name))
+                        .is_none()
+                    {
+                        let team = lookup_team_with_request(
+                            recovery::strict_read(&mut request_json),
+                            name,
+                        )?;
+                        recovery::ensure_unchanged(
+                            resolved_teams.get(name),
+                            Some(&scalar_text(team.get("id"))),
+                        )?;
+                    }
+                }
+            }
+            let current = recovery::members::users(
+                &mut recovery::strict_read(&mut request_json),
+                args,
+                std::slice::from_ref(record),
+            )?;
+            recovery::ensure_unchanged(&existing, &current[0])?;
+        }
 
         if existing.is_none() {
             if !args.replace_existing {
@@ -331,7 +402,7 @@ where
                         index + 1,
                         &identity,
                         "skip",
-                        "missing and --replace-existing was not set.",
+                        "missing and --overwrite was not set.",
                     ));
                 } else {
                     println!("Skipped user {} ({})", identity, index + 1);
@@ -377,27 +448,27 @@ where
                     ),
                     ("password".to_string(), Value::String(password)),
                 ]);
+                crate::common::begin_creation("access-user", &org, &format!("row:{}", index + 1))?;
                 let created_user =
                     create_user_with_request(&mut request_json, &Value::Object(payload))?;
                 let user_id = scalar_text(created_user.get("id"));
-                if !user_id.is_empty() {
-                    if let Some(org_role) = record.get("orgRole") {
-                        let normalized_role = normalize_org_role(Some(org_role));
-                        if !normalized_role.is_empty() {
-                            let _ = update_user_org_role_with_request(
-                                &mut request_json,
-                                &user_id,
-                                &normalized_role,
-                            )?;
-                        }
-                    }
-                    if let Some(is_admin) = value_bool(record.get("grafanaAdmin")) {
-                        let _ = update_user_permissions_with_request(
+                recovery::created("access-user", &org, &user_id)?;
+                if let Some(org_role) = record.get("orgRole") {
+                    let normalized_role = normalize_org_role(Some(org_role));
+                    if !normalized_role.is_empty() {
+                        let _ = update_user_org_role_with_request(
                             &mut request_json,
                             &user_id,
-                            is_admin,
+                            &normalized_role,
                         )?;
                     }
+                }
+                if let Some(is_admin) = value_bool(record.get("grafanaAdmin")) {
+                    let _ = update_user_permissions_with_request(
+                        &mut request_json,
+                        &user_id,
+                        is_admin,
+                    )?;
                 }
                 println!("Created user {}", identity);
                 created += 1;
@@ -413,7 +484,7 @@ where
                     index + 1,
                     &identity,
                     "skip",
-                    "existing and --replace-existing was not set.",
+                    "existing and --overwrite was not set.",
                 ));
             } else {
                 println!("Skipped existing user {} ({})", identity, index + 1);
@@ -439,21 +510,19 @@ where
 
         let mut current_members = std::collections::BTreeMap::<String, (String, String)>::new();
         let mut remove_keys: Vec<String> = Vec::new();
-        if args.scope != Scope::Global && !target_teams.is_empty() {
+        let sync_teams = args.scope == Scope::Org
+            && (!target_teams.is_empty()
+                || record
+                    .get("restoreTeamMemberships")
+                    .and_then(Value::as_bool)
+                    == Some(true));
+        if sync_teams {
             // Only org-scoped imports reconcile team memberships because global
             // user records do not have enough org context to remove safely.
-            current_members = list_user_teams_with_request(&mut request_json, &user_id)?
-                .into_iter()
-                .filter_map(|team| {
-                    let name = string_field(&team, "name", "");
-                    if name.is_empty() {
-                        None
-                    } else {
-                        let id = scalar_text(team.get("id"));
-                        Some((normalize_access_identity(&name), (name, id)))
-                    }
-                })
-                .collect::<std::collections::BTreeMap<String, (String, String)>>();
+            for name in parse_access_identity_list(&existing["teams"]) {
+                let id = scalar_text(existing["teamIds"].get(&name));
+                current_members.insert(normalize_access_identity(&name), (name, id));
+            }
             let desired_keys = target_teams
                 .iter()
                 .map(|value| normalize_access_identity(value))
@@ -463,7 +532,7 @@ where
                 .filter(|entry| !desired_keys.contains(*entry))
                 .cloned()
                 .collect();
-            if !remove_keys.is_empty() && !args.yes {
+            if !args.dry_run && !remove_keys.is_empty() && !args.yes {
                 return Err(message(format!(
                     "User import would remove team memberships for {}. Add --yes to confirm.",
                     identity
@@ -479,7 +548,6 @@ where
             value_bool(existing.get("isExternallySynced")).unwrap_or(false);
         let existing_admin_externally_synced =
             value_bool(existing.get("isGrafanaAdminExternallySynced")).unwrap_or(false);
-        let desired_name = string_field(record, "name", "");
         let resolved_login = if login.is_empty() {
             existing_login.clone()
         } else {
@@ -490,14 +558,22 @@ where
         } else {
             email.clone()
         };
-        let resolved_name = if desired_name.is_empty() {
-            existing_name.clone()
-        } else {
-            desired_name
-        };
+        let resolved_name = recovery::members::profile_name(record, &existing_name);
         let profile_changed = resolved_login != existing_login
             || resolved_email != existing_email
             || resolved_name != existing_name;
+        let mut expected = existing.clone();
+        let check_after_write = |request: &mut F, expected: &Map<String, Value>| -> Result<()> {
+            if expected == &existing {
+                return Ok(());
+            }
+            let current = recovery::members::users(
+                &mut recovery::strict_read(request),
+                args,
+                std::slice::from_ref(record),
+            )?;
+            recovery::ensure_unchanged(Some(expected), current[0].as_ref())
+        };
         if profile_changed {
             // Apply profile changes before role/admin/team reconciliation so
             // later operator output refers to the same resolved identity.
@@ -537,6 +613,7 @@ where
                     println!("Would update user {} profile", identity);
                 }
             } else {
+                expected.extend(profile_payload.clone());
                 let _ = update_user_with_request(
                     &mut request_json,
                     &user_id,
@@ -592,11 +669,16 @@ where
                     );
                 }
             } else {
+                check_after_write(&mut request_json, &expected)?;
                 let _ = update_user_org_role_with_request(
                     &mut request_json,
                     &user_id,
                     &desired_org_role,
                 )?;
+                expected.insert("orgRole".into(), Value::String(desired_org_role.clone()));
+                if expected.contains_key("role") {
+                    expected.insert("role".into(), Value::String(desired_org_role));
+                }
             }
         }
 
@@ -639,24 +721,34 @@ where
                     );
                 }
             } else {
+                check_after_write(&mut request_json, &expected)?;
                 let _ = update_user_permissions_with_request(
                     &mut request_json,
                     &user_id,
                     desired_admin.unwrap_or(false),
                 )?;
+                for key in ["isAdmin", "isGrafanaAdmin", "grafanaAdmin"] {
+                    if expected.contains_key(key) {
+                        expected.insert(key.into(), Value::Bool(desired_admin.unwrap_or(false)));
+                    }
+                }
             }
         }
 
-        if args.scope != Scope::Global && !target_teams.is_empty() {
+        if sync_teams {
             // Add missing memberships first, then remove stale ones once the
             // operator has explicitly acknowledged destructive sync with `--yes`.
+            if !args.dry_run {
+                check_after_write(&mut request_json, &expected)?;
+            }
             for target in &target_teams {
                 let key = normalize_access_identity(target);
                 if current_members.contains_key(&key) {
                     continue;
                 }
-                let team = lookup_team_with_request(&mut request_json, target)?;
-                let team_id = scalar_text(team.get("id"));
+                let team_id = resolved_teams
+                    .get(target)
+                    .ok_or_else(|| message("Missing reviewed team ID."))?;
                 if args.dry_run {
                     if is_dry_run_table_or_json {
                         let mut row = build_access_import_dry_run_row(
@@ -671,7 +763,7 @@ where
                         println!("Would add user {} to team {}", identity, target);
                     }
                 } else {
-                    add_team_member_for_user_with_request(&mut request_json, &team_id, &user_id)?;
+                    add_team_member_for_user_with_request(&mut request_json, team_id, &user_id)?;
                 }
             }
 
@@ -733,13 +825,16 @@ where
         } else if args.json {
             print!(
                 "{}",
-                render_json_value(&build_user_import_dry_run_document(
-                    &dry_run_rows,
-                    processed,
-                    created,
-                    updated,
-                    skipped,
-                    &args.input_dir,
+                render_json_value(&recovery::preview(
+                    build_user_import_dry_run_document(
+                        &dry_run_rows,
+                        processed,
+                        created,
+                        updated,
+                        skipped,
+                        &args.input_dir,
+                    ),
+                    digest
                 ))?
             );
             return Ok(0);

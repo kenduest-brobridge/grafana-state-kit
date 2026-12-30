@@ -37,7 +37,24 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
             args.command_kind = Some(AlertCommandKind::Import);
             args.input_dir = inner.input_dir.or(inner.path);
             args.replace_existing = inner.replace_existing;
-            args.dry_run = inner.dry_run;
+            args.missing_only = inner.missing_only;
+            args.dry_run = inner.dry_run || !(inner.yes || inner.replace_existing);
+            args.backup_dir = inner.backup_dir;
+            args.if_match = inner.if_match;
+            args.json = inner.json || inner.output_format == Some(AlertCommandOutputFormat::Json);
+            args.command_output = inner.output_format;
+            args.dashboard_uid_map = inner.dashboard_uid_map;
+            args.panel_id_map = inner.panel_id_map;
+            args
+        }
+        Some(AlertGroupCommand::Restore(inner)) => {
+            let mut args = cli_args_from_common(inner.common);
+            args.command_kind = Some(AlertCommandKind::Restore);
+            args.input_dir = Some(inner.path);
+            args.replace_existing = true;
+            args.dry_run = !inner.yes;
+            args.backup_dir = inner.backup_dir;
+            args.if_match = inner.if_match;
             args.json = inner.json || inner.output_format == Some(AlertCommandOutputFormat::Json);
             args.dashboard_uid_map = inner.dashboard_uid_map;
             args.panel_id_map = inner.panel_id_map;
@@ -247,13 +264,16 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
                 prompt_password: legacy.common.prompt_password,
                 prompt_token: legacy.common.prompt_token,
                 output_dir: legacy.output_dir,
+                dry_run: legacy.input_dir.is_some() || legacy.dry_run,
+                replace_existing: legacy.input_dir.is_some() && legacy.overwrite,
                 input_dir: legacy.input_dir,
                 diff_dir: legacy.diff_dir,
                 timeout: legacy.common.timeout,
                 flat: legacy.flat,
                 overwrite: legacy.overwrite,
-                replace_existing: legacy.replace_existing,
-                dry_run: legacy.dry_run,
+                missing_only: false,
+                backup_dir: None,
+                if_match: None,
                 dashboard_uid_map: legacy.dashboard_uid_map,
                 panel_id_map: legacy.panel_id_map,
                 verify_ssl: legacy.common.verify_ssl,

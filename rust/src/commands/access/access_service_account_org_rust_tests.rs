@@ -186,6 +186,8 @@ fn service_account_import_rejects_kind_mismatch_and_future_version_bundle_contra
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
         table: false,
         json: false,
@@ -252,6 +254,8 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
                     run_id: None,
                     scope: Scope::Global,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     table: false,
                     json: false,
@@ -270,6 +274,8 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
                     run: None,
                     run_id: None,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     table: false,
                     json: false,
@@ -282,12 +288,15 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
             "org" => import_orgs_with_request(
                 |_method, _path, _params, _payload| Ok(None),
                 &OrgImportArgs {
+                    json: false,
                     common: make_basic_common_no_org_id(),
                     input_dir: temp_dir.path().to_path_buf(),
                     local: false,
                     run: None,
                     run_id: None,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     yes: false,
                 },
@@ -303,6 +312,8 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
                     run: None,
                     run_id: None,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     table: false,
                     json: false,
@@ -338,6 +349,8 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
                     run_id: None,
                     scope: Scope::Global,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     table: false,
                     json: false,
@@ -356,6 +369,8 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
                     run: None,
                     run_id: None,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     table: false,
                     json: false,
@@ -368,12 +383,15 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
             "org" => import_orgs_with_request(
                 |_method, _path, _params, _payload| Ok(None),
                 &OrgImportArgs {
+                    json: false,
                     common: make_basic_common_no_org_id(),
                     input_dir: temp_dir.path().to_path_buf(),
                     local: false,
                     run: None,
                     run_id: None,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     yes: false,
                 },
@@ -389,6 +407,8 @@ fn access_import_rejects_kind_mismatch_and_future_version_from_shared_fixture() 
                     run: None,
                     run_id: None,
                     replace_existing: true,
+                    if_match: None,
+                    backup_dir: None,
                     dry_run: true,
                     table: false,
                     json: false,
@@ -419,6 +439,7 @@ fn service_account_import_rejects_structured_output_without_dry_run() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = ServiceAccountImportArgs {
         common: make_token_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -426,6 +447,8 @@ fn service_account_import_rejects_structured_output_without_dry_run() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: true,
@@ -457,6 +480,7 @@ fn service_account_import_with_request_creates_missing_when_replace_existing_is_
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = ServiceAccountImportArgs {
         common: make_token_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -464,6 +488,8 @@ fn service_account_import_with_request_creates_missing_when_replace_existing_is_
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -480,6 +506,7 @@ fn service_account_import_with_request_creates_missing_when_replace_existing_is_
                 payload.cloned(),
             ));
             match path {
+                "/api/org" => Ok(Some(json!({"id": 1}))),
                 "/api/serviceaccounts/search" => Ok(Some(json!({"serviceAccounts": []}))),
                 "/api/serviceaccounts" if method == Method::POST => Ok(Some(json!({
                     "id": 7,
@@ -497,6 +524,7 @@ fn service_account_import_with_request_creates_missing_when_replace_existing_is_
     );
 
     assert!(result.is_ok());
+    assert!(!backup_root.path().join("backup").exists());
     let create_call = calls
         .iter()
         .find(|(method, path, _, _)| method == "POST" && path == "/api/serviceaccounts")
@@ -525,6 +553,7 @@ fn service_account_import_with_request_updates_existing() {
         .unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = ServiceAccountImportArgs {
         common: make_token_common(),
         input_dir: temp_dir.path().to_path_buf(),
@@ -532,6 +561,8 @@ fn service_account_import_with_request_updates_existing() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
         table: false,
         json: false,
@@ -548,9 +579,10 @@ fn service_account_import_with_request_updates_existing() {
                 payload.cloned(),
             ));
             match path {
+                "/api/org" => Ok(Some(json!({"id": 1}))),
                 "/api/serviceaccounts/search" => Ok(Some(json!({
                     "serviceAccounts": [
-                        {"id": 4, "name": "svc", "login": "sa-svc", "role": "Viewer", "isDisabled": false, "tokens": 0, "orgId": 1}
+                        {"id": 4, "name": "svc", "login": "sa-svc", "role": "Viewer", "isDisabled": false, "tokens": 0, "orgId": 1, "token":"omit-me"}
                     ]
                 }))),
                 "/api/serviceaccounts/4" if method == Method::PATCH => Ok(Some(json!({
@@ -562,9 +594,40 @@ fn service_account_import_with_request_updates_existing() {
         &args,
     );
     assert!(result.is_ok());
+    let backup = backup_root.path().join("backup/service-accounts.json");
+    let raw = fs::read_to_string(backup).unwrap();
+    assert!(!raw.contains("omit-me"));
+    let prior: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(prior["records"][0]["role"], "Viewer");
+    assert_eq!(prior["records"][0]["disabled"], "false");
     assert!(calls
         .iter()
         .any(|(method, path, _, _)| method == "PATCH" && path == "/api/serviceaccounts/4"));
+
+    // The same name can now refer to a different account after preflight.
+    let mut id = 4;
+    let retry = ServiceAccountImportArgs {
+        backup_dir: Some(backup_root.path().join("retry")),
+        ..args
+    };
+    let error = import_service_accounts_with_request(
+        |method, path, _, _| {
+            assert_eq!(method, Method::GET);
+            match path {
+                "/api/org" => Ok(Some(json!({"id": 1}))),
+                "/api/serviceaccounts/search" => {
+                    let account =
+                        json!({"id": id, "name":"svc", "role":"Viewer", "isDisabled":false});
+                    id += 1;
+                    Ok(Some(json!({"serviceAccounts":[account]})))
+                }
+                _ => panic!("unexpected path {path}"),
+            }
+        },
+        &retry,
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("changed after preflight"));
 }
 
 #[test]

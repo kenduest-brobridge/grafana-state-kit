@@ -100,7 +100,10 @@ fn org_import_rejects_kind_mismatch_and_future_version_bundle_contract() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
+        json: false,
         yes: false,
     };
     let error =
@@ -149,7 +152,10 @@ fn org_import_dry_run_new_org_does_not_fetch_source_org_users() {
             run: None,
             run_id: None,
             replace_existing: true,
+            if_match: None,
+            backup_dir: None,
             dry_run: true,
+            json: true,
             yes: false,
         };
         let mut calls = Vec::new();
@@ -202,7 +208,10 @@ fn org_import_with_request_dry_run_reports_user_role_update_without_mutating() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: None,
         dry_run: true,
+        json: true,
         yes: true,
     };
     let mut calls = Vec::new();
@@ -260,6 +269,7 @@ fn org_import_with_request_blocks_externally_synced_org_user_role_update_before_
         serde_json::to_string_pretty(&bundle).unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = OrgImportArgs {
         common: make_basic_common_no_org_id(),
         input_dir: input_dir.clone(),
@@ -267,7 +277,10 @@ fn org_import_with_request_blocks_externally_synced_org_user_role_update_before_
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
+        json: false,
         yes: true,
     };
     let mut calls = Vec::new();
@@ -327,6 +340,7 @@ fn org_import_with_request_adds_missing_org_user_to_existing_org() {
         serde_json::to_string_pretty(&bundle).unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = OrgImportArgs {
         common: make_basic_common_no_org_id(),
         input_dir: input_dir.clone(),
@@ -334,7 +348,10 @@ fn org_import_with_request_adds_missing_org_user_to_existing_org() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
+        json: false,
         yes: true,
     };
     let mut calls = Vec::new();
@@ -395,6 +412,7 @@ fn org_import_with_request_updates_existing_org_users() {
         serde_json::to_string_pretty(&bundle).unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = OrgImportArgs {
         common: make_basic_common_no_org_id(),
         input_dir: input_dir.clone(),
@@ -402,7 +420,10 @@ fn org_import_with_request_updates_existing_org_users() {
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
+        json: false,
         yes: true,
     };
     let mut calls = Vec::new();
@@ -452,6 +473,7 @@ fn org_import_with_request_creates_missing_org_and_users_when_replace_existing_i
         serde_json::to_string_pretty(&bundle).unwrap(),
     )
     .unwrap();
+    let backup_root = tempdir().unwrap();
     let args = OrgImportArgs {
         common: make_basic_common_no_org_id(),
         input_dir: input_dir.clone(),
@@ -459,7 +481,10 @@ fn org_import_with_request_creates_missing_org_and_users_when_replace_existing_i
         run: None,
         run_id: None,
         replace_existing: true,
+        if_match: None,
+        backup_dir: Some(backup_root.path().join("backup")),
         dry_run: false,
+        json: false,
         yes: true,
     };
     let mut calls = Vec::new();

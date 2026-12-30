@@ -78,9 +78,12 @@ fn wrap_dashboard_root(command: DashboardRootCommand) -> DashboardCommand {
         DashboardRootCommand::Restore(restore) => {
             let mut args = crate::dashboard::ImportArgs::for_source(restore.common, restore.path);
             args.update_existing_only = true;
+            args.yes = restore.yes;
             args.dry_run = !restore.yes;
-            args.table = args.dry_run && !restore.json;
-            args.json = restore.json;
+            args.table = args.dry_run
+                && !restore.json
+                && matches!(restore.output_format.as_deref(), None | Some("table"));
+            args.json = restore.json || restore.output_format.as_deref() == Some("json");
             args.org_id = restore.org_id;
             args.use_export_org = restore.use_export_org;
             if restore.resource_namespace.is_some() {
@@ -114,6 +117,56 @@ fn wrap_dashboard_root(command: DashboardRootCommand) -> DashboardCommand {
 
 #[cfg(test)]
 #[test]
+fn dashboard_import_and_history_restore_require_explicit_writes() {
+    use clap::Parser;
+    for prefix in [
+        vec!["import", "./input"],
+        vec!["import", "./input", "--interactive"],
+        vec!["history", "restore", "--dashboard-uid", "cpu", "--prompt"],
+    ] {
+        let parse = |flags: &[&str]| {
+            CliArgs::try_parse_from(
+                ["grafana-util", "dashboard"]
+                    .into_iter()
+                    .chain(prefix.iter().chain(flags).copied()),
+            )
+        };
+        assert!(parse(&["--dry-run", "--yes"]).is_err());
+        for (flags, preview) in [
+            (vec![], true),
+            (vec!["--dry-run"], true),
+            (vec!["--json"], true),
+            (vec!["--output-format", "json"], true),
+            (vec!["--yes"], false),
+        ] {
+            let DomainInvocation::Dashboard(invocation) = route_cli_args(parse(&flags).unwrap())
+            else {
+                panic!()
+            };
+            let normalized = crate::dashboard::normalize_dashboard_cli_args(invocation);
+            let (dry_run, json) = match normalized.command {
+                DashboardCommand::Import(args) => (args.dry_run, args.json),
+                DashboardCommand::History(history) => {
+                    let crate::dashboard::DashboardHistorySubcommand::Restore(args) =
+                        history.command
+                    else {
+                        panic!()
+                    };
+                    (
+                        args.dry_run,
+                        args.output_format == crate::dashboard::HistoryOutputFormat::Json,
+                    )
+                }
+                _ => panic!(),
+            };
+            assert_eq!(dry_run, preview);
+            assert_eq!(json, flags.contains(&"--json") || flags.contains(&"json"));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn dashboard_restore_is_preview_first_and_never_enables_creation() {
     use clap::Parser;
     let parse = |args: &[&str]| {
@@ -126,6 +179,9 @@ fn dashboard_restore_is_preview_first_and_never_enables_creation() {
     for (extra, preview) in [
         (vec![], true),
         (vec!["--json", "--dry-run"], true),
+        (vec!["--output-format", "json"], true),
+        (vec!["--output-format", "text"], true),
+        (vec!["--output-format", "table"], true),
         (vec!["--resource-namespace", "team"], true),
         (vec!["--yes", "--backup-dir", "./current"], false),
     ] {
@@ -139,7 +195,11 @@ fn dashboard_restore_is_preview_first_and_never_enables_creation() {
         };
         assert!(args.update_existing_only && !args.replace_existing && !args.create_missing_orgs);
         assert_eq!(args.dry_run, preview);
-        assert_eq!(args.table, preview && !args.json);
+        assert_eq!(args.table, preview && !args.json && !argv.contains(&"text"));
+        assert_eq!(
+            args.json,
+            argv.contains(&"--json") || argv.contains(&"json")
+        );
         assert_eq!(
             args.input_format == crate::dashboard::DashboardImportInputFormat::ResourceV2,
             argv.contains(&"--resource-namespace")
@@ -150,7 +210,8 @@ fn dashboard_restore_is_preview_first_and_never_enables_creation() {
     for flags in [
         vec!["--yes", "--dry-run"],
         vec!["--yes", "--json"],
-        vec!["--replace-existing"],
+        vec!["--json", "--output-format", "text"],
+        vec!["--overwrite"],
         vec!["--create-missing-orgs"],
         vec!["--use-export-org", "--org-id", "1"],
     ] {

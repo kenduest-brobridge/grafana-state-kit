@@ -213,9 +213,15 @@ fn clone_folder_blocks_target_folder_parent_mismatch() {
 
 #[test]
 fn clone_folder_apply_creates_folder_then_imports_cloned_dashboard() {
+    check_clone_folder_apply(false);
+    check_clone_folder_apply(true);
+}
+
+fn check_clone_folder_apply(overwrite: bool) {
     let mut args = clone_folder_args();
     args.dry_run = false;
-    args.yes = true;
+    args.yes = !overwrite;
+    args.replace_existing = overwrite;
 
     let requests = Arc::new(Mutex::new(Vec::<String>::new()));
     let payloads = Arc::new(Mutex::new(Vec::<Value>::new()));
@@ -285,7 +291,17 @@ fn clone_folder_apply_creates_folder_then_imports_cloned_dashboard() {
     assert_eq!(payloads[1]["dashboard"]["uid"], "cpu-main-copy");
     assert_eq!(payloads[1]["dashboard"]["title"], "CPU Main");
     assert_eq!(payloads[1]["folderUid"], "staging-infra");
-    assert_eq!(payloads[1]["overwrite"], false);
+    assert_eq!(payloads[1]["overwrite"], overwrite);
+}
+
+#[test]
+fn clone_folder_overwrite_rejects_preview_output_without_dry_run() {
+    let mut args = clone_folder_args();
+    args.replace_existing = true;
+    args.dry_run = false;
+    args.json = true;
+    let error = run_clone_folder_with_request(|_, _, _, _| unreachable!(), &args).unwrap_err();
+    assert!(error.to_string().contains("--dry-run"));
 }
 
 #[test]

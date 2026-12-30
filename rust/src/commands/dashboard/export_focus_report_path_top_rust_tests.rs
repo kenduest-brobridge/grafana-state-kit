@@ -696,7 +696,8 @@ fn portable_v2_export_round_trip_prepares_destination_create_and_update_requests
                 "resource-v2",
                 "--resource-namespace",
                 "target-namespace",
-                "--replace-existing",
+                "--overwrite",
+                "--yes",
             ])
             .command
             {

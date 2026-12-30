@@ -208,11 +208,22 @@ pub fn normalize_dashboard_cli_args(mut args: DashboardCliArgs) -> DashboardCliA
             &mut list_args.yaml,
             list_args.output_format,
         ),
-        DashboardCommand::Import(import_args) => normalize_dry_run_output_format(
-            &mut import_args.table,
-            &mut import_args.json,
-            import_args.output_format,
-        ),
+        DashboardCommand::Import(import_args) => {
+            import_args.dry_run |= !import_args.yes && !import_args.replace_existing;
+            normalize_dry_run_output_format(
+                &mut import_args.table,
+                &mut import_args.json,
+                import_args.output_format,
+            );
+        }
+        DashboardCommand::History(history) => {
+            if let super::DashboardHistorySubcommand::Restore(args) = &mut history.command {
+                args.dry_run |= !args.yes;
+                if args.json {
+                    args.output_format = super::HistoryOutputFormat::Json;
+                }
+            }
+        }
         DashboardCommand::Export(export_args) if export_args.native => {
             export_args.resource_format = super::DashboardResourceFormat::All;
         }

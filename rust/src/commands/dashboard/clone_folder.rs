@@ -125,10 +125,14 @@ fn validate_args(args: &CloneFolderArgs) -> Result<()> {
             "dashboard clone-folder requires a non-empty --target-folder-uid.",
         ));
     }
-    if !args.dry_run && !args.yes {
+    if !args.dry_run && !args.yes && !args.replace_existing {
         return Err(message(
-            "Refusing to clone live folder without --yes. Use --dry-run to preview first.",
+            "Refusing to clone live folder without --yes or --overwrite. Use --dry-run to preview first.",
         ));
+    }
+    if !args.dry_run && (args.table || args.json || args.output_format.is_some() || args.no_header)
+    {
+        return Err(message("Folder clone output options require --dry-run."));
     }
     if args.create_target_folder
         && args

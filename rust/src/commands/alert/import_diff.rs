@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::common::{message, render_json_value, string_field, Result};
+use crate::common::{message, render_json_value, safe_shell_quote, string_field, Result};
 
 use super::alert_client::GrafanaAlertClient;
 use super::alert_compare_support::{
@@ -160,101 +160,85 @@ fn prepare_import_payload_for_target(
     Ok(payload.clone())
 }
 
-fn determine_rule_import_action(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<&'static str> {
-    let uid = string_field(payload, "uid", "");
-    if uid.is_empty() {
-        return Ok("would-create");
+#[path = "import_guard.rs"]
+mod guard;
+#[path = "missing_routes.rs"]
+mod missing_routes;
+use guard::ImportMode;
+
+fn alert_preview(args: &AlertCliArgs, verb: &str, dir: &std::path::Path) -> Option<String> {
+    let path = safe_shell_quote(dir.canonicalize().ok()?.to_str()?)?;
+    let mut command = format!("grafana-util alert {verb} {path}");
+    if let Some(profile) = &args.profile {
+        command.push_str(&format!(" --profile={}", safe_shell_quote(profile)?));
     }
-    match client.find_rule(&uid)? {
-        Some(_) if replace_existing => Ok("would-update"),
-        Some(_) => Ok("would-fail-existing"),
-        None => Ok("would-create"),
-    }
+    Some(command)
 }
 
-fn determine_contact_point_import_action(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<&'static str> {
-    let uid = string_field(payload, "uid", "");
-    let exists = client
-        .list_contact_points()?
-        .into_iter()
-        .any(|item| string_field(&item, "uid", "") == uid);
-    if exists {
-        if replace_existing {
-            Ok("would-update")
-        } else {
-            Ok("would-fail-existing")
-        }
-    } else {
-        Ok("would-create")
-    }
+fn missing_import_preview(args: &AlertCliArgs, dir: &std::path::Path) -> Option<String> {
+    let mut command = alert_preview(args, "import", dir)?;
+    command.push_str(" --missing-only");
+    with_linkage(args, command)
 }
 
-fn determine_mute_timing_import_action(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<&'static str> {
-    let name = string_field(payload, "name", "");
-    let exists = client
-        .list_mute_timings()?
-        .into_iter()
-        .any(|item| string_field(&item, "name", "") == name);
-    if exists {
-        if replace_existing {
-            Ok("would-update")
-        } else {
-            Ok("would-fail-existing")
+fn with_linkage(args: &AlertCliArgs, mut command: String) -> Option<String> {
+    for (flag, path) in [
+        ("--dashboard-uid-map", &args.dashboard_uid_map),
+        ("--panel-id-map", &args.panel_id_map),
+    ] {
+        if let Some(path) = path {
+            command.push_str(&format!(" {flag}={}", safe_shell_quote(path.to_str()?)?));
         }
-    } else {
-        Ok("would-create")
     }
+    Some(command)
 }
 
-fn determine_template_import_action(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<&'static str> {
-    let name = string_field(payload, "name", "");
-    let exists = client
-        .list_templates()?
-        .into_iter()
-        .any(|item| string_field(&item, "name", "") == name);
-    if exists {
-        if replace_existing {
-            Ok("would-update")
-        } else {
-            Ok("would-fail-existing")
-        }
-    } else {
-        Ok("would-create")
-    }
-}
-
-fn determine_import_action(
-    client: &GrafanaAlertClient,
-    kind: &str,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<&'static str> {
-    match kind {
-        RULE_KIND => determine_rule_import_action(client, payload, replace_existing),
-        CONTACT_POINT_KIND => {
-            determine_contact_point_import_action(client, payload, replace_existing)
-        }
-        MUTE_TIMING_KIND => determine_mute_timing_import_action(client, payload, replace_existing),
-        TEMPLATE_KIND => determine_template_import_action(client, payload, replace_existing),
-        POLICIES_KIND => Ok("would-update"),
-        _ => unreachable!(),
-    }
+#[cfg(test)]
+#[test]
+fn missing_alert_preview_keeps_linkage_without_write_flags_or_credentials() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("team's backup");
+    std::fs::create_dir(&source).unwrap();
+    let mut args = super::parse_cli_from([
+        "alert",
+        "restore",
+        "./backup",
+        "--profile",
+        "dev's team",
+        "--url",
+        "https://private.invalid",
+        "--token",
+        "secret",
+        "--dashboard-uid-map",
+        "dashboard map",
+        "--panel-id-map",
+        "panel's map",
+        "--yes",
+        "--if-match",
+        &"ab".repeat(32),
+    ]);
+    let command = missing_import_preview(&args, &source).unwrap();
+    let diff = with_linkage(&args, alert_preview(&args, "diff", &source).unwrap()).unwrap();
+    assert_eq!(
+        diff,
+        command
+            .replace("alert import", "alert diff")
+            .replace(" --missing-only", "")
+    );
+    assert_eq!(
+        command,
+        format!(
+            "grafana-util alert import {} --profile={} --missing-only --dashboard-uid-map='dashboard map' --panel-id-map={}",
+            safe_shell_quote(source.canonicalize().unwrap().to_str().unwrap()).unwrap(),
+            safe_shell_quote("dev's team").unwrap(),
+            safe_shell_quote("panel's map").unwrap()
+        )
+    );
+    args.panel_id_map = Some("unsafe\npath".into());
+    assert!(missing_import_preview(&args, &source).is_none());
+    args.panel_id_map = None;
+    args.profile = Some("unsafe\rprofile".into());
+    assert!(missing_import_preview(&args, &source).is_none());
 }
 
 fn fetch_live_compare_document(
@@ -269,121 +253,133 @@ fn fetch_live_compare_document(
     )
 }
 
-fn import_rule_document(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<(String, String)> {
-    let uid = string_field(payload, "uid", "");
-    if replace_existing && !uid.is_empty() && client.find_rule(&uid)?.is_some() {
-        let result = client.update_alert_rule(&uid, payload)?;
-        return Ok(("updated".to_string(), string_field(&result, "uid", &uid)));
-    }
-    let result = client.create_alert_rule(payload)?;
-    Ok(("created".to_string(), string_field(&result, "uid", &uid)))
-}
-
-fn import_contact_point_document(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<(String, String)> {
-    let uid = string_field(payload, "uid", "");
-    if replace_existing && !uid.is_empty() {
-        let existing: Vec<String> = client
-            .list_contact_points()?
-            .into_iter()
-            .map(|item| string_field(&item, "uid", ""))
-            .collect();
-        if existing.iter().any(|item| item == &uid) {
-            let result = client.update_contact_point(&uid, payload)?;
-            return Ok(("updated".to_string(), string_field(&result, "uid", &uid)));
+#[test]
+fn contact_import_output_only_displays_safe_uids() {
+    let mut payload = json!({"name":"private-name"}).as_object().unwrap().clone();
+    for uid in [
+        None,
+        Some(""),
+        Some("private\nname"),
+        Some("https://private.example"),
+    ] {
+        if let Some(uid) = uid {
+            payload.insert("uid".into(), json!(uid));
         }
-    }
-    let result = client.create_contact_point(payload)?;
-    Ok(("created".to_string(), string_field(&result, "uid", &uid)))
-}
-
-fn import_mute_timing_document(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<(String, String)> {
-    let name = string_field(payload, "name", "");
-    if replace_existing && !name.is_empty() {
-        let existing: Vec<String> = client
-            .list_mute_timings()?
-            .into_iter()
-            .map(|item| string_field(&item, "name", ""))
-            .collect();
-        if existing.iter().any(|item| item == &name) {
-            let result = client.update_mute_timing(&name, payload)?;
-            return Ok(("updated".to_string(), string_field(&result, "name", &name)));
-        }
-    }
-    let result = client.create_mute_timing(payload)?;
-    Ok(("created".to_string(), string_field(&result, "name", &name)))
-}
-
-fn import_template_document(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-    replace_existing: bool,
-) -> Result<(String, String)> {
-    let name = string_field(payload, "name", "");
-    let existing_templates = client.list_templates()?;
-    let exists = existing_templates
-        .iter()
-        .any(|item| string_field(item, "name", "") == name);
-    if exists && !replace_existing {
-        return Err(message(format!(
-            "Template {name:?} already exists. Use --replace-existing."
-        )));
-    }
-
-    let mut template_payload = payload.clone();
-    if exists {
-        let current = client.get_template(&name)?;
-        template_payload.insert(
-            "version".to_string(),
-            Value::String(string_field(&current, "version", "")),
+        assert_eq!(
+            display_identity(CONTACT_POINT_KIND, &payload),
+            "<unavailable>"
         );
-    } else {
-        template_payload.insert("version".to_string(), Value::String(String::new()));
     }
-
-    let result = client.update_template(&name, &template_payload)?;
-    Ok((
-        (if exists { "updated" } else { "created" }).to_string(),
-        string_field(&result, "name", &name),
-    ))
+    payload.insert("uid".into(), json!("ops_1.eu-west"));
+    assert_eq!(
+        display_identity(CONTACT_POINT_KIND, &payload),
+        "ops_1.eu-west"
+    );
+    assert_eq!(display_identity(TEMPLATE_KIND, &payload), "private-name");
 }
 
-fn import_policies_document(
-    client: &GrafanaAlertClient,
-    payload: &Map<String, Value>,
-) -> Result<(String, String)> {
-    client.update_notification_policies(payload)?;
-    Ok((
-        "updated".to_string(),
-        string_field(payload, "receiver", "root"),
-    ))
+#[test]
+fn created_alert_uid_never_uses_a_contact_name_or_settings() {
+    let mut payload = json!({"name":"private","settings":{"url":"private"}})
+        .as_object()
+        .unwrap()
+        .clone();
+    let mut response = Map::new();
+    assert_eq!(created_uid(&payload, &response), None);
+    payload.insert("uid".into(), json!("requested"));
+    assert_eq!(created_uid(&payload, &response), Some("requested"));
+    response.insert("uid".into(), json!("assigned"));
+    assert_eq!(created_uid(&payload, &response), Some("assigned"));
+    response.insert("uid".into(), json!("https://private.example"));
+    assert_eq!(created_uid(&payload, &response), None);
+}
+
+fn display_identity(kind: &str, payload: &Map<String, Value>) -> String {
+    if kind == CONTACT_POINT_KIND {
+        let uid = payload.get("uid").and_then(Value::as_str).unwrap_or("");
+        return super::contact_secrets::safe_contact_uid(uid).to_owned();
+    }
+    build_resource_identity(kind, payload)
+}
+
+fn created_uid<'a>(
+    payload: &'a Map<String, Value>,
+    result: &'a Map<String, Value>,
+) -> Option<&'a str> {
+    [result, payload]
+        .into_iter()
+        .filter_map(|body| body.get("uid")?.as_str())
+        .find(|uid| !uid.is_empty())
+        .filter(|uid| super::contact_secrets::safe_contact_uid(uid) != "<unavailable>")
 }
 
 fn import_resource_document(
     client: &GrafanaAlertClient,
-    kind: &str,
-    payload: &Map<String, Value>,
-    args: &AlertCliArgs,
-) -> Result<(String, String)> {
-    match kind {
-        RULE_KIND => import_rule_document(client, payload, args.replace_existing),
-        CONTACT_POINT_KIND => import_contact_point_document(client, payload, args.replace_existing),
-        MUTE_TIMING_KIND => import_mute_timing_document(client, payload, args.replace_existing),
-        TEMPLATE_KIND => import_template_document(client, payload, args.replace_existing),
-        POLICIES_KIND => import_policies_document(client, payload),
-        _ => unreachable!(),
+    row: &guard::ImportRow<'_>,
+    org: &str,
+    index: usize,
+) -> Result<(&'static str, String)> {
+    let payload = &row.payload;
+    let update = row.live.is_some();
+    let identity = build_resource_identity(&row.kind, payload);
+    // Template creation also uses PUT. Contact points have a separate UID recheck.
+    if row.kind == TEMPLATE_KIND || (update && row.kind != CONTACT_POINT_KIND) {
+        guard::recheck_before_put(row, |key| guard::read_live(client, &row.kind, key, None))?;
     }
+    if !update {
+        let key = created_uid(payload, &Map::new())
+            .map(str::to_owned)
+            .unwrap_or_else(|| format!("row:{}", index + 1));
+        crate::common::begin_creation(&row.kind, org, &key)?;
+    }
+    let result = match row.kind.as_str() {
+        RULE_KIND if update => client.update_alert_rule(&identity, payload)?,
+        RULE_KIND => client.create_alert_rule(payload)?,
+        CONTACT_POINT_KIND => match &row.live {
+            Some(expected) => {
+                crate::alert::recheck_contact(&identity, expected, &client.list_contact_points()?)?;
+                client.update_contact_point(&identity, payload)?
+            }
+            None => client.create_contact_point(payload)?,
+        },
+        MUTE_TIMING_KIND if update => client.update_mute_timing(&identity, payload)?,
+        MUTE_TIMING_KIND => client.create_mute_timing(payload)?,
+        TEMPLATE_KIND => {
+            let mut body = payload.clone();
+            let version = row
+                .live
+                .as_ref()
+                .and_then(|live| live.get("version"))
+                .cloned()
+                .unwrap_or(json!(""));
+            body.insert("version".into(), version);
+            client.update_template(&identity, &body)?
+        }
+        POLICIES_KIND => client.update_notification_policies(payload)?,
+        _ => unreachable!(),
+    };
+    if !update {
+        let id = match row.kind.as_str() {
+            RULE_KIND | CONTACT_POINT_KIND => created_uid(payload, &result)
+                .unwrap_or_else(|| {
+                    eprintln!(
+                        "Created {} without a usable UID. Check Grafana before manual cleanup.",
+                        row.kind
+                    );
+                    "unknown"
+                })
+                .to_owned(),
+            _ => identity,
+        };
+        return Ok(("created", id));
+    }
+    let key = match row.kind.as_str() {
+        CONTACT_POINT_KIND => return Ok(("updated", display_identity(&row.kind, payload))),
+        RULE_KIND => "uid",
+        POLICIES_KIND => "receiver",
+        _ => "name",
+    };
+    Ok(("updated", string_field(&result, key, &identity)))
 }
 
 #[test]
@@ -421,105 +417,264 @@ fn check_empty_receiver(
 }
 
 pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
-    let client = GrafanaAlertClient::new(&build_auth_context(args)?)?;
     let input_dir = args
         .input_dir
-        .as_ref()
-        .ok_or_else(|| message("Import directory is required for alerting import."))?;
+        .as_deref()
+        .ok_or_else(|| message("Missing alert import directory."))?;
+    guard::validate_options(args, input_dir)?;
     let resource_files = discover_alert_export_files(input_dir)?;
     let linkage_mappings = AlertLinkageMappings::load(
         args.dashboard_uid_map.as_deref(),
         args.panel_id_map.as_deref(),
     )?;
     let mut policies_seen = 0usize;
-    let mut dry_run_rows: Vec<Value> = Vec::new();
-
-    if args.json && !args.dry_run {
-        return Err(message(
-            "--json for alert import is only supported with --dry-run.",
-        ));
-    }
-
-    let mut prepared = Vec::with_capacity(resource_files.len());
+    let mut seen = std::collections::HashSet::new();
+    let mut inputs = Vec::with_capacity(resource_files.len());
     for file in &resource_files {
         let (document, kind, payload) = file.load()?;
         policies_seen = count_policy_documents(&kind, policies_seen)?;
-        let payload = prepare_import_payload_for_target(
-            &client,
-            &kind,
-            &payload,
-            &document,
-            &linkage_mappings,
-        )?;
-        prepared.push((&file.path, kind, payload));
+        let key = guard::validate_payload(&kind, &payload)?;
+        if !key.is_empty() && !seen.insert((kind.clone(), key.to_string())) {
+            return Err(message(format!(
+                "Duplicate {kind} identity in the alert import."
+            )));
+        }
+        inputs.push((&file.path, document, kind, key.to_owned(), payload));
     }
-
-    if prepared.iter().any(|(_, kind, body)| {
-        kind == POLICIES_KIND && body.get("receiver").and_then(Value::as_str) == Some("empty")
-    }) && !prepared.iter().any(|(_, kind, body)| {
-        kind == CONTACT_POINT_KIND && body.get("name").and_then(Value::as_str) == Some("empty")
-    }) {
-        let current = client.get_notification_policies()?;
-        check_empty_receiver(&string_field(&current, "receiver", ""), || {
-            client.list_contact_points()
-        })?;
-    }
-    let mut progress = crate::common::ImportProgress::new(prepared.len());
-    for (index, (resource_file, kind, payload)) in prepared.into_iter().enumerate() {
-        let identity = build_resource_identity(&kind, &payload);
-        if args.dry_run {
-            let action = determine_import_action(&client, &kind, &payload, args.replace_existing)?;
-            if args.json {
-                dry_run_rows.push(json!({
-                    "path": resource_file.to_string_lossy().to_string(),
-                    "kind": kind,
-                    "identity": identity,
-                    "action": action,
-                }));
+    let context = build_auth_context(args)?;
+    let client = GrafanaAlertClient::new(&context)?;
+    let mode = ImportMode::from_args(args);
+    let restore = mode == ImportMode::Restore;
+    let mut rows = Vec::with_capacity(inputs.len());
+    let mut blocked = std::collections::BTreeMap::new();
+    let mut preview = args
+        .dry_run
+        .then(crate::grafana_api::alert_live::RulePreviewIndex::default);
+    for (path, document, kind, key, payload) in inputs {
+        let live = if !restore
+            && kind == CONTACT_POINT_KIND
+            && payload.get("uid").and_then(Value::as_str) == Some("")
+        {
+            let contacts = client.list_contact_points()?;
+            let current = guard::check_unaddressable_contact(&contacts, &payload)?;
+            if !args.missing_only {
+                eprintln!(
+                    "Skipping unchanged contact point with empty UID: {}",
+                    path.display()
+                );
                 continue;
             }
-            println!(
-                "Dry-run {} -> kind={} id={} action={}",
-                resource_file.display(),
-                kind,
-                identity,
-                action
-            );
-            continue;
+            Some(current.clone())
+        } else {
+            guard::read_live(&client, &kind, &key, preview.as_mut())?
+        };
+        if args.missing_only && live.is_none() {
+            if let Err(error) = guard::require_create_only_route(&kind, &key) {
+                blocked.insert(path.as_path(), error);
+            }
         }
-
-        progress.start(index, &format!("{kind}/{identity}"));
-        let (action, identity) = import_resource_document(&client, &kind, &payload, args)
-            .inspect_err(|_| progress.report("Alert"))?;
-        progress.acknowledge();
-        println!(
-            "Imported {} -> kind={} id={} action={}",
-            resource_file.display(),
+        let payload = if mode.skip(live.is_some()) || blocked.contains_key(path.as_path()) {
+            payload
+        } else {
+            if kind == CONTACT_POINT_KIND {
+                crate::alert::validate_contact_write(&payload, live.as_ref())?;
+            }
+            prepare_import_payload_for_target(
+                &client,
+                &kind,
+                &payload,
+                &document,
+                &linkage_mappings,
+            )?
+        };
+        rows.push(guard::ImportRow {
+            path,
             kind,
-            identity,
-            action
+            payload,
+            live,
+        });
+    }
+    missing_routes::check(args, input_dir, &rows, blocked)?;
+    if let Some(policy) = rows.iter().find(|row| {
+        row.kind == POLICIES_KIND
+            && !mode.skip(row.live.is_some())
+            && row.payload["receiver"] == "empty"
+    }) {
+        if !rows.iter().any(|row| {
+            row.kind == CONTACT_POINT_KIND
+                && row.payload["name"] == "empty"
+                && (!restore || row.live.is_some())
+        }) {
+            let current = policy
+                .live
+                .as_ref()
+                .and_then(|live| live["receiver"].as_str())
+                .unwrap_or_default();
+            check_empty_receiver(current, || client.list_contact_points())?;
+        }
+    }
+    let (fingerprint, org) = if args.replace_existing {
+        let org = client.current_org_id()?;
+        (
+            Some(guard::fingerprint(&context.url, org, &rows, restore)?),
+            org.to_string(),
+        )
+    } else {
+        (None, "current".to_owned())
+    };
+    if args
+        .if_match
+        .as_ref()
+        .is_some_and(|token| Some(token) != fingerprint.as_ref())
+    {
+        return Err(message("Alert import or restore changed since preview. Review the command, inputs and target again before writing."));
+    }
+    let (missing, existing) = guard::count_missing_and_existing(&rows);
+    if restore && missing > 0 {
+        if let Some(command) = missing_import_preview(args, input_dir) {
+            eprintln!("Restore skips missing resources. To preview creation, reuse the same target and credentials:\n  {command}");
+        } else {
+            eprintln!("Restore skips missing resources. Preview creation with grafana-util alert import --missing-only using the same input, mappings, target and credentials.");
+        }
+    }
+    if args.dry_run {
+        let mut preview = Vec::new();
+        for row in &rows {
+            let identity = display_identity(&row.kind, &row.payload);
+            let action = mode.action(row.live.is_some());
+            if args.json {
+                preview.push(json!({"path": row.path.to_string_lossy(), "kind": row.kind, "identity": identity, "action": action}));
+            } else {
+                println!(
+                    "Dry-run {} -> kind={} id={} action={action}",
+                    row.path.display(),
+                    row.kind,
+                    identity
+                );
+            }
+        }
+        if args.json {
+            let mut report = build_alert_import_dry_run_document(&preview);
+            if restore {
+                report["mode"] = json!("restore");
+                report["summary"]["wouldSkipMissing"] = json!(missing);
+            } else if args.missing_only {
+                report["mode"] = json!("missing-only");
+                report["summary"]["wouldSkipExisting"] = json!(existing);
+            }
+            if let Some(token) = &fingerprint {
+                report["ifMatch"] = json!(token);
+            }
+            print!("{}", render_json_value(&report)?);
+        } else {
+            println!(
+                "Dry-run checked {} alerting resource files from {}",
+                rows.len(),
+                input_dir.display()
+            );
+            println!(
+                "{}={missing} {}={existing}",
+                mode.action(false),
+                mode.action(true)
+            );
+            if mode == ImportMode::Create && existing > 0 {
+                println!("Preview again with --missing-only to skip existing resources or --overwrite --dry-run to update them.");
+            } else if fingerprint.is_none() && missing > 0 {
+                println!("To write, repeat with --yes.");
+            }
+        }
+        if let Some(token) =
+            fingerprint.filter(|_| rows.iter().any(|row| !restore || row.live.is_some()))
+        {
+            if restore {
+                eprintln!("To write, keep the same inputs and target. Omit preview output flags and use --if-match {token} --yes");
+            } else {
+                eprintln!("To write, keep the same inputs and target. Omit --dry-run and preview output flags and use --overwrite --if-match {token}");
+            }
+        }
+        return Ok(());
+    }
+    rows.retain(|row| {
+        let skip = mode.skip(row.live.is_some());
+        if skip {
+            let action = if restore {
+                "skip-missing"
+            } else {
+                "skip-existing"
+            };
+            eprintln!("Skipped {} action={action}", row.path.display());
+        }
+        !skip
+    });
+    let (create, update) = guard::count_missing_and_existing(&rows);
+    if update > 0 {
+        if !args.replace_existing {
+            return Err(message(
+                "Existing alert resources found. Preview with --overwrite --dry-run before writing.",
+            ));
+        }
+        let dir = match &args.backup_dir {
+            Some(dir) => dir.clone(),
+            None => crate::common::automatic_backup_dir(input_dir)?,
+        };
+        guard::save_backup(&dir, &rows)?;
+        eprintln!("Saved replaced alert resources. Grafana may withhold secrets.");
+        if let Some(command) = alert_preview(args, "restore", &dir) {
+            eprintln!("Preview recovery on the same target:\n  {command}");
+        } else {
+            eprintln!("Preview recovery with grafana-util alert restore {:?}", dir);
+        }
+    }
+    if !rows.is_empty() {
+        crate::common::report_import_target(
+            if restore {
+                "alert restore"
+            } else {
+                "alert import"
+            },
+            &context.url,
+            &org,
+            &format!("create={create} update={update}"),
         );
     }
-
-    if args.dry_run {
-        if args.json {
-            print!(
-                "{}",
-                render_json_value(&build_alert_import_dry_run_document(&dry_run_rows))?
-            );
-            return Ok(());
+    let mut progress = crate::common::ImportProgress::new(rows.len());
+    let verb = if restore { "Restored" } else { "Imported" };
+    for (index, row) in rows.iter().enumerate() {
+        let display_id = display_identity(&row.kind, &row.payload);
+        progress.start(index, &format!("{}/{display_id}", row.kind));
+        let (action, identity) =
+            import_resource_document(&client, row, &org, index).inspect_err(|_| {
+                if progress.report("Alert") {
+                    if let Some(command) = alert_preview(args, "diff", input_dir)
+                        .and_then(|command| with_linkage(args, command))
+                    {
+                        eprintln!(
+                            "Compare on the same target with the same credentials:\n  {command}"
+                        );
+                    }
+                }
+            })?;
+        progress.acknowledge();
+        if row.live.is_none() {
+            crate::common::record_created(&row.kind, &org, &identity)?;
         }
         println!(
-            "Dry-run checked {} alerting resource files from {}",
-            resource_files.len(),
-            input_dir.display()
+            "{verb} {} -> kind={} id={identity} action={action}",
+            row.path.display(),
+            row.kind
         );
+    }
+    println!(
+        "{verb} {} alerting resource files from {}",
+        rows.len(),
+        input_dir.display()
+    );
+    if args.missing_only {
+        println!("created={missing} skipped-existing={existing}");
+    } else if restore {
+        println!("updated={existing} skipped-missing={missing}");
     } else {
-        println!(
-            "Imported {} alerting resource files from {}",
-            resource_files.len(),
-            input_dir.display()
-        );
+        println!("created={missing} updated={existing}");
     }
     Ok(())
 }
@@ -550,93 +705,66 @@ pub(crate) fn diff_alerting_resources(args: &AlertCliArgs) -> Result<()> {
             &linkage_mappings,
         )?;
         policies_seen = count_policy_documents(&kind, policies_seen)?;
-        let identity = build_resource_identity(&kind, &payload);
+        let contact = kind == CONTACT_POINT_KIND;
+        let identity = display_identity(&kind, &payload);
+        let resource_file = if contact && resource_file.to_string_lossy().contains(char::is_control)
+        {
+            std::path::Path::new("<unavailable>")
+        } else {
+            resource_file.as_path()
+        };
         let local_compare =
             build_compare_document(&kind, &normalize_compare_payload(&kind, &payload));
         let remote_compare = fetch_live_compare_document(&client, &kind, &payload)?;
-
-        if let Some(remote_compare) = remote_compare {
-            if serialize_compare_document(&local_compare)?
-                == serialize_compare_document(&remote_compare)?
+        let status = match &remote_compare {
+            None => "missing-remote",
+            Some(remote)
+                if serialize_compare_document(&local_compare)?
+                    == serialize_compare_document(remote)? =>
             {
-                if matches!(
-                    args.diff_output,
-                    Some(crate::common::DiffOutputFormat::Json)
-                ) {
-                    diff_rows.push(json!({
-                        "domain": "alert",
-                        "resourceKind": kind,
-                        "identity": identity,
-                        "status": "same",
-                        "path": resource_file.to_string_lossy().to_string(),
-                        "changedFields": Vec::<String>::new(),
-                    }));
-                    continue;
-                }
-                println!(
-                    "Diff same {} -> kind={} id={}",
-                    resource_file.display(),
-                    kind,
-                    identity
-                );
-                continue;
+                "same"
             }
-
-            if matches!(
-                args.diff_output,
-                Some(crate::common::DiffOutputFormat::Json)
-            ) {
-                diff_rows.push(json!({
-                    "domain": "alert",
-                    "resourceKind": kind,
-                    "identity": identity,
-                    "status": "different",
-                    "path": resource_file.to_string_lossy().to_string(),
-                    "changedFields": ["spec"],
-                }));
-                differences += 1;
-                continue;
-            }
-            println!(
-                "Diff different {} -> kind={} id={}",
-                resource_file.display(),
-                kind,
-                identity
-            );
-            print!(
-                "{}",
-                build_compare_diff_text(&remote_compare, &local_compare, &identity, resource_file)?
-            );
+            Some(_) => "different",
+        };
+        if status != "same" {
             differences += 1;
-            continue;
         }
-
+        let remote = remote_compare.unwrap_or_else(|| json!({}));
         if matches!(
             args.diff_output,
             Some(crate::common::DiffOutputFormat::Json)
         ) {
-            diff_rows.push(json!({
+            let mut row = json!({
                 "domain": "alert",
                 "resourceKind": kind,
                 "identity": identity,
-                "status": "missing-remote",
-                "path": resource_file.to_string_lossy().to_string(),
+                "status": status,
+                "path": resource_file.to_string_lossy(),
                 "changedFields": Vec::<String>::new(),
-            }));
-            differences += 1;
+            });
+            if contact {
+                let (fields, unknown) =
+                    super::alert_compare_support::contact_changes(&remote, &local_compare);
+                row["changedFields"] = json!(fields);
+                row["unknownChangedFieldCount"] = json!(unknown);
+            } else if status == "different" {
+                row["changedFields"] = json!(["spec"]);
+            }
+            diff_rows.push(row);
             continue;
         }
         println!(
-            "Diff missing-remote {} -> kind={} id={}",
+            "Diff {status} {} -> kind={} id={}",
             resource_file.display(),
             kind,
             identity
         );
-        print!(
-            "{}",
-            build_compare_diff_text(&json!({}), &local_compare, &identity, resource_file)?
-        );
-        differences += 1;
+        if status != "same" {
+            print!(
+                "{}",
+                build_compare_diff_text(&remote, &local_compare, &identity, resource_file)?
+            );
+        }
     }
 
     if matches!(
@@ -650,10 +778,10 @@ pub(crate) fn diff_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     }
 
     if differences > 0 {
-        return Err(message(format!(
-            "Found {differences} alerting differences across {} files.",
-            resource_files.len()
-        )));
+        return Err(crate::common::GrafanaCliError::AlertDifferences {
+            differences,
+            checked: resource_files.len(),
+        });
     }
 
     if !matches!(

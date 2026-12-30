@@ -45,22 +45,8 @@ pub(crate) fn browser_detail_info_lines(lines: &[String]) -> Vec<Line<'static>> 
 
 #[cfg(feature = "tui")]
 pub(crate) fn browser_detail_info_line(label: &str, value: &str, fallback: &str) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(
-            format!("{label:<18}: "),
-            Style::default()
-                .fg(Color::LightBlue)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled(
-            if value.trim().is_empty() {
-                fallback.to_string()
-            } else {
-                value.trim().to_string()
-            },
-            Style::default().fg(Color::White),
-        ),
-    ])
+    let value = value.trim();
+    tui_shell::detail_line(label, if value.is_empty() { fallback } else { value })
 }
 
 #[cfg(feature = "tui")]
@@ -76,15 +62,7 @@ pub(crate) fn browser_detail_info_lines_with(
             if let Some(line) = special_line(line) {
                 line
             } else if let Some((label, value)) = line.split_once(':') {
-                Line::from(vec![
-                    Span::styled(
-                        format!("{label:<18}: "),
-                        Style::default()
-                            .fg(Color::LightBlue)
-                            .add_modifier(Modifier::BOLD),
-                    ),
-                    Span::styled(value.trim().to_string(), Style::default().fg(Color::White)),
-                ])
+                tui_shell::detail_line(label, value.trim())
             } else {
                 Line::from(Span::styled(
                     line.clone(),
@@ -97,10 +75,7 @@ pub(crate) fn browser_detail_info_lines_with(
 
 #[cfg(feature = "tui")]
 pub(crate) fn browser_review_empty_line(message: &str) -> Line<'static> {
-    Line::from(vec![
-        tui_shell::muted("REVIEW "),
-        tui_shell::plain(message.to_string()),
-    ])
+    Line::from(tui_shell::muted(message))
 }
 
 #[cfg(feature = "tui")]

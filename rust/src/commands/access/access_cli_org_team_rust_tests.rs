@@ -1,6 +1,117 @@
 use super::*;
 
 #[test]
+fn access_import_previews_by_default_and_overwrite_does_not_confirm_removals() {
+    for kind in ["user", "org", "team", "service-account"] {
+        for (flags, preview) in [
+            (&[][..], true),
+            (&["--dry-run"][..], true),
+            (&["--overwrite"][..], false),
+            (&["--overwrite", "--dry-run"][..], true),
+            (&["--overwrite", "--yes"][..], false),
+        ] {
+            let args = parse_cli_from(
+                ["access", kind, "import"]
+                    .into_iter()
+                    .chain(flags.iter().copied()),
+            );
+            let (dry_run, overwrite, yes) = match args.command {
+                AccessCommand::User {
+                    command: UserCommand::Import(args),
+                } => (args.dry_run, args.replace_existing, args.yes),
+                AccessCommand::Org {
+                    command: OrgCommand::Import(args),
+                } => (args.dry_run, args.replace_existing, args.yes),
+                AccessCommand::Team {
+                    command: TeamCommand::Import(args),
+                } => (args.dry_run, args.replace_existing, args.yes),
+                AccessCommand::ServiceAccount {
+                    command: ServiceAccountCommand::Import(args),
+                } => (args.dry_run, args.replace_existing, args.yes),
+                _ => panic!("expected {kind} import"),
+            };
+            assert_eq!(dry_run, preview, "{kind} {flags:?}");
+            assert_eq!(overwrite, flags.contains(&"--overwrite"));
+            assert_eq!(yes, flags.contains(&"--yes"));
+        }
+        let yes_only =
+            AccessCliRoot::command().try_get_matches_from(["access", kind, "import", "--yes"]);
+        if kind == "team" {
+            assert!(!yes_only
+                .unwrap()
+                .subcommand_matches("team")
+                .unwrap()
+                .subcommand_matches("import")
+                .unwrap()
+                .get_flag("dry_run"));
+        } else {
+            assert!(yes_only.unwrap_err().to_string().contains("--overwrite"));
+        }
+        assert!(AccessCliRoot::command()
+            .try_get_matches_from(["access", kind, "import", "--replace-existing"])
+            .is_err());
+        if kind != "org" {
+            assert!(AccessCliRoot::command()
+                .try_get_matches_from([
+                    "access",
+                    kind,
+                    "import",
+                    "--overwrite",
+                    "--output-format",
+                    "text"
+                ])
+                .is_err());
+        }
+        assert!(AccessCliRoot::command()
+            .try_get_matches_from(["access", kind, "import", "--dry-run", "--yes"])
+            .is_err());
+    }
+}
+
+#[test]
+fn org_import_json_preview_and_guarded_write_are_distinct() {
+    for flags in [&["--json"][..], &["--overwrite", "--dry-run", "--json"][..]] {
+        let parsed = parse_cli_from(
+            ["access", "org", "import"]
+                .into_iter()
+                .chain(flags.iter().copied()),
+        );
+        let AccessCommand::Org {
+            command: OrgCommand::Import(args),
+        } = parsed.command
+        else {
+            panic!("expected org import");
+        };
+        assert!(args.dry_run && args.json);
+    }
+    assert!(AccessCliRoot::command()
+        .try_get_matches_from(["access", "org", "import", "--overwrite", "--json"])
+        .is_err());
+
+    let temp = tempdir().unwrap();
+    let file = temp.path().join("preview.json");
+    let digest = "ab".repeat(32);
+    fs::write(&file, json!({"ifMatch": digest}).to_string()).unwrap();
+    let preview = format!("@{}", file.display());
+    let parsed = parse_cli_from([
+        "access",
+        "org",
+        "import",
+        "--overwrite",
+        "--if-match",
+        &preview,
+    ]);
+    let AccessCommand::Org {
+        command: OrgCommand::Import(args),
+    } = parsed.command
+    else {
+        panic!("expected org import");
+    };
+    assert!(!args.dry_run && !args.json);
+    assert_eq!(args.if_match.as_ref(), Some(&digest));
+}
+
+#[test]
 fn parse_cli_supports_team_browse() {
     let args = parse_cli_from(["grafana-util access", "team", "browse", "--with-members"]);
 
@@ -155,7 +266,7 @@ fn parse_cli_supports_org_commands() {
         "import",
         "--input-dir",
         "/tmp/access-orgs",
-        "--replace-existing",
+        "--overwrite",
         "--dry-run",
     ]);
     match args.command {
@@ -286,8 +397,7 @@ fn parse_cli_supports_team_export_and_import() {
         "grafana-util access",
         "team",
         "import",
-        "--replace-existing",
-        "--dry-run",
+        "--overwrite",
         "--input-dir",
         "/tmp/access-teams",
         "--yes",
@@ -297,7 +407,7 @@ fn parse_cli_supports_team_export_and_import() {
             command: TeamCommand::Import(args),
         } => {
             assert!(args.replace_existing);
-            assert!(args.dry_run);
+            assert!(!args.dry_run);
             assert!(args.yes);
         }
         _ => panic!("expected team import"),

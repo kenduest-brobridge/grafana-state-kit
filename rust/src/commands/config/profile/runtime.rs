@@ -303,7 +303,7 @@ pub(crate) fn apply_profile_add_with_store<S: OsSecretStore>(
     let existed = config.profiles.contains_key(&args.name);
     if existed && !args.replace_existing {
         return Err(validation(format!(
-            "Profile `{}` already exists. Use --replace-existing to overwrite it.",
+            "Profile `{}` already exists. Use --overwrite to replace it.",
             args.name
         )));
     }

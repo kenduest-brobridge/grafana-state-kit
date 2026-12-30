@@ -20,7 +20,13 @@ pub(super) fn validate_live_alert_payload(operation: &SyncApplyOperation) -> Res
     let desired = &operation.desired;
     let (payload, key) = match operation.kind.as_str() {
         "alert" => (build_rule_import_payload(desired)?, "uid"),
-        "alert-contact-point" => (build_contact_point_import_payload(desired)?, "uid"),
+        "alert-contact-point" => {
+            let payload = build_contact_point_import_payload(desired)?;
+            if operation.action == REVIEW_ACTION_WOULD_CREATE {
+                crate::alert::validate_contact_write(&payload, None)?;
+            }
+            (payload, "uid")
+        }
         "alert-mute-timing" => (build_mute_timing_import_payload(desired)?, "name"),
         "alert-template" => (build_template_import_payload(desired)?, "name"),
         "alert-policy" => return build_policies_import_payload(desired).map(|_| ()),

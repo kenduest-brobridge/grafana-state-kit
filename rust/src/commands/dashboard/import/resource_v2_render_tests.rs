@@ -31,8 +31,16 @@ fn sample_rows() -> Vec<ResourceV2DryRunRow> {
 }
 
 #[test]
+fn json_preview_exposes_the_review_fingerprint() {
+    let token = "b".repeat(64);
+    let rendered = render_resource_v2_dry_run_json(&sample_rows(), Some(&token)).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    assert_eq!(value["ifMatch"], token);
+}
+
+#[test]
 fn json_rendering_is_stable_and_uses_public_field_names() {
-    let rendered = render_resource_v2_dry_run_json(&sample_rows()).unwrap();
+    let rendered = render_resource_v2_dry_run_json(&sample_rows(), None).unwrap();
 
     assert_eq!(
         rendered,
@@ -100,6 +108,17 @@ fn table_rendering_supports_selected_columns_without_a_header() {
 }
 
 #[test]
+fn write_target_namespace_omits_unsafe_values() {
+    use crate::dashboard::import::render::display_namespace;
+    for name in ["default", "org-2", "team.alpha"] {
+        assert_eq!(display_namespace(name), name);
+    }
+    for name in ["unsafe\nname", "token=secret", "https://example.invalid"] {
+        assert_eq!(display_namespace(name), "<redacted>");
+    }
+}
+
+#[test]
 fn text_and_table_render_all_resource_v2_actions() {
     let rows = [
         ResourceV2DryRunRow::new(
@@ -140,6 +159,7 @@ fn text_and_table_render_all_resource_v2_actions() {
     ];
 
     let text = render_resource_v2_dry_run_text(&rows);
+    assert!(text.ends_with("Dry-run create=1 update=1 no_change=1 skip=1 blocked=1"));
     let columns = vec!["action".to_string(), "name".to_string()];
     let table = render_resource_v2_dry_run_table(&rows, true, Some(&columns)).join("\n");
 
@@ -167,7 +187,7 @@ fn secret_looking_assignments_are_redacted_in_every_format() {
         "changedFields".to_string(),
     ];
 
-    let json = render_resource_v2_dry_run_json(&[row.clone()]).unwrap();
+    let json = render_resource_v2_dry_run_json(&[row.clone()], None).unwrap();
     let text = render_resource_v2_dry_run_text(&[row.clone()]);
     let table = render_resource_v2_dry_run_table(&[row], true, Some(&columns)).join("\n");
 

@@ -22,13 +22,14 @@ pub(crate) fn footer_block() -> Block<'static> {
         .border_style(Style::default().fg(Color::LightBlue))
 }
 
-pub(crate) fn pane_block(title: &str, focused: bool, accent: Color, bg: Color) -> Block<'static> {
+pub(crate) fn pane_block(title: &str, focused: bool, _accent: Color, bg: Color) -> Block<'static> {
+    let accent = Color::LightCyan;
     let title_bg = if focused { accent } else { bg };
     let title_fg = if focused { Color::Black } else { Color::White };
     Block::default()
         .borders(Borders::ALL)
         .title(if focused {
-            format!("{title} [Focused]")
+            format!("▸ {title}")
         } else {
             title.to_string()
         })
@@ -42,7 +43,34 @@ pub(crate) fn pane_block(title: &str, focused: bool, accent: Color, bg: Color) -
         )
 }
 
+pub(crate) fn selection_style(focused: bool) -> Style {
+    if focused {
+        Style::default()
+            .fg(Color::White)
+            .bg(Color::Rgb(26, 76, 105))
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Gray).bg(Color::Rgb(38, 46, 56))
+    }
+}
+
+pub(crate) fn detail_line(label: &str, value: &str) -> Line<'static> {
+    let label = label.trim_end();
+    let pad = 20usize.saturating_sub(Span::raw(label).width()).max(1);
+    Line::from(vec![
+        Span::styled(
+            format!("{label}{}", " ".repeat(pad)),
+            Style::default().fg(Color::LightBlue),
+        ),
+        plain(value),
+    ])
+}
+
 pub(crate) fn key_chip(label: &str, color: Color) -> Span<'static> {
+    let color = match color {
+        Color::Red | Color::LightRed => Color::Rgb(140, 43, 50),
+        _ => Color::Rgb(48, 62, 79),
+    };
     Span::styled(
         format!(" {label} "),
         Style::default()
@@ -52,19 +80,174 @@ pub(crate) fn key_chip(label: &str, color: Color) -> Span<'static> {
     )
 }
 
+pub(crate) fn browser_panes(area: Rect, list_focused: bool, left_percent: u16) -> [Rect; 2] {
+    if area.width < 90 {
+        return if list_focused {
+            [area, Rect::default()]
+        } else {
+            [Rect::default(), area]
+        };
+    }
+    let left = (u32::from(area.width) * u32::from(left_percent.min(100)) / 100) as u16;
+    [
+        Rect::new(area.x, area.y, left, area.height),
+        Rect::new(area.x + left, area.y, area.width - left, area.height),
+    ]
+}
+
+pub(crate) fn fit_line(line: Line<'static>, width: usize) -> Line<'static> {
+    if line.width() <= width {
+        return line;
+    }
+    if width == 0 {
+        return Line::default();
+    }
+    let mut remaining = width - 1;
+    let mut spans = Vec::new();
+    for span in line.spans {
+        if span.width() <= remaining {
+            remaining -= span.width();
+            spans.push(span);
+            continue;
+        }
+        let mut prefix = String::new();
+        for part in span.styled_graphemes(Style::default()) {
+            let cells = Span::raw(part.symbol).width();
+            if cells > remaining {
+                break;
+            }
+            prefix.push_str(part.symbol);
+            remaining -= cells;
+        }
+        spans.push(Span::styled(prefix, span.style));
+        break;
+    }
+    spans.push(muted("…"));
+    Line::from(spans).style(line.style)
+}
+
+pub(crate) fn wrap_value(mut row: Line<'static>, value: &str, width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let mut used = row.width();
+    let mut chunk = String::new();
+    for part in Span::raw(value).styled_graphemes(Style::default()) {
+        let cells = Span::raw(part.symbol).width();
+        if used + cells > width && used > 0 {
+            row.spans.push(plain(std::mem::take(&mut chunk)));
+            lines.push(std::mem::take(&mut row));
+            used = 0;
+        }
+        chunk.push_str(part.symbol);
+        used += cells;
+    }
+    row.spans.push(plain(chunk));
+    lines.push(row);
+    lines
+}
+
+pub(crate) fn browser_header(
+    width: u16,
+    title: &str,
+    readonly: bool,
+    summary: Line<'static>,
+) -> Paragraph<'static> {
+    let mut spans = vec![accent(format!(" {title}  "), Color::LightCyan)];
+    if readonly {
+        spans.push(accent("READ-ONLY  ", Color::Yellow));
+    }
+    spans.extend(summary.spans);
+    Paragraph::new(fit_line(Line::from(spans), width.into()))
+        .style(Style::default().bg(Color::Rgb(20, 32, 46)).fg(Color::White))
+}
+
+// Keep the first control (exit or cancel) intact. Other shortcuts are shown as complete pairs.
+pub(crate) fn browser_footer(
+    width: u16,
+    controls: &[(&str, &str)],
+    status: &str,
+) -> Paragraph<'static> {
+    let mut line = Line::default();
+    if let Some(((key, action), rest)) = controls.split_first() {
+        let exit = format!(" {key} {action} ");
+        let free = usize::from(width).saturating_sub(Span::raw(&exit[..]).width());
+        for &(key, text) in rest {
+            let gap = if width < 90 { "" } else { " " };
+            let label = format!(" {text}{gap}");
+            if line.width() + Span::raw(key).width() + 2 + Span::raw(label.as_str()).width() <= free
+            {
+                line.spans.push(key_chip(
+                    key,
+                    if matches!(key, "d" | "y") {
+                        Color::Red
+                    } else {
+                        Color::Gray
+                    },
+                ));
+                line.spans.push(muted(label));
+            }
+        }
+        line.spans
+            .push(Span::raw(" ".repeat(free.saturating_sub(line.width()))));
+        line.spans.push(accent(exit, Color::LightCyan));
+    }
+    Paragraph::new(vec![fit_line(status_line(status), width.into()), line])
+        .style(Style::default().bg(Color::Rgb(16, 22, 30)))
+}
+
+pub(crate) fn render_search(frame: &mut ratatui::Frame, forward: bool, query: &str) {
+    let mut body = frame.area();
+    body.height = body.height.saturating_sub(2);
+    if body.width < 4 || body.height < 3 {
+        return;
+    }
+    let width = (body.width.saturating_mul(2) / 3)
+        .clamp(40, 76)
+        .min(body.width);
+    let height = 4.min(body.height);
+    let area = Rect::new(
+        body.x + (body.width - width) / 2,
+        body.y + (body.height - height) / 2,
+        width,
+        height,
+    );
+    // Leave the pane borders intact without showing cut-off fields beside the prompt.
+    let strip = Rect::new(body.x + 1, area.y, body.width - 2, area.height);
+    frame.render_widget(Clear, strip);
+    let title = if forward { "Search /" } else { "Search ?" };
+    let mut remaining = usize::from(area.width.saturating_sub(3));
+    let mut start = query.len();
+    for (index, ch) in query.char_indices().rev() {
+        let cells = Span::raw(&query[index..index + ch.len_utf8()]).width();
+        if cells > remaining {
+            break;
+        }
+        remaining -= cells;
+        start = index;
+    }
+    let input = Line::from(query[start..].to_string());
+    let offset = input.width() as u16;
+    let hint = if area.width >= 38 {
+        "Enter search   Esc cancel   n repeat"
+    } else {
+        "Enter search  Esc cancel"
+    };
+    frame.render_widget(
+        Paragraph::new(vec![input, Line::from(muted(hint))])
+            .block(dialog_block(title, Color::LightCyan)),
+        area,
+    );
+    frame.set_cursor_position(ratatui::layout::Position::new(
+        area.x + 1 + offset,
+        area.y + 1,
+    ));
+}
+
 pub(crate) fn plain(value: impl Into<String>) -> Span<'static> {
     Span::styled(value.into(), Style::default().fg(Color::White))
 }
 
 pub(crate) fn muted(value: impl Into<String>) -> Span<'static> {
     Span::styled(value.into(), Style::default().fg(Color::Gray))
-}
-
-pub(crate) fn boxed(value: impl Into<String>, bg: Color) -> Span<'static> {
-    Span::styled(
-        format!(" {} ", value.into()),
-        Style::default().fg(Color::White).bg(bg),
-    )
 }
 
 pub(crate) fn label(value: impl Into<String>) -> Span<'static> {
@@ -134,10 +317,13 @@ pub(crate) fn summary_line(items: &[SummaryCell]) -> Line<'static> {
 }
 
 pub(crate) fn status_line(status: impl Into<String>) -> Line<'static> {
-    Line::from(Span::styled(
-        status.into(),
-        Style::default().fg(Color::Gray),
-    ))
+    let status = status.into();
+    let color = match status.split([' ', ':']).next() {
+        Some("Error" | "Failed" | "ERROR") => Color::LightRed,
+        Some("Warning" | "WARN" | "WARNING") => Color::Yellow,
+        _ => Color::Gray,
+    };
+    Line::from(Span::styled(status, Style::default().fg(color)))
 }
 
 pub(crate) fn control_line(items: &[(&str, Color, &str)]) -> Line<'static> {
@@ -152,21 +338,6 @@ pub(crate) fn control_line(items: &[(&str, Color, &str)]) -> Line<'static> {
         .max()
         .unwrap_or(0);
     build_control_line(items, &vec![(key_width, body_width); items.len()])
-}
-
-pub(crate) fn fixed_body_control_line(
-    items: &[(&str, Color, &str)],
-    body_width: usize,
-) -> Line<'static> {
-    let mut spans = Vec::new();
-    for (index, (key, color, text)) in items.iter().enumerate() {
-        if index > 0 {
-            spans.push(plain("  "));
-        }
-        spans.push(key_chip(key, *color));
-        spans.push(plain(format!(" {text:<body_width$}")));
-    }
-    Line::from(spans)
 }
 
 pub(crate) fn control_grid(rows: &[Vec<(&str, Color, &str)>]) -> Vec<Line<'static>> {
@@ -322,6 +493,68 @@ pub(crate) fn render_overlay(
 mod tests {
     use super::{centered_fixed_rect, footer_height};
     use ratatui::layout::Rect;
+
+    #[test]
+    fn aligned_details_and_selection_do_not_depend_on_label_byte_length() {
+        use super::*;
+        for label in ["Org", "組織", "ID   "] {
+            assert_eq!(detail_line(label, "值").width(), 22);
+        }
+        assert_ne!(selection_style(true).bg, selection_style(false).bg);
+        assert_eq!(
+            status_line("Error: denied").spans[0].style.fg,
+            Some(Color::LightRed)
+        );
+        assert_eq!(
+            status_line("Warning: partial").spans[0].style.fg,
+            Some(Color::Yellow)
+        );
+    }
+
+    #[test]
+    fn compact_browser_keeps_focus_and_whole_shortcuts() {
+        use super::*;
+        let area = Rect::new(0, 0, 60, 18);
+        assert_eq!(browser_panes(area, false, 42), [Rect::default(), area]);
+        assert_eq!(fit_line(Line::from("台北abc"), 5).to_string(), "台北…");
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 18)).unwrap();
+        terminal
+            .draw(|f| {
+                f.render_widget(pane_block("List", true, Color::Cyan, Color::Reset), area);
+                f.render_widget(Paragraph::new("Dashboard"), Rect::new(1, 6, 9, 1));
+                f.render_widget(
+                    browser_footer(
+                        60,
+                        &[
+                            ("Esc/q", "exit"),
+                            ("Tab", "pane"),
+                            (
+                                "Shift+Tab",
+                                "a very long label that cannot fit in this space",
+                            ),
+                        ],
+                        "ready",
+                    ),
+                    Rect::new(0, 16, 60, 2),
+                );
+                render_search(f, true, &"測試".repeat(34));
+            })
+            .unwrap();
+        let screen = terminal.backend().to_string();
+        assert!(
+            screen.contains("Esc/q exit")
+                && screen.contains("ready")
+                && screen.contains("Search /")
+        );
+        assert!(!screen.contains("Shift+"));
+        assert!(!screen.contains("Dashboard"));
+        for y in 6..10 {
+            for x in [0, 59] {
+                assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), "│");
+            }
+        }
+    }
 
     #[test]
     fn footer_height_accounts_for_status_line_and_borders() {

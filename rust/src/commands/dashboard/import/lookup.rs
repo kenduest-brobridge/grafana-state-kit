@@ -6,6 +6,15 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub(super) fn missing_only_uid(uid: &str) -> Result<()> {
+    if uid.trim().is_empty() {
+        return Err(crate::common::validation(
+            "--missing-only requires a non-empty UID on every Classic dashboard.",
+        ));
+    }
+    Ok(())
+}
+
 // Raw exports keep folder membership in the index, outside dashboard JSON.
 pub(super) fn indexed_folders(
     args: &ImportArgs,

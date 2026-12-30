@@ -10,6 +10,40 @@ use crate::alert::{CONTACT_POINT_KIND, MUTE_TIMING_KIND, RULE_KIND, TEMPLATE_KIN
 use crate::common::Result;
 use crate::grafana_api::{GrafanaApiClient, GrafanaConnection};
 
+#[test]
+fn alert_collections_require_a_response_body() {
+    assert!(super::expect_object_list(None, "empty response").is_err());
+    assert!(super::parse_template_list_response(None).is_err());
+    assert!(super::parse_template_list_response(Some(Value::Null))
+        .unwrap()
+        .is_empty());
+    assert!(super::expect_object_list(Some(json!([])), "bad list")
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn rule_preview_reuses_only_validated_collection_and_apply_reads_again() {
+    use crate::grafana_api::alert_live::{find_rule_for_import, RulePreviewIndex};
+    let mut lists = 0;
+    let mut get = |_: Method, path: &str, _: &[(String, String)], _: Option<&Value>| {
+        if path.ends_with("/alert-rules") {
+            lists += 1;
+            return Ok(Some(json!([{"uid":"listed"}])));
+        }
+        Err(crate::common::api_response(404, path, "absent"))
+    };
+    let mut preview = RulePreviewIndex::default();
+    for uid in ["a", "b"] {
+        assert!(find_rule_for_import(&mut get, uid, Some(&mut preview))
+            .unwrap()
+            .is_none());
+    }
+    assert!(find_rule_for_import(&mut get, "listed", Some(&mut preview)).is_err());
+    assert!(find_rule_for_import(&mut get, "b", None).unwrap().is_none());
+    assert_eq!(lists, 2);
+}
+
 const IDENTITY: &str = "ops/服務?filter#name %";
 const ENCODED_IDENTITY: &str = "ops%2F%E6%9C%8D%E5%8B%99%3Ffilter%23name%20%25";
 
@@ -167,7 +201,9 @@ fn alert_apply_routes_encode_identity_and_preserve_body() {
          -> Result<Option<Value>> {
             assert_eq!(actual, path);
             match method {
-                Method::GET => Ok(Some(json!({"version": "current-version"}))),
+                Method::GET => Ok(Some(
+                    json!({"name": IDENTITY, "version": "current-version"}),
+                )),
                 Method::PUT => {
                     let body = body.unwrap();
                     if kind == RULE_KIND || kind == CONTACT_POINT_KIND {

@@ -3,7 +3,8 @@ use clap::{Subcommand, ValueEnum};
 use super::alert_cli_args::{
     AlertAddContactPointArgs, AlertAddRuleArgs, AlertApplyArgs, AlertCloneRuleArgs,
     AlertDeleteArgs, AlertDiffArgs, AlertExportArgs, AlertImportArgs, AlertInitArgs, AlertListArgs,
-    AlertNewResourceArgs, AlertPlanArgs, AlertPreviewRouteArgs, AlertSetRouteArgs,
+    AlertNewResourceArgs, AlertPlanArgs, AlertPreviewRouteArgs, AlertRestoreArgs,
+    AlertSetRouteArgs,
 };
 use super::alert_help_texts::*;
 
@@ -48,6 +49,7 @@ pub enum AlertResourceKind {
 pub enum AlertCommandKind {
     Export,
     Import,
+    Restore,
     Diff,
     Plan,
     Apply,
@@ -77,17 +79,26 @@ pub enum AlertAuthoringCommandKind {
 pub enum AlertGroupCommand {
     #[command(
         about = "Export alerting resources into raw/ JSON files.",
-        after_help = ALERT_EXPORT_HELP_TEXT
+        after_help = ALERT_EXPORT_SHORT_HELP,
+        after_long_help = ALERT_EXPORT_HELP_TEXT
     )]
     Export(AlertExportArgs),
     #[command(
-        about = "Import alerting resource JSON files through the Grafana API.",
-        after_help = ALERT_IMPORT_HELP_TEXT
+        about = "Preview Classic alerts by default. Use --yes to create or --overwrite with --if-match to update.",
+        after_help = ALERT_IMPORT_SHORT_HELP,
+        after_long_help = ALERT_IMPORT_HELP_TEXT
     )]
     Import(AlertImportArgs),
     #[command(
-        about = "Compare local alerting export files against live Grafana resources.",
-        after_help = ALERT_DIFF_HELP_TEXT
+        about = "Restore existing Classic alerts only. Preview missing resources with alert import.",
+        after_help = ALERT_RESTORE_SHORT_HELP,
+        after_long_help = ALERT_RESTORE_HELP_TEXT
+    )]
+    Restore(AlertRestoreArgs),
+    #[command(
+        about = "Compare local alerts with Grafana. Exit codes: 0 identical, 1 differences, 2 comparison failed.",
+        after_help = ALERT_DIFF_HELP_TEXT,
+        after_long_help = ALERT_DIFF_HELP_TEXT
     )]
     Diff(AlertDiffArgs),
     #[command(

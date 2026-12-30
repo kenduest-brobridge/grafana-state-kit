@@ -67,7 +67,7 @@ When to use:
 Notes:
   - By default only direct dashboards in the source folder are copied.
   - Use --recursive to include child folders and their dashboards.
-  - Use --dry-run first; live writes require --yes.
+  - Preview with --dry-run. Write with --yes or use --overwrite to also update existing UIDs.
 
 Examples:
 
@@ -125,6 +125,8 @@ pub(crate) const DASHBOARD_EXPORT_AFTER_HELP: &str = r#"Notes:
 
 Examples:
 
+  grafana-util dashboard export --profile dev --output-dir ./dashboards
+
   Export dashboards from the current org with Basic auth and history artifacts:
     grafana-util dashboard export --url http://localhost:3000 --basic-user admin --prompt-password --output-dir ./dashboards --overwrite --include-history
 
@@ -146,39 +148,48 @@ Examples:
 
 pub(crate) const DASHBOARD_IMPORT_AFTER_HELP: &str = r#"Examples:
 
-  Preview one dashboard exported without --share-externally:
-    grafana-util dashboard import ./one/share/cpu-main.classic.json --profile dev --dry-run
+  grafana-util dashboard import ./dashboards --profile dev
+  grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run --json > preview.json
+  # Review preview.json before writing.
+  grafana-util dashboard import ./dashboards --profile dev --overwrite --if-match @preview.json
 
-  Select dashboards in the terminal and back up existing targets before writing:
-    grafana-util dashboard import ./dashboards --profile dev --interactive --replace-existing --backup-dir ./before
+  Preview one dashboard exported without --share-externally:
+    grafana-util dashboard import ./one/share/cpu-main.classic.json --profile dev
+
+  Preview creation of missing UIDs without changing existing dashboards:
+    grafana-util dashboard import ./dashboards --profile dev --missing-only
+
+  Select dashboards in the terminal. Overwrites automatically save the previous
+  dashboards in a private before-* directory beside the input:
+    grafana-util dashboard import ./dashboards --profile dev --interactive --overwrite
 
   Preview existing organizations using a Basic auth profile:
-    grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before --dry-run
-  Omit --dry-run to write. Preview recovery with the same profile:
-    grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only --dry-run
+    grafana-util dashboard import ./all --profile admin --use-export-org --update-existing-only --backup-dir ./before
+  Add --yes to write. Preview recovery with the same profile:
+    grafana-util dashboard import ./before/orgs --profile admin --use-export-org --update-existing-only
 
   Preview updates. Check the command printed to stderr before running it:
-    grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --dry-run --table
-
-  Or supply the preview fingerprint yourself and save existing dashboards first:
-    grafana-util dashboard import ./dashboards --profile dev --replace-existing --backup-dir ./before --if-match "$FINGERPRINT"
+    grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run --backup-dir ./before --table
 
   Review recovery against the same destination after checking for later edits:
-    grafana-util dashboard import ./before --profile dev --update-existing-only --dry-run --table
+    grafana-util dashboard import ./before --profile dev --update-existing-only --table
 
   Recovery does not delete newly created dashboards, restore permissions, or recreate folders.
 
-  Interactively choose exported dashboards to restore/import:
-    grafana-util dashboard import --url http://localhost:3000 --basic-user admin --prompt-password --input-dir ./dashboards/raw --interactive --replace-existing
+  Interactively select exported dashboards to preview:
+    grafana-util dashboard import ./dashboards/raw --profile stage --interactive --overwrite --dry-run --map-datasource prom-dev=prom-stage
+
+  --if-match is optional and also accepts the JSON ifMatch value. When available but omitted,
+  the first overwrite prints a warning to stderr.
 
   Let auto mode choose resource-v2 when Grafana 12+/13 serves its collection endpoint:
-    grafana-util dashboard import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./dashboards --dry-run --table
+    grafana-util dashboard import ./dashboards --profile dev --table
 
   Preview native schema v2 resources with an explicit expert override:
-    grafana-util dashboard import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./dashboards/resource-v2 --input-format resource-v2 --resource-namespace default --dry-run --table
+    grafana-util dashboard import ./dashboards/resource-v2 --profile dev --input-format resource-v2 --resource-namespace default --table
 
   Apply native schema v2 creates and permitted updates through /apis only:
-    grafana-util dashboard import --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input-dir ./dashboards/resource-v2 --input-format resource-v2 --resource-namespace default --replace-existing"#;
+    grafana-util dashboard import ./dashboards/resource-v2 --profile dev --input-format resource-v2 --resource-namespace default --overwrite"#;
 
 pub(crate) const DASHBOARD_BROWSE_AFTER_HELP: &str = r#"What it does:
   Browse the dashboard tree in a terminal UI, with live-only actions for edit, raw JSON review/apply, history, and delete.
@@ -215,8 +226,13 @@ pub(crate) const DASHBOARD_DELETE_AFTER_HELP: &str = r#"Examples:
     grafana-util dashboard delete --url http://localhost:3000 --prompt"#;
 
 pub(crate) const DASHBOARD_DIFF_AFTER_HELP: &str = r#"Exit codes: 0 identical, 1 differences, 2 comparison failed.
+Files and directories use auto detection. Check selected= on stderr.
+Use --input-format raw on both diff and import to require Classic.
 
 Examples:
+
+  grafana-util dashboard diff ./dashboards --profile dev
+  grafana-util dashboard diff ./dashboards --profile dev --json
 
   Compare one dashboard without reading adjacent files:
     grafana-util dashboard diff ./one/share/cpu.classic.json --profile dev
@@ -317,7 +333,7 @@ Examples:
     grafana-util dashboard publish --profile dev --input ./drafts/cpu-main.json --folder-uid infra --message 'Promote CPU dashboard'
 
   Publish one generated dashboard from standard input:
-    jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --replace-existing
+    jsonnet dashboards/cpu.jsonnet | grafana-util dashboard publish --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --input - --overwrite
 
   Watch one local draft file and rerun dry-run after each save:
     grafana-util dashboard publish --url http://localhost:3000 --basic-user admin --prompt-password --input ./drafts/cpu-main.json --dry-run --watch"#;
@@ -481,7 +497,7 @@ pub(crate) const DASHBOARD_HISTORY_RESTORE_AFTER_HELP: &str = r#"Examples:
   Preview a restore without changing Grafana:
     grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --version 17 --dry-run --output-format table
 
-  Prompt for one recent version, preview it, and confirm the restore:
+  Prompt for one recent version and preview it. Add --yes to confirm a restore:
     grafana-util dashboard history restore --url http://localhost:3000 --basic-user admin --prompt-password --dashboard-uid cpu-main --prompt
 
   Restore a historical version and record a new revision message:

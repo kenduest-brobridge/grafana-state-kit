@@ -36,6 +36,10 @@ enum ReadRetries {
 }
 
 impl JsonHttpClient {
+    pub(crate) fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
     pub fn new(config: JsonHttpClientConfig) -> Result<Self> {
         Self::new_with_ca_cert(config, None)
     }

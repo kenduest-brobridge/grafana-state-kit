@@ -11,6 +11,9 @@ pub(crate) mod grouped_specs;
 mod routing;
 mod schema;
 
+pub(crate) const DAILY_HELP_TEMPLATE: &str =
+    "{about}\n\n{usage-heading} {usage}\n\n{before-help}{all-args}{after-help}";
+
 pub(crate) use contextual::canonicalize_inferred_subcommands;
 pub use flat::render_unified_help_flat_text;
 pub use routing::{

@@ -46,13 +46,42 @@ fn rejects_invalid_duplicate_or_unused_mappings_without_writes() {
 }
 
 #[test]
-fn interactive_mapping_is_rejected_with_preview_guidance_before_requests() {
-    let args = args(&["--interactive", "--map-datasource", "old=new"]);
-    let error = import_dashboards_with_request(|_, _, _, _| panic!("unexpected request"), &args)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("Remove --interactive"), "{error}");
-    assert!(error.contains("--dry-run"), "{error}");
+fn interactive_mapping_validates_pairs_and_preserves_single_org_scope() {
+    let mut args = args(&["--interactive", "--map-datasource", "old=new"]);
+    super::datasource_mapping::validate_options(&args).unwrap();
+    args.use_export_org = true;
+    assert!(super::datasource_mapping::validate_options(&args).is_err());
+    args.use_export_org = false;
+    args.map_datasource.push("old=another".into());
+    assert!(super::datasource_mapping::validate_options(&args).is_err());
+}
+
+#[cfg(feature = "tui")]
+#[test]
+fn interactive_mapping_checks_selected_documents_against_the_review() {
+    use super::datasource_mapping::MappedDashboards;
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("cpu.json");
+    let mut args = args(&["--interactive", "--map-datasource", "old=new"]);
+    let files = std::slice::from_ref(&file);
+    let mut doc = json!({"uid":"cpu","title":"CPU","schemaVersion":39,
+        "panels":[{"datasource":{"uid":"old","type":"prometheus"}}]});
+    fs::write(&file, doc.to_string()).unwrap();
+    let mut cache = super::ImportLookupCache::default();
+    args.map_datasource.push("other=another".into());
+    let reviewed = MappedDashboards::review_document(&args, &file, dir.path(), None).unwrap();
+    assert_eq!(reviewed["panels"][0]["datasource"]["uid"], "new");
+    assert!(MappedDashboards::prepare(&args, files, dir.path(), None).is_err());
+    args.map_datasource.pop();
+    let prepared = MappedDashboards::prepare(&args, files, dir.path(), None).unwrap();
+    assert!(prepared.verify_review(&args, &cache).is_err());
+    cache.reviewed_sources.insert(file.clone(), reviewed);
+    prepared.verify_review(&args, &cache).unwrap();
+    doc["title"] = json!("Changed");
+    fs::write(&file, doc.to_string()).unwrap();
+    let changed = MappedDashboards::prepare(&args, files, dir.path(), None).unwrap();
+    assert!(changed.verify_review(&args, &cache).is_err());
+    assert_eq!(prepared.load(&file).unwrap()["title"], "CPU");
 }
 
 #[test]

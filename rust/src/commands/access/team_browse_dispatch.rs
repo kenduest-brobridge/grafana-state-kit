@@ -24,14 +24,6 @@ where
     match key.code {
         KeyCode::BackTab | KeyCode::Tab => {
             state.toggle_focus();
-            state.status = format!(
-                "Focused {} pane.",
-                if state.focus == PaneFocus::List {
-                    "list"
-                } else {
-                    "facts"
-                }
-            );
         }
         KeyCode::Up => {
             if state.focus == PaneFocus::List {

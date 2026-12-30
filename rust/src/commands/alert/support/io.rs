@@ -17,6 +17,22 @@ pub(crate) struct AlertInputFile {
 impl AlertInputFile {
     pub fn load(&self) -> Result<(Value, String, Map<String, Value>)> {
         let document = load_alert_resource_file(&self.path, "Alerting resource")?;
+        if document.get("redacted").is_some() || document.get("importable").is_some() {
+            return Err(message(
+                "Alert inventory snapshots are read-only. Supply a Classic alert export.",
+            ));
+        }
+        for (key, version) in [
+            ("apiVersion", super::super::TOOL_API_VERSION),
+            ("schemaVersion", super::super::TOOL_SCHEMA_VERSION),
+        ] {
+            if document
+                .get(key)
+                .is_some_and(|value| value.as_i64() != Some(version))
+            {
+                return Err(message("Expected a Classic alert export. For supported complete native rules use workspace import-resource."));
+            }
+        }
         let (kind, payload) = super::build_import_operation(&document)?;
         if let Some(entry) = &self.manifest {
             let matches_identity = |field: &str| {
@@ -25,6 +41,12 @@ impl AlertInputFile {
                 })
             };
             let matches = match kind.as_str() {
+                CONTACT_POINT_KIND
+                    if entry["uid"] == ""
+                        && payload.get("uid").and_then(Value::as_str) == Some("") =>
+                {
+                    matches_identity("name") && matches_identity("type")
+                }
                 RULE_KIND | CONTACT_POINT_KIND => matches_identity("uid"),
                 MUTE_TIMING_KIND | TEMPLATE_KIND => matches_identity("name"),
                 POLICIES_KIND => true,
@@ -72,14 +94,20 @@ pub(crate) fn discover_alert_export_files(root: &Path) -> Result<Vec<AlertInputF
         }
     }
     let index = load_json_object_file(&index_path, "Alert export index")?;
-    if index["kind"] != ROOT_INDEX_KIND || index["schemaVersion"] != TOOL_SCHEMA_VERSION {
+    if index.get("kind").and_then(Value::as_str) != Some(ROOT_INDEX_KIND)
+        || index.get("schemaVersion").and_then(Value::as_i64) != Some(TOOL_SCHEMA_VERSION)
+    {
         return Err(invalid());
     }
     let root = std::path::absolute(root)?;
     let mut expected = BTreeMap::new();
     for (kind, dir) in super::resource_subdir_by_kind() {
         let directory = root.join(RAW_EXPORT_SUBDIR).join(dir);
-        for entry in index[dir].as_array().ok_or_else(invalid)? {
+        for entry in index
+            .get(dir)
+            .and_then(Value::as_array)
+            .ok_or_else(invalid)?
+        {
             let recorded = Path::new(entry["path"].as_str().ok_or_else(invalid)?);
             let mut path = std::path::absolute(recorded)?;
             if !path.starts_with(&directory) && recorded.is_relative() {

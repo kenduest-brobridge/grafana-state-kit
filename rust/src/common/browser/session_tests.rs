@@ -90,20 +90,20 @@ fn browser_detail_fallback_fact_trims_or_uses_fallback() {
 fn browser_detail_info_line_formats_label_value_with_fallback() {
     assert_eq!(
         super::browser_detail_info_line("Login", "alice", "-").to_string(),
-        "Login             : alice"
+        "Login               alice"
     );
     assert_eq!(
         super::browser_detail_info_line("Email", "", "-").to_string(),
-        "Email             : -"
+        "Email               -"
     );
 }
 
 #[cfg(feature = "tui")]
 #[test]
-fn browser_review_empty_line_formats_review_prefixed_message() {
+fn browser_review_empty_line_does_not_repeat_pane_title() {
     assert_eq!(
         super::browser_review_empty_line("No review evidence.").to_string(),
-        "REVIEW No review evidence."
+        "No review evidence."
     );
 }
 
