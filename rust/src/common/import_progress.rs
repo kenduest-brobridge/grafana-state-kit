@@ -25,7 +25,7 @@ impl ImportProgress {
     }
 
     pub(crate) fn acknowledge(&mut self) {
-        self.completed.push(std::mem::take(&mut self.current));
+        self.completed.push(self.current.clone());
     }
 
     fn summary(&self, domain: &str) -> Option<String> {
@@ -74,5 +74,16 @@ mod tests {
         assert!(summary.contains("not attempted: 1"));
         assert!(!summary.contains("skipped"));
         assert!(!summary.contains('\n'));
+    }
+
+    #[test]
+    fn receipt_failure_reports_the_acknowledged_current_item() {
+        let mut progress = ImportProgress::new(2);
+        progress.start(0, "created");
+        progress.acknowledge();
+        let summary = progress.summary("Alert").unwrap();
+        assert!(summary.contains(r#"1/2 "created""#));
+        assert!(summary.contains(r#"Acknowledged writes (1): ["created"]"#));
+        assert!(summary.contains("not attempted: 1"));
     }
 }

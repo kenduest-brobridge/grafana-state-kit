@@ -10,6 +10,150 @@ use std::time::{Duration, Instant};
 use tempfile::tempdir;
 
 #[test]
+fn alert_import_records_actual_org_and_preview_does_not_fetch_it() {
+    let temp = tempdir().unwrap();
+    let desired = temp.path().join("rules");
+    std::fs::create_dir(&desired).unwrap();
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/alert_recreate_contract_cases.json"
+    ))
+    .unwrap();
+    for uid in ["first-rule", "second-rule"] {
+        let mut payload = fixture["recreateCases"][0]["payload"].clone();
+        payload["uid"] = json!(uid);
+        std::fs::write(desired.join(format!("{uid}.json")), payload.to_string()).unwrap();
+    }
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            eprintln!("Skipping Alert import HTTP fixture: localhost listener is denied.");
+            return;
+        }
+        Err(error) => panic!("{error}"),
+    };
+    listener.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let done = Arc::new(AtomicBool::new(false));
+    let server_done = Arc::clone(&done);
+    let server = std::thread::spawn(move || {
+        let mut requests = Vec::new();
+        let mut writes = 0;
+        while !server_done.load(Ordering::Relaxed) {
+            let (mut stream, _) = match listener.accept() {
+                Ok(connection) => connection,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                Err(error) => panic!("{error}"),
+            };
+            stream.set_nonblocking(false).unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            let parts: Vec<_> = line.split_whitespace().collect();
+            let (method, path) = (parts[0], parts[1]);
+            let mut length = 0;
+            loop {
+                let mut header = String::new();
+                reader.read_line(&mut header).unwrap();
+                if header == "\r\n" || header.is_empty() {
+                    break;
+                }
+                if let Some(value) = header.to_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse::<usize>().unwrap();
+                }
+            }
+            let mut payload = vec![0; length];
+            reader.read_exact(&mut payload).unwrap();
+            requests.push(format!("{method} {path}"));
+            let (status, body) = match (method, path) {
+                ("GET", "/api/org") => ("200 OK", json!({"id": 7})),
+                ("GET", "/api/v1/provisioning/alert-rules") => ("200 OK", json!([])),
+                ("GET", _) => ("404 Not Found", json!({"message": "not found"})),
+                ("POST", "/api/v1/provisioning/alert-rules") => {
+                    writes += 1;
+                    if writes == 1 {
+                        ("201 Created", json!({"uid": "first-rule"}))
+                    } else {
+                        ("503 Service Unavailable", json!({"message": "failed"}))
+                    }
+                }
+                _ => panic!("unexpected request {method} {path}"),
+            };
+            let body = body.to_string();
+            write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+        requests
+    });
+    let run = |flag: &str, state: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_grafana-util"))
+            .args(["alert", "import"])
+            .arg(&desired)
+            .args(["--url", &url, "--token", "test-token", flag])
+            .env("XDG_STATE_HOME", state)
+            .output()
+            .unwrap()
+    };
+    let state = temp.path().join("state");
+    let invalid_state = temp.path().join("invalid-state");
+    std::fs::write(&invalid_state, "not a directory").unwrap();
+    let preview = run("--dry-run", &state);
+    let blocked = run("--yes", &invalid_state);
+    let write = run("--yes", &state);
+    done.store(true, Ordering::Relaxed);
+    let requests = server.join().unwrap();
+    assert!(
+        preview.status.success(),
+        "{}",
+        String::from_utf8_lossy(&preview.stderr)
+    );
+    assert!(!blocked.status.success());
+    let blocked_stderr = String::from_utf8_lossy(&blocked.stderr);
+    assert!(
+        blocked_stderr.contains("This request was not sent"),
+        "{blocked_stderr}"
+    );
+    assert!(
+        blocked_stderr.contains("Acknowledged writes (0)"),
+        "{blocked_stderr}"
+    );
+    assert!(!write.status.success());
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| *request == "GET /api/org")
+            .count(),
+        2,
+        "{requests:?}"
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|request| request.starts_with("POST "))
+            .count(),
+        2,
+        "{requests:?}"
+    );
+    let journal_dir = temp.path().join("state/grafana-util/imports");
+    let journal_path = std::fs::read_dir(journal_dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let journal = std::fs::read_to_string(journal_path).unwrap();
+    let entries: Vec<Value> = journal
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(entries.len(), 3);
+    assert!(entries.iter().all(|entry| entry["org"] == "7"));
+    assert_eq!(entries[1]["state"], "confirmed");
+    assert_eq!(entries[2]["state"], "intent");
+}
+
+#[test]
 fn alert_apply_binary_reports_write_failures_and_exits_nonzero() {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../tests/fixtures/alert_recreate_contract_cases.json"

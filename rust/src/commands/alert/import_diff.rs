@@ -681,6 +681,13 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
             eprintln!("Preview recovery with grafana-util alert restore {:?}", dir);
         }
     }
+    // The preview does not need organization identity unless it fingerprints an overwrite.
+    // Resolve it before a create-only write so retained receipts identify the real target.
+    let org = if !rows.is_empty() && !args.replace_existing {
+        client.current_org_id()?.to_string()
+    } else {
+        org
+    };
     if !rows.is_empty() {
         crate::common::report_import_target(
             if restore {
@@ -698,21 +705,21 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     for (index, row) in rows.iter().enumerate() {
         let display_id = display_identity(&row.kind, &row.payload);
         progress.start(index, &format!("{}/{display_id}", row.kind));
-        let (action, identity) =
-            import_resource_document(&client, row, &org, index).inspect_err(|_| {
-                if progress.report("Alert") {
-                    if let Some(command) = alert_preview(args, "diff", input_dir)
-                        .and_then(|command| with_linkage(args, command))
-                    {
-                        eprintln!(
-                            "Compare on the same target with the same credentials:\n  {command}"
-                        );
-                    }
+        let report_failure = |progress: &crate::common::ImportProgress| {
+            if progress.report("Alert") {
+                if let Some(command) = alert_preview(args, "diff", input_dir)
+                    .and_then(|command| with_linkage(args, command))
+                {
+                    eprintln!("Compare on the same target with the same credentials:\n  {command}");
                 }
-            })?;
+            }
+        };
+        let (action, identity) = import_resource_document(&client, row, &org, index)
+            .inspect_err(|_| report_failure(&progress))?;
         progress.acknowledge();
         if row.live.is_none() {
-            crate::common::record_created(&row.kind, &org, &identity)?;
+            crate::common::record_created(&row.kind, &org, &identity)
+                .inspect_err(|_| report_failure(&progress))?;
         }
         println!(
             "{verb} {} -> kind={} id={identity} action={action}",
