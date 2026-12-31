@@ -414,39 +414,43 @@ fn check_empty_receiver<'a>(
     Err(message("The target lacks the exported notification receiver 'empty'. Import the raw/rules directory for rules only, or configure a valid receiver before retrying."))
 }
 
-pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
-    let input_dir = args
-        .input_dir
-        .as_deref()
-        .ok_or_else(|| message("Missing alert import directory."))?;
-    guard::validate_options(args, input_dir)?;
-    let resource_files = discover_alert_export_files(input_dir)?;
-    let linkage_mappings = AlertLinkageMappings::load(
-        args.dashboard_uid_map.as_deref(),
-        args.panel_id_map.as_deref(),
-    )?;
-    let mut policies_seen = 0usize;
-    let mut seen = std::collections::HashSet::new();
-    let mut inputs = Vec::with_capacity(resource_files.len());
-    for file in &resource_files {
-        let (document, kind, payload) = file.load()?;
-        policies_seen = count_policy_documents(&kind, policies_seen)?;
-        let key = guard::validate_payload(&kind, &payload)?;
-        if !key.is_empty() && !seen.insert((kind.clone(), key.to_string())) {
-            return Err(message(format!(
-                "Duplicate {kind} identity in the alert import."
-            )));
-        }
-        inputs.push((&file.path, document, kind, key.to_owned(), payload));
-    }
-    let context = build_auth_context(args)?;
-    let client = GrafanaAlertClient::new(&context)?;
-    let mode = AlertImportPolicy::from_args(args);
+struct ImportInput<'a> {
+    path: &'a std::path::Path,
+    document: Value,
+    kind: String,
+    key: String,
+    payload: Map<String, Value>,
+}
+
+struct ImportPlan<'a> {
+    rows: Vec<guard::ImportRow<'a>>,
+    fingerprint: Option<String>,
+    org: String,
+    missing: usize,
+    existing: usize,
+}
+
+fn plan_import<'a>(
+    args: &AlertCliArgs,
+    input_dir: &std::path::Path,
+    inputs: Vec<ImportInput<'a>>,
+    linkage_mappings: &AlertLinkageMappings,
+    client: &GrafanaAlertClient,
+    target_url: &str,
+    mode: AlertImportPolicy,
+) -> Result<ImportPlan<'a>> {
     let restore = mode == AlertImportPolicy::Restore;
     let mut rows = Vec::with_capacity(inputs.len());
     let mut blocked = std::collections::BTreeMap::new();
     let mut planning = guard::PlanningIndex::new(args.dry_run);
-    for (path, document, kind, key, payload) in inputs {
+    for ImportInput {
+        path,
+        document,
+        kind,
+        key,
+        payload,
+    } in inputs
+    {
         let live = if !restore
             && kind == CONTACT_POINT_KIND
             && payload.get("uid").and_then(Value::as_str) == Some("")
@@ -462,26 +466,20 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
             }
             Some(current.clone())
         } else {
-            guard::read_live(&client, &kind, &key, Some(&mut planning))?
+            guard::read_live(client, &kind, &key, Some(&mut planning))?
         };
         if args.missing_only && live.is_none() {
             if let Err(error) = guard::require_create_only_route(&kind, &key) {
-                blocked.insert(path.as_path(), error);
+                blocked.insert(path, error);
             }
         }
-        let payload = if mode.skip(live.is_some()) || blocked.contains_key(path.as_path()) {
+        let payload = if mode.skip(live.is_some()) || blocked.contains_key(path) {
             payload
         } else {
             if kind == CONTACT_POINT_KIND {
                 crate::alert::validate_contact_write(&payload, live.as_ref())?;
             }
-            prepare_import_payload_for_target(
-                &client,
-                &kind,
-                &payload,
-                &document,
-                &linkage_mappings,
-            )?
+            prepare_import_payload_for_target(client, &kind, &payload, &document, linkage_mappings)?
         };
         rows.push(guard::ImportRow {
             path,
@@ -515,7 +513,7 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let (fingerprint, org) = if args.replace_existing {
         let org = client.current_org_id()?;
         (
-            Some(guard::fingerprint(&context.url, org, &rows, restore)?),
+            Some(guard::fingerprint(target_url, org, &rows, restore)?),
             org.to_string(),
         )
     } else {
@@ -529,6 +527,65 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         return Err(message("Alert import or restore changed since preview. Review the command, inputs and target again before writing."));
     }
     let (missing, existing) = guard::count_missing_and_existing(&rows);
+    Ok(ImportPlan {
+        rows,
+        fingerprint,
+        org,
+        missing,
+        existing,
+    })
+}
+
+pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
+    let input_dir = args
+        .input_dir
+        .as_deref()
+        .ok_or_else(|| message("Missing alert import directory."))?;
+    guard::validate_options(args, input_dir)?;
+    let resource_files = discover_alert_export_files(input_dir)?;
+    let linkage_mappings = AlertLinkageMappings::load(
+        args.dashboard_uid_map.as_deref(),
+        args.panel_id_map.as_deref(),
+    )?;
+    let mut policies_seen = 0usize;
+    let mut seen = std::collections::HashSet::new();
+    let mut inputs = Vec::with_capacity(resource_files.len());
+    for file in &resource_files {
+        let (document, kind, payload) = file.load()?;
+        policies_seen = count_policy_documents(&kind, policies_seen)?;
+        let key = guard::validate_payload(&kind, &payload)?;
+        if !key.is_empty() && !seen.insert((kind.clone(), key.to_string())) {
+            return Err(message(format!(
+                "Duplicate {kind} identity in the alert import."
+            )));
+        }
+        inputs.push(ImportInput {
+            path: &file.path,
+            document,
+            kind,
+            key: key.to_owned(),
+            payload,
+        });
+    }
+    let context = build_auth_context(args)?;
+    let client = GrafanaAlertClient::new(&context)?;
+    let mode = AlertImportPolicy::from_args(args);
+    let restore = mode == AlertImportPolicy::Restore;
+    let ImportPlan {
+        mut rows,
+        fingerprint,
+        org,
+        missing,
+        existing,
+    } = plan_import(
+        args,
+        input_dir,
+        inputs,
+        &linkage_mappings,
+        &client,
+        &context.url,
+        mode,
+    )?;
     if restore && missing > 0 {
         if let Some(command) = missing_import_preview(args, input_dir) {
             eprintln!("Restore skips missing resources. To preview creation, reuse the same target and credentials:\n  {command}");
