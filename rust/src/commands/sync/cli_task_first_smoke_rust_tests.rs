@@ -354,6 +354,8 @@ fn task_first_workspace_test_fetch_live_checks_returned_availability() {
                 while requests.len() < 3 && Instant::now() < deadline {
                     match listener.accept() {
                         Ok((mut stream, _)) => {
+                            // Accepted sockets can inherit nonblocking mode on macOS.
+                            stream.set_nonblocking(false).unwrap();
                             stream
                                 .set_read_timeout(Some(Duration::from_secs(2)))
                                 .unwrap();
