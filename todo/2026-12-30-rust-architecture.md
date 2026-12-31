@@ -1,5 +1,24 @@
 # Rust architecture maintenance
 
+## A61–A65 write safety and routed imports
+
+Baseline dev daf6d0fb. Keep the CLI and existing safeguards. No new options or general import framework.
+
+- [x] A61 Reject write redirects without following them. Keep read behavior.
+- [x] A62 Validate datasource creation evidence for add and import before reporting success.
+- [x] A63 Explain journal failures before sending and after confirmation with accurate partial progress.
+- [x] A64 Record the actual organization for Alert create-only receipts.
+- [x] A65 Share routed datasource planning and numeric totals across output formats. Preserve fresh write checks.
+
+### Verification and review
+
+- Real CLI on isolated Grafana 12.0.0, 12.4.18 and 13.4.1 verified assigned and explicit UIDs, two-org table and JSON previews, fingerprinted overwrite, blocked journal path before POST, datasource recreation, missing-only Alert preview, creation and repeat. The post-confirmation disk failure progress check was a unit test.
+- Loopback CLI rejected 302, 303, 307, 308, unrelated JSON and conflicting UID with one POST each. A matching response succeeded. A separate Alert fixture verified a retained org 7 journal after partial failure.
+- Fixed a macOS nonblocking test socket after a Workspace fixture failed. Full Rust rerun passed 2,506 with one ignored. Clippy all targets with warnings denied, rustfmt and quality-ai-workflow passed.
+- Claude scored sanitized excerpts 8.5 for architecture, 8 for low coupling, 8 for maintainability and 8.3 overall. Shared UID validation and reported server-assigned UIDs. Retained fresh organization checks instead of trusting a stale snapshot.
+- Verified a 12.0.0 export against 12.4.18 where source 2 received target 3 before source 3. The CLI stopped before datasource writes and kept the confirmed organization receipt. An empty organization can remain. Check IDs before any retry because routing matches by ID. No automatic remapping or removal.
+- Pre-commit review added 301 coverage and reproduced false confirmation when Grafana assigns a UID but returns no matching name. Require name evidence in that case. The three live versions rejected the proposed dotted UID fixture with HTTP 400, so the UID policy stays unchanged.
+
 ## A56–A60 focused maintenance
 
 Baseline dev 610a9575. Preserve preview, explicit writes, recovery and the current CLI. No new features or general framework.

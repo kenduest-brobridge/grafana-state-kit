@@ -1,6 +1,7 @@
 # ai-changes.md
 
 Current AI change log only.
+- Rejected redirected writes and unrelated datasource create responses. Kept import progress on receipt failures and resolved the Alert organization before creation. Routed datasource previews now share one organization inventory per plan.
 - Grouped Status modules under their owner and shared the current-org reader. Separated Alert import planning from preview and execution. Incomplete required package-test counts now produce partial status when no blocker is known.
 - Added Team recovery context and admin demotion previews, indexed multi-row team matches and routed staged checks through Sync exports. Dashboard live adapters now supply authoring requests.
 - Separated team import phases, shared membership safeguards and checked write intent at import entry points. Moved staged artifacts under Status and guarded command HTTP dependencies.

@@ -1,6 +1,7 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Never follow write redirects. Verify the returned datasource UID before acknowledging creation. Preserve acknowledged writes in journal errors and record the actual Alert organization.
 - Keep the Status contract and staged builders independent of CLI parsing. Read datasource status through its domain exports. In package-test status, preserve explicit blockers and distinguish incomplete required counts from zero.
 - Keep Team lookup indexes local to one inventory. Verify live state after interrupted writes before using a backup or creation journal. Dashboard authoring receives fetch and publish callbacks from live adapters.
 - Keep staged loading independent of Overview presentation. Only transport code should construct HTTP clients. Validate write intent before reading Access and Alert import bundles, including calls that skip CLI parsing.
