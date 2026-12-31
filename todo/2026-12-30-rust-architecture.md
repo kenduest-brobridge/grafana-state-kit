@@ -1,5 +1,24 @@
 # Rust architecture maintenance
 
+## A56–A60 focused maintenance
+
+Baseline dev 610a9575. Preserve preview, explicit writes, recovery and the current CLI. No new features or general framework.
+
+- [x] A56 Distinguish missing or invalid package-test counts from zero. Preserve nested provider evidence and known blockers.
+- [x] A57 Separate Alert import planning from preview and writes without changing guard order.
+- [x] A58 Group Status modules under their owner and keep the existing public paths.
+- [x] A59 Hide datasource status internals. Route staged and live reads through the datasource exports.
+- [x] A60 Share GET /api/org for Access, Dashboard and Datasource. Keep distinct search response contracts.
+
+### Verification and review
+
+- Reproduced false ready status in staged and live readers before the fix. Claude identified differences for nested secret and alert blockers and the aggregate count. Both readers now use the strongest evidence per category and only use the aggregate as a fallback. Local and live Alert payloads already validate receiver and name before indexing.
+- Used the debug grafana-util binary and isolated containers from scripts/test-rust-live-grafana.sh on 12.0.0, 12.4.18 and 13.4.1. Each passed dashboard and Alert export, workspace package-test and live preview, status live with datasource inventory, Alert restore, diff, fingerprint-guarded overwrite, backup and recreation. These were per-version runs.
+- The generated bundle reported blocked on each server. Controlled package-test inputs with live reads gave ready for valid counts, partial for missing and mistyped counts, and blocked for known, nested secret, nested alert and aggregate blockers. Current-org 401, 403, 500, empty and malformed responses use local HTTP fixtures.
+- Rust quality passed 2,501 tests with one ignored. Without TUI the Status CLI and Overview targets passed 14 and 29 tests. Architecture checks had nine size warnings and no hard failures.
+- Sanitized excerpt review scored AGY 7.5 and Claude 7.5 overall. The empty UID collision suggested by AGY is already prevented by read_live returning None before lookup. Claude identified an optional blocker supplied as a string. Reproduced false ready on 13.4.1, then rejected invalid counts as partial while retaining absent optional fields. Reran 268 Sync tests, fmt, Clippy and all three live runs after this last change. Scores predate that change.
+- [x] Reproduced a false ready result when a nonempty summary accompanied an empty package. Both paths now prefer package counts and use the same plan-only warning source. Passed 269 Sync tests, fmt, Clippy and status live with conflicting inputs on isolated Grafana 12.0.0, 12.4.18 and 13.4.1. Track grouped dev commits and CI in GitHub Actions.
+
 ## Integration review through A55
 
 - [x] Reviewed the combined changes for write safety, error handling and contract drift. A native export followed a linked resource-v1 directory and created an external index. Check directories below the selected output root during planning and again before publication. This does not guarantee protection against concurrent filesystem swaps.

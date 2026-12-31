@@ -21,7 +21,7 @@
 
 - CLI 說明、補全和分派由 `cli/mod.rs` 組合。Dashboard 的相依性分析和查詢特徵由 `commands/dashboard/mod.rs` 管理。
 - `commands/config/profile/artifacts.rs` 讀取設定並傳入根目錄，`common/artifact_workspace.rs` 只解析執行編號與路徑。各命令決定省略編號時的預設值與更新最新指標的時機。
-- Status 的即時彙整和終端介面由 `commands/status/mod.rs` 組合。共用時間判斷屬於 `project_status::freshness`。Datasource 的即時與離線狀態由 `datasource::project_status` 管理。Workspace 在 `commands/sync/input_normalization.rs` 共用來源選擇規則。
+- `commands/status/mod.rs` 組合 Status 的資料契約、即時與離線彙整、Overview 和終端介面。`project_status::freshness` 提供共用時間判斷。Status 透過 `datasource` 匯出的函式讀取資料來源狀態。Workspace 在 `commands/sync/input_normalization.rs` 共用來源選擇規則。
 - `commands/dashboard/export_batch.rs` 讓預覽和正式匯出共用目的地檢查。預覽只檢查路徑，正式匯出才建立目錄、暫存檔及回復資料。多組織的最外層索引與各組織資料一起發布。回復機制只處理程式能捕捉的錯誤。
 - `StagedInputs` 在 `commands/status/staged_inputs.rs` 定義，由 `project_status` 共用。Workspace、Status 和 Overview 各自在命令入口轉換輸入路徑，輸出格式不參與來源選擇。
 - Workspace 預覽先採用明確指定的來源。指定的檔案讀取失敗時，直接回報錯誤。Workspace 和 Status 共享狀態資料與文字輸出，Status 的資源彙整仍使用 Workspace 的預檢結果。
