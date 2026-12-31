@@ -512,3 +512,99 @@ fn request_json_rejects_unresolved_redirects_and_not_modified() {
         assert_eq!(error.status_code().unwrap().to_string(), &status[..3]);
     }
 }
+
+#[test]
+fn write_redirects_are_not_followed() {
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return,
+        Err(error) => panic!("failed to bind test listener: {error}"),
+    };
+    drop(listener);
+    for status in [301, 302, 303, 307, 308] {
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let (done, finished) = std::sync::mpsc::channel();
+            let server = thread::spawn(move || {
+                let mut count = 0;
+                loop {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            stream.set_nonblocking(false).unwrap();
+                            stream
+                                .set_read_timeout(Some(Duration::from_secs(3)))
+                                .unwrap();
+                            let mut request = [0; 4096];
+                            assert!(stream.read(&mut request).unwrap() > 0);
+                            count += 1;
+                            write!(stream, "HTTP/1.1 {status} redirect\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                        }
+                        Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                            if !matches!(
+                                finished.recv_timeout(Duration::from_millis(5)),
+                                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                            ) {
+                                break;
+                            }
+                        }
+                        Err(error) => panic!("accept: {error}"),
+                    }
+                }
+                count
+            });
+            let client = JsonHttpClient::new(JsonHttpClientConfig {
+                base_url: format!("http://{address}"),
+                headers: vec![],
+                timeout_secs: 3,
+                verify_ssl: false,
+            })
+            .unwrap();
+            let result = client.request_json(method.clone(), "/api/write", &[], None);
+            done.send(()).unwrap();
+            assert_eq!(server.join().unwrap(), 1, "{method} {status}");
+            assert_eq!(
+                result.unwrap_err().status_code(),
+                Some(status),
+                "{method} {status}"
+            );
+        }
+    }
+}
+
+#[test]
+fn read_redirects_are_still_followed() {
+    let listener = match TcpListener::bind("127.0.0.1:0") {
+        Ok(listener) => listener,
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => return,
+        Err(error) => panic!("failed to bind test listener: {error}"),
+    };
+    let address = listener.local_addr().unwrap();
+    let server = thread::spawn(move || {
+        for response in [
+            "HTTP/1.1 302 Found\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            stream.write_all(response.as_bytes()).unwrap();
+        }
+    });
+    let client = JsonHttpClient::new(JsonHttpClientConfig {
+        base_url: format!("http://{address}"),
+        headers: vec![],
+        timeout_secs: 3,
+        verify_ssl: false,
+    })
+    .unwrap();
+    assert_eq!(
+        client
+            .request_json(Method::GET, "/api/read", &[], None)
+            .unwrap(),
+        Some(json!({}))
+    );
+    server.join().unwrap();
+}

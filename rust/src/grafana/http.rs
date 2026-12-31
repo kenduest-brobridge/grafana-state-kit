@@ -25,6 +25,7 @@ pub struct JsonHttpClientConfig {
 pub struct JsonHttpClient {
     base_url: String,
     client: Client,
+    write_client: Client,
     read_retries: ReadRetries,
 }
 
@@ -90,21 +91,32 @@ impl JsonHttpClient {
             headers.insert(header_name, header_value);
         }
 
-        let mut builder = builder
-            .default_headers(headers)
-            .timeout(std::time::Duration::from_secs(config.timeout_secs))
-            .danger_accept_invalid_certs(!config.verify_ssl);
+        let configure = |builder: reqwest::blocking::ClientBuilder| {
+            builder
+                .default_headers(headers.clone())
+                .timeout(std::time::Duration::from_secs(config.timeout_secs))
+                .danger_accept_invalid_certs(!config.verify_ssl)
+        };
+        let mut builder = configure(builder);
+        let mut write_builder = configure(
+            Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never()),
+        );
         if let Some(ca_cert_path) = ca_cert {
             let pem_bundle = fs::read(ca_cert_path)?;
             for cert in Certificate::from_pem_bundle(&pem_bundle)? {
-                builder = builder.add_root_certificate(cert);
+                builder = builder.add_root_certificate(cert.clone());
+                write_builder = write_builder.add_root_certificate(cert);
             }
         }
         let client = builder.build()?;
+        let write_client = write_builder.build()?;
 
         Ok(Self {
             base_url: config.base_url.trim_end_matches('/').to_string(),
             client,
+            write_client,
             read_retries,
         })
     }
@@ -121,7 +133,12 @@ impl JsonHttpClient {
         let url = self.build_url(path, params)?;
         let mut attempt = 0;
         let response = loop {
-            let mut request = self.client.request(method.clone(), url.clone());
+            let client = if method == Method::GET || method == Method::HEAD {
+                &self.client
+            } else {
+                &self.write_client
+            };
+            let mut request = client.request(method.clone(), url.clone());
             if let Some(payload) = payload {
                 request = request
                     .header(CONTENT_TYPE, "application/json")
