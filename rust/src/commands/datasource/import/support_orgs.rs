@@ -3,13 +3,11 @@ use std::fs;
 use std::path::Path;
 
 use crate::common::{message, Result};
-use crate::connection::DEFAULT_ORG_ID;
-use crate::http::JsonHttpClient;
 
 use super::datasource_import_export_support_io::{
     load_import_records, resolve_provisioning_import_source_path,
 };
-use super::{fetch_current_org, EXPORT_METADATA_FILENAME};
+use super::EXPORT_METADATA_FILENAME;
 use super::{DatasourceExportOrgScope, DatasourceImportArgs, DatasourceImportInputFormat};
 
 fn collect_source_org_ids(records: &[super::DatasourceImportRecord]) -> BTreeSet<String> {
@@ -236,7 +234,7 @@ pub(crate) fn discover_export_org_import_scopes(
 }
 
 pub(crate) fn validate_matching_export_org(
-    client: &JsonHttpClient,
+    target_org_id: &str,
     args: &DatasourceImportArgs,
     records: &[super::DatasourceImportRecord],
 ) -> Result<()> {
@@ -262,11 +260,6 @@ pub(crate) fn validate_matching_export_org(
         )));
     }
     let source_org_id = source_org_ids.into_iter().next().unwrap_or_default();
-    let target_org = fetch_current_org(client)?;
-    let target_org_id = target_org
-        .get("id")
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| DEFAULT_ORG_ID.to_string());
     if source_org_id != target_org_id {
         return Err(message(format!(
             "Datasource import export org mismatch: raw export orgId {source_org_id} does not match target org {target_org_id}. Use matching credentials/org selection or omit --require-matching-export-org."

@@ -12,7 +12,7 @@ use crate::dashboard::{
     DashboardImportInputFormat, DashboardSourceKind, ExportMetadata, ImportArgs, VariantIndexEntry,
     RAW_EXPORT_SUBDIR,
 };
-use crate::grafana_api::DashboardResourceClient;
+use crate::grafana_api::{created_org_id, DashboardResourceClient};
 
 use super::super::lookup::{
     list_orgs_cached, resolve_import_target_org_id_with_request, ImportLookupCache,
@@ -569,18 +569,10 @@ where
     );
     crate::common::begin_creation("organization", "new", "")?;
     let created = create_org_with_request(&mut *request_json, &scope.source_org_name)?;
-    let created_org_id =
-        org_id_string_from_value(created.get("orgId").or_else(|| created.get("id")));
-    if created_org_id.is_empty() {
-        return Err(message(format!(
-            "Grafana did not return a usable orgId after creating destination org '{}' for exported org {}.",
-            scope.source_org_name, scope.source_org_id
-        )));
-    }
-    let parsed_org_id = created_org_id.parse::<i64>().map_err(|_| {
+    let parsed_org_id = created_org_id(&created).map_err(|error| {
         message(format!(
-            "Grafana returned non-numeric orgId '{}' after creating destination org '{}' for exported org {}.",
-            created_org_id, scope.source_org_name, scope.source_org_id
+            "{error} Verify destination org '{}' for exported org {} before retrying.",
+            scope.source_org_name, scope.source_org_id
         ))
     })?;
     let org = parsed_org_id.to_string();

@@ -10,6 +10,35 @@ mod connection;
 mod dashboard;
 mod datasource;
 
+pub(crate) fn created_org_id(
+    object: &serde_json::Map<String, serde_json::Value>,
+) -> crate::common::Result<i64> {
+    let parse = |key: &str| -> crate::common::Result<Option<i64>> {
+        let Some(value) = object.get(key) else {
+            return Ok(None);
+        };
+        let id = match value {
+            serde_json::Value::Number(number) => number.as_i64(),
+            serde_json::Value::String(text) => text.trim().parse::<i64>().ok(),
+            _ => None,
+        };
+        id.filter(|id| *id > 0).map(Some).ok_or_else(|| {
+            crate::common::message(format!(
+                "Grafana returned an invalid {key} after creating an organization."
+            ))
+        })
+    };
+    match (parse("orgId")?, parse("id")?) {
+        (Some(a), Some(b)) if a != b => Err(crate::common::message(
+            "Grafana returned conflicting orgId and id after creating an organization.",
+        )),
+        (Some(id), _) | (_, Some(id)) => Ok(id),
+        (None, None) => Err(crate::common::message(
+            "Grafana did not return an orgId after creating an organization.",
+        )),
+    }
+}
+
 fn fetch_current_org(
     http: &crate::http::JsonHttpClient,
 ) -> crate::common::Result<serde_json::Map<String, serde_json::Value>> {

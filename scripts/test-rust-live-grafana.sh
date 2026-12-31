@@ -2147,6 +2147,7 @@ run_datasource_smoke() {
     --url "${GRAFANA_URL}" \
     --token "${GRAFANA_API_TOKEN}" \
     --input-dir "${DATASOURCE_EXPORT_DIR}" \
+    --require-matching-export-org \
     --overwrite \
     --dry-run \
     --json | tee "${dry_run_log}" >/dev/null
@@ -2203,6 +2204,14 @@ run_datasource_smoke() {
     || fail "datasource routed dry-run did not preview the selected org datasource"
   jq -e --arg org_id "${org_two_id}" 'all(.orgs[]; (.sourceOrgId | tostring) == $org_id)' "${routed_dry_run_log}" >/dev/null \
     || fail "datasource routed dry-run did not filter unselected orgs"
+
+  if "$(datasource_bin)" datasource import --url "${GRAFANA_URL}" \
+      --basic-user "${GRAFANA_USER}" --basic-password "${GRAFANA_PASSWORD}" \
+      --input-dir "${DATASOURCE_EXPORT_DIR}" --org-id "${org_two_id}" \
+      --require-matching-export-org --dry-run >"${WORK_DIR}/org-mismatch.log" 2>&1; then
+    fail "datasource preview accepted a different organization"
+  fi
+  grep -q 'export org mismatch' "${WORK_DIR}/org-mismatch.log" || fail "unexpected organization mismatch error"
 
   if [[ "${ORG_DELETE_UNAVAILABLE}" -eq 1 ]]; then
     printf '%s\n' 'Grafana 13 organization deletion regression: skip missing-org datasource matrix.' >&2
@@ -2266,10 +2275,38 @@ run_datasource_smoke() {
     and (.imports[0].sourceOrgId | tostring) == $org_id
     and (.imports[0].orgAction == "would-create")
     and (.imports[0].targetOrgId == null)
+    and (.imports[0].summary.wouldCreate == .orgs[0].datasourceCount)
+    and (.imports[0].summary.wouldCreate > 0)
+    and (.imports[0].datasources | length) == .imports[0].summary.wouldCreate
+    and all(.imports[0].datasources[]; .action == "would-create" and .orgId == null)
   ' "${recreate_dry_run_log}" >/dev/null \
     || fail "datasource routed dry-run would-create matrix was not correct"
   jq -e '.orgs | any(.orgAction == "would-create")' "${recreate_dry_run_log}" >/dev/null \
     || fail "datasource routed dry-run did not preview missing-org creation"
+
+  local recovery_root="${WORK_DIR}/missing-org-recovery"
+  local org_dir="org_${org_two_id}_Datasource_Org_Two"
+  cp -R "${DATASOURCE_MULTI_ORG_EXPORT_DIR}" "${recovery_root}"
+  jq '.[0].secureJsonDataPlaceholders = {"password":"invalid-placeholder"}' \
+    "${DATASOURCE_MULTI_ORG_EXPORT_DIR}/${org_dir}/datasources.json" >"${recovery_root}/${org_dir}/datasources.json"
+  if "$(datasource_bin)" datasource import --url "${GRAFANA_URL}" \
+      --basic-user "${GRAFANA_USER}" --basic-password "${GRAFANA_PASSWORD}" \
+      --input-dir "${recovery_root}" --use-export-org --only-org-id "${org_two_id}" \
+      --create-missing-orgs --overwrite --dry-run --json >"${WORK_DIR}/placeholder-preview.log" 2>&1; then
+    fail "missing-org preview accepted an invalid placeholder"
+  fi
+  grep -Fq '${secret:...} placeholders' "${WORK_DIR}/placeholder-preview.log" || fail "unexpected placeholder error"
+  cp "${DATASOURCE_MULTI_ORG_EXPORT_DIR}/${org_dir}/datasources.json" "${recovery_root}/${org_dir}/datasources.json"
+  jq '.beforeUpdate = "fixture"' "${DATASOURCE_MULTI_ORG_EXPORT_DIR}/${org_dir}/export-metadata.json" \
+    >"${recovery_root}/${org_dir}/export-metadata.json"
+  if "$(datasource_bin)" datasource import --url "${GRAFANA_URL}" \
+      --basic-user "${GRAFANA_USER}" --basic-password "${GRAFANA_PASSWORD}" \
+      --input-dir "${recovery_root}" --use-export-org --only-org-id "${org_two_id}" \
+      --create-missing-orgs --overwrite --dry-run --json >"${WORK_DIR}/recovery-preview.log" 2>&1; then
+    fail "datasource recovery preview allowed organization creation"
+  fi
+  grep -q 'Cannot create an organization while restoring' "${WORK_DIR}/recovery-preview.log" \
+    || fail "unexpected missing organization recovery error"
 
   "$(datasource_bin)" datasource import \
     --url "${GRAFANA_URL}" \

@@ -19,6 +19,34 @@ use serde_json::json;
 type SequenceServer = (String, Arc<Mutex<Vec<String>>>, thread::JoinHandle<()>);
 
 #[test]
+fn created_org_id_requires_consistent_positive_integer() {
+    for value in [
+        json!({"orgId": 9}),
+        json!({"id": " 9 "}),
+        json!({"orgId": 9, "id": "9"}),
+    ] {
+        assert_eq!(
+            super::created_org_id(value.as_object().unwrap()).unwrap(),
+            9
+        );
+    }
+    for value in [
+        json!({}),
+        json!({"orgId": 0}),
+        json!({"id": -1}),
+        json!({"id": 1.5}),
+        json!({"id": "9223372036854775808"}),
+        json!({"orgId": 9, "id": 10}),
+        json!({"orgId": 9, "id": null}),
+    ] {
+        assert!(
+            super::created_org_id(value.as_object().unwrap()).is_err(),
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn legacy_folder_reads_preserve_forbidden_without_retry() {
     for permissions in [false, true] {
         let Some((base_url, requests, handle)) = spawn_sequence_server(vec![http_response(

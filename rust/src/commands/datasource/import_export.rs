@@ -200,6 +200,65 @@ fn execute(
     Ok(plan.would_create + plan.would_update)
 }
 
+fn print_routed_preview_table(
+    args: &DatasourceImportArgs,
+    plans: &[(DatasourceExportOrgTargetPlan, usize)],
+) -> Result<()> {
+    let org_rows = plans
+        .iter()
+        .map(|(plan, count)| {
+            vec![
+                plan.source_org_id.to_string(),
+                if plan.source_org_name.is_empty() {
+                    "-".to_string()
+                } else {
+                    plan.source_org_name.clone()
+                },
+                plan.org_action.to_string(),
+                format_routed_datasource_target_org_label(plan.target_org_id),
+                count.to_string(),
+                plan.input_dir.display().to_string(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    let source_org_labels = plans
+        .iter()
+        .map(|(plan, _)| {
+            format_routed_datasource_source_org_label(plan.source_org_id, &plan.source_org_name)
+        })
+        .collect::<Vec<_>>();
+    for line in render_routed_datasource_import_org_table(&org_rows, !args.no_header) {
+        println!("{line}");
+    }
+    let existing_org_count = plans
+        .iter()
+        .filter(|(plan, _)| plan.org_action == "exists")
+        .count();
+    let missing_org_count = plans
+        .iter()
+        .filter(|(plan, _)| plan.org_action == "missing")
+        .count();
+    let would_create_org_count = plans
+        .iter()
+        .filter(|(plan, _)| plan.org_action == "would-create")
+        .count();
+    println!(
+        "{}",
+        format_routed_datasource_import_summary_line(
+            org_rows.len(),
+            &source_org_labels,
+            existing_org_count,
+            missing_org_count,
+            would_create_org_count,
+            plans.iter().map(|(_, count)| count).sum(),
+            args.input_dir
+                .as_ref()
+                .ok_or_else(|| message("Datasource import requires --input-dir or --local."))?,
+        )
+    );
+    Ok(())
+}
+
 pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> Result<usize> {
     let admin_api = build_api_client(&args.common)?;
     let admin_client = admin_api.http_client();
@@ -210,101 +269,77 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
     let mut routing = args.clone();
     routing.dry_run = true;
     let mut pending = Vec::new();
+    let mut new_org_rows = std::collections::BTreeMap::new();
     for scope in scopes {
         let plan = resolve_export_org_target_plan_with_orgs(admin_client, &routing, &scope, &orgs)?;
-        if !args.dry_run && plan.target_org_id.is_none() {
+        let (metadata, records) = load_import_records(&scope.input_dir, args.input_format)?;
+        if plan.target_org_id.is_none() && (args.create_missing_orgs || !args.dry_run) {
             if !args.create_missing_orgs || scope.source_org_name.trim().is_empty() {
                 return Err(message(format!(
                     "Missing destination org {}. Check --create-missing-orgs and source org names.",
                     scope.source_org_id
                 )));
             }
-            let (metadata, records) = load_import_records(&scope.input_dir, args.input_format)?;
             if metadata.recovery.is_some() {
                 return Err(message(
                     "Cannot create an organization while restoring a datasource backup.",
                 ));
             }
-            let secrets = parse_secret_values_inputs(
-                args.secret_values.as_deref(),
-                args.secret_values_file.as_deref(),
-            )?;
-            prepare_datasource_import_plan_with_target_resolver(
-                &records,
-                &[],
-                args.replace_existing,
-                args.update_existing_only,
-                secrets.as_ref(),
-                |_, _| unreachable!("an empty org has no updates"),
-            )?;
-            pending.push(scope);
-            continue;
+            // Preview does not require secret values. Validate any supplied map before creation.
+            if !args.dry_run || args.secret_values.is_some() || args.secret_values_file.is_some() {
+                let secrets = parse_secret_values_inputs(
+                    args.secret_values.as_deref(),
+                    args.secret_values_file.as_deref(),
+                )?;
+                prepare_datasource_import_plan_with_target_resolver(
+                    &records,
+                    &[],
+                    args.replace_existing,
+                    args.update_existing_only,
+                    secrets.as_ref(),
+                    |_, _| unreachable!("an empty org has no updates"),
+                )?;
+            } else if !args.update_existing_only {
+                let mut needs_secrets = false;
+                for record in &records {
+                    if record.secure_json_data_placeholders.is_some() {
+                        crate::datasource_secret::build_secret_placeholder_plan(
+                            &record.to_inventory_record(),
+                        )?;
+                        needs_secrets = true;
+                    }
+                }
+                if needs_secrets {
+                    eprintln!("Datasource creation for source org {} requires --secret-values or --secret-values-file at write time.", scope.source_org_id);
+                }
+            }
+            if !args.dry_run {
+                pending.push(scope);
+                continue;
+            }
+            if args.json {
+                new_org_rows.insert(
+                    scope.source_org_id,
+                    datasource_import_export_routed::new_org_preview_rows(
+                        &records,
+                        &metadata.datasources_file,
+                        args.update_existing_only,
+                    ),
+                );
+            }
         }
-        let datasource_count = load_import_records(&plan.input_dir, args.input_format)?
-            .1
-            .len();
+        let datasource_count = records.len();
         plans.push((plan, datasource_count));
     }
     if args.dry_run && args.json {
         println!(
             "{}",
-            build_routed_datasource_import_dry_run_json(args, &admin_api, &plans)?
+            build_routed_datasource_import_dry_run_json(args, &admin_api, &plans, new_org_rows)?
         );
         return Ok(0);
     }
     if args.dry_run && args.table {
-        let org_rows = plans
-            .iter()
-            .map(|(plan, count)| {
-                vec![
-                    plan.source_org_id.to_string(),
-                    if plan.source_org_name.is_empty() {
-                        "-".to_string()
-                    } else {
-                        plan.source_org_name.clone()
-                    },
-                    plan.org_action.to_string(),
-                    format_routed_datasource_target_org_label(plan.target_org_id),
-                    count.to_string(),
-                    plan.input_dir.display().to_string(),
-                ]
-            })
-            .collect::<Vec<_>>();
-        let source_org_labels = plans
-            .iter()
-            .map(|(plan, _)| {
-                format_routed_datasource_source_org_label(plan.source_org_id, &plan.source_org_name)
-            })
-            .collect::<Vec<_>>();
-        for line in render_routed_datasource_import_org_table(&org_rows, !args.no_header) {
-            println!("{line}");
-        }
-        let existing_org_count = plans
-            .iter()
-            .filter(|(plan, _)| plan.org_action == "exists")
-            .count();
-        let missing_org_count = plans
-            .iter()
-            .filter(|(plan, _)| plan.org_action == "missing")
-            .count();
-        let would_create_org_count = plans
-            .iter()
-            .filter(|(plan, _)| plan.org_action == "would-create")
-            .count();
-        println!(
-            "{}",
-            format_routed_datasource_import_summary_line(
-                org_rows.len(),
-                &source_org_labels,
-                existing_org_count,
-                missing_org_count,
-                would_create_org_count,
-                plans.iter().map(|(_, count)| count).sum(),
-                args.input_dir
-                    .as_ref()
-                    .ok_or_else(|| message("Datasource import requires --input-dir or --local."))?,
-            )
-        );
+        print_routed_preview_table(args, &plans)?;
     }
     let mut prepared = Vec::new();
     let mut tokens = Vec::new();
@@ -364,8 +399,6 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
         let id = plan
             .target_org_id
             .ok_or_else(|| message("Missing new destination org ID."))?;
-        let org = id.to_string();
-        crate::common::record_created("organization", &org, &org)?;
         let scoped = scoped_args(args, id, plan.input_dir);
         let client = build_http_client_for_org_from_api(&admin_api, id)?;
         let reviewed = review(&client, &scoped)?;

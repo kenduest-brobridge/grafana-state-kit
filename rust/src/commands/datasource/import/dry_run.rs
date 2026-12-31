@@ -58,7 +58,6 @@ pub(super) fn review(
         .as_ref()
         .ok_or_else(|| message("Datasource import requires --input-dir or --local."))?;
     let (metadata, mut records) = load_import_records(input_dir, args.input_format)?;
-    validate_matching_export_org(client, args, &records)?;
     let live = DatasourceResourceClient::new(client).list_datasources()?;
     let target_org = fetch_current_org(client)?;
     let id = target_org
@@ -72,6 +71,7 @@ pub(super) fn review(
         ));
     }
     let target_org_id = id.to_string();
+    validate_matching_export_org(&target_org_id, args, &records)?;
     let org_name = crate::common::string_field(&target_org, "name", "");
     let mut targets = BTreeMap::new();
     let mut identities = BTreeMap::new();

@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 use crate::common::{message, render_json_value, tool_version, Result};
-use crate::grafana_api::GrafanaApiClient;
+use crate::grafana_api::{created_org_id, GrafanaApiClient};
 use crate::http::JsonHttpClient;
 
 use super::{
@@ -77,20 +77,14 @@ pub(crate) fn resolve_export_org_target_plan_with_orgs(
         &format!("source:{}", scope.source_org_id),
     )?;
     let created = create_org(admin_client, &scope.source_org_name)?;
-    let created_org_id =
-        org_id_string_from_value(created.get("orgId").or_else(|| created.get("id")));
-    if created_org_id.is_empty() {
-        return Err(message(format!(
-            "Grafana did not return a usable orgId after creating destination org '{}' for exported org {}.",
-            scope.source_org_name, scope.source_org_id
-        )));
-    }
-    let parsed_org_id = created_org_id.parse::<i64>().map_err(|_| {
+    let parsed_org_id = created_org_id(&created).map_err(|error| {
         message(format!(
-            "Grafana returned non-numeric orgId '{}' after creating destination org '{}' for exported org {}.",
-            created_org_id, scope.source_org_name, scope.source_org_id
+            "{error} Verify destination org '{}' for exported org {} before retrying.",
+            scope.source_org_name, scope.source_org_id
         ))
     })?;
+    let org = parsed_org_id.to_string();
+    crate::common::record_created("organization", &org, &org)?;
     Ok(DatasourceExportOrgTargetPlan {
         source_org_id: scope.source_org_id,
         source_org_name: scope.source_org_name.clone(),
@@ -206,10 +200,27 @@ pub(crate) fn format_routed_datasource_import_summary_line(
     )
 }
 
+pub(super) fn new_org_preview_rows(
+    records: &[super::DatasourceImportRecord],
+    file: &str,
+    update_only: bool,
+) -> Vec<Value> {
+    records.iter().enumerate().map(|(index, record)| {
+        let entry = crate::datasource::resolve_match(record, &[], false, update_only);
+        json!({
+            "uid": record.uid, "name": record.name, "type": record.datasource_type,
+            "matchBasis": entry.match_basis, "destination": entry.destination,
+            "action": entry.action, "orgId": null, "file": format!("{file}#{index}"),
+            "targetUid": null, "targetVersion": null, "targetReadOnly": null, "blockedReason": null
+        })
+    }).collect()
+}
+
 pub(crate) fn build_routed_datasource_import_dry_run_json(
     args: &DatasourceImportArgs,
     admin_api: &GrafanaApiClient,
     plans: &[(DatasourceExportOrgTargetPlan, usize)],
+    mut new_org_rows: std::collections::BTreeMap<i64, Vec<Value>>,
 ) -> Result<String> {
     let mut orgs = Vec::new();
     let mut imports = Vec::new();
@@ -232,16 +243,18 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
             }
             build_datasource_import_dry_run_json_value(&report)
         } else {
+            let rows = new_org_rows.remove(&plan.source_org_id).unwrap_or_default();
+            let planned = rows.len();
             json!({
                 "mode": describe_datasource_import_mode(args.replace_existing, args.update_existing_only),
                 "sourceOrgId": plan.source_org_id.to_string(),
                 "targetOrgId": Value::Null,
-                "datasources": [],
+                "datasources": rows,
                 "summary": {
                     "datasourceCount": *datasource_count,
-                    "wouldCreate": 0,
+                    "wouldCreate": if args.update_existing_only { 0 } else { planned },
                     "wouldUpdate": 0,
-                    "wouldSkip": 0,
+                    "wouldSkip": if args.update_existing_only { planned } else { 0 },
                     "wouldBlock": 0
                 }
             })
