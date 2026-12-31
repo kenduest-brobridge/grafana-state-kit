@@ -233,6 +233,7 @@ pub(crate) fn import_orgs_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    crate::common::ImportMode::require_intent(args.dry_run, args.replace_existing)?;
     validate_basic_auth_only(&args.common)?;
     if args.json && !args.dry_run {
         return Err(message(

@@ -132,6 +132,7 @@ pub(crate) fn import_service_accounts_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    crate::common::ImportMode::require_intent(args.dry_run, args.replace_existing)?;
     validate_service_account_import_dry_run_output(args)?;
     let records =
         load_service_account_import_records(&args.input_dir, ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS)?;

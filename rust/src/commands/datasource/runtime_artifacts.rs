@@ -2,14 +2,8 @@
 
 use std::path::PathBuf;
 
-use crate::artifact_workspace::{
-    lane_root_path, profile_scope_name, profile_scope_path, record_latest_run, resolve_run_id,
-    run_root_path, ArtifactLane, RunSelector,
-};
+use crate::artifact_workspace::{lane_root_path, resolve_artifact_run, ArtifactLane, RunSelector};
 use crate::common::Result;
-use crate::profile_config::{
-    load_profile_config_file, resolve_artifact_root_path, resolve_profile_config_path,
-};
 
 use crate::datasource::datasource_cli_defs::ArtifactRunMode;
 
@@ -34,19 +28,11 @@ fn datasource_artifact_lane_path(
     lane: ArtifactLane,
     update_latest: bool,
 ) -> Result<PathBuf> {
-    let config_path = resolve_profile_config_path();
-    let config = if config_path.exists() {
-        Some(load_profile_config_file(&config_path)?)
-    } else {
-        None
-    };
-    let artifact_root = resolve_artifact_root_path(config.as_ref(), &config_path);
-    let scope_root = profile_scope_path(&artifact_root, profile);
-    let run_id = resolve_run_id(&scope_root, &selector)?;
+    let run = resolve_artifact_run(profile, &selector)?;
     if update_latest {
-        record_latest_run(&scope_root, profile_scope_name(profile), &run_id)?;
+        run.record_latest()?;
     }
-    Ok(lane_root_path(&run_root_path(&scope_root, &run_id), lane))
+    Ok(lane_root_path(&run.run_root, lane))
 }
 
 pub(super) fn resolve_datasource_artifact_input_dir(

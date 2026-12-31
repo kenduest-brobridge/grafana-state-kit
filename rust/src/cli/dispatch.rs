@@ -400,14 +400,14 @@ where
                     crate::common::render_json_value_with_choice(&payload, color, false)?
                 );
             } else {
-                print!("{}", crate::cli_help::render_unified_version_text());
+                print!("{}", crate::cli::help::render_unified_version_text());
             }
             Ok(())
         }
         DomainInvocation::Completion(args) => {
             print!(
                 "{}",
-                crate::cli_completion::render_completion_script(args.shell)
+                crate::cli::completion::render_completion_script(args.shell)
             );
             Ok(())
         }

@@ -10,8 +10,8 @@ use super::{
         render_and_emit_sync_command_output,
     },
     input_normalization::{
-        build_overview_args, build_status_args, load_preview_desired_specs,
-        normalize_change_dashboard_inputs, select_preview_dashboard_sources,
+        load_preview_desired_specs, normalize_change_dashboard_inputs, preview_sources,
+        resolve_check_inputs, resolve_staged_inputs,
     },
     workspace_discovery::{
         attach_discovery_to_overview, attach_discovery_to_status, attach_discovery_to_sync_output,
@@ -23,11 +23,12 @@ use super::{
 };
 use crate::common::{emit_plain_output, message};
 use crate::overview::{
-    build_overview_artifacts_with_inputs, build_overview_document, render_overview_text,
-    OverviewArgs, OverviewArtifact, OverviewInputField, OverviewInputOverrides,
+    build_overview_artifacts_with_inputs, build_overview_document, build_staged_artifacts,
+    render_overview_text, OverviewArtifact, OverviewInputField, OverviewInputOverrides,
     OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND, OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND,
 };
-use crate::project_status_command::{render_project_status_text, staged_args_to_overview_args};
+use crate::project_status::render_project_status_text;
+use crate::project_status::StagedInputs;
 use crate::project_status_staged::build_staged_project_status;
 
 fn emit_workspace_output(
@@ -53,8 +54,7 @@ fn emit_workspace_output(
 }
 
 fn build_live_check_artifact(
-    args: &ChangeCheckArgs,
-    inputs: &mut OverviewArgs,
+    inputs: &mut StagedInputs,
     availability: &serde_json::Value,
 ) -> Result<Option<OverviewArtifact>> {
     if inputs.target_inventory.is_some() || inputs.mapping_file.is_some() {
@@ -67,20 +67,12 @@ fn build_live_check_artifact(
             && inputs.dashboard_export_dir.is_none()
             && inputs.dashboard_provisioning_dir.is_none()
             && inputs.datasource_provisioning_file.is_none()
-            && args.inputs.datasource_export_file.is_none()
+            && inputs.datasource_export_file.is_none()
             && inputs.alert_export_dir.is_none()
         {
             return Ok(None);
         }
-        let desired = load_preview_desired_specs(
-            &args.inputs,
-            inputs.desired_file.as_ref(),
-            None,
-            inputs.dashboard_export_dir.as_ref(),
-            inputs.dashboard_provisioning_dir.as_ref(),
-            inputs.alert_export_dir.as_ref(),
-            inputs.datasource_provisioning_file.as_ref(),
-        )?;
+        let desired = load_preview_desired_specs(inputs)?;
         let mut dashboards = Vec::new();
         let mut datasources = Vec::new();
         let mut folders = Vec::new();
@@ -119,7 +111,7 @@ fn build_live_check_artifact(
         ),
         (
             "datasourceExportFile",
-            args.inputs.datasource_export_file.as_deref(),
+            inputs.datasource_export_file.as_deref(),
         ),
         (
             "datasourceProvisioningFile",
@@ -260,44 +252,21 @@ fn attach_preview_project_status(
     Ok(output)
 }
 
-fn normalize_change_dashboard_args(
-    dashboard_export_dir: &mut Option<PathBuf>,
-    dashboard_provisioning_dir: &mut Option<PathBuf>,
-) -> Result<()> {
+fn normalize_change_dashboard_args(inputs: &mut StagedInputs) -> Result<()> {
     let normalized = normalize_change_dashboard_inputs(
-        dashboard_export_dir.as_ref(),
-        dashboard_provisioning_dir.as_ref(),
+        inputs.dashboard_export_dir.as_ref(),
+        inputs.dashboard_provisioning_dir.as_ref(),
     )?;
-    *dashboard_export_dir = normalized.dashboard_export_dir;
-    *dashboard_provisioning_dir = normalized.dashboard_provisioning_dir;
+    inputs.dashboard_export_dir = normalized.dashboard_export_dir;
+    inputs.dashboard_provisioning_dir = normalized.dashboard_provisioning_dir;
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn ensure_change_inputs_present(
     discovered: &DiscoveredChangeInputs,
-    dashboard_export_dir: Option<&PathBuf>,
-    dashboard_provisioning_dir: Option<&PathBuf>,
-    datasource_provisioning_file: Option<&PathBuf>,
-    access_user_export_dir: Option<&PathBuf>,
-    access_team_export_dir: Option<&PathBuf>,
-    access_org_export_dir: Option<&PathBuf>,
-    access_service_account_export_dir: Option<&PathBuf>,
-    alert_export_dir: Option<&PathBuf>,
-    desired_file: Option<&PathBuf>,
-    source_bundle: Option<&PathBuf>,
+    inputs: &StagedInputs,
 ) -> Result<()> {
-    if dashboard_export_dir.is_none()
-        && dashboard_provisioning_dir.is_none()
-        && datasource_provisioning_file.is_none()
-        && access_user_export_dir.is_none()
-        && access_team_export_dir.is_none()
-        && access_org_export_dir.is_none()
-        && access_service_account_export_dir.is_none()
-        && alert_export_dir.is_none()
-        && desired_file.is_none()
-        && source_bundle.is_none()
-    {
+    if !inputs.has_sources() {
         ensure_any_discovered(discovered)?;
     }
     Ok(())
@@ -306,46 +275,10 @@ fn ensure_change_inputs_present(
 pub(crate) fn run_sync_inspect(args: ChangeInspectArgs) -> Result<()> {
     let discovered = discover_change_staged_inputs(Some(args.inputs.workspace.as_path()))?;
     emit_discovery_provenance(&discovered, args.output.output_format);
-    let mut merged = build_overview_args(
-        &args,
-        discovered.dashboard_export_dir.as_ref(),
-        discovered.dashboard_provisioning_dir.as_ref(),
-        discovered.datasource_provisioning_file.as_ref(),
-        discovered.access_user_export_dir.as_ref(),
-        discovered.access_team_export_dir.as_ref(),
-        discovered.access_org_export_dir.as_ref(),
-        discovered.access_service_account_export_dir.as_ref(),
-        discovered.desired_file.as_ref(),
-        discovered.source_bundle.as_ref(),
-        discovered.target_inventory.as_ref(),
-        discovered.alert_export_dir.as_ref(),
-        discovered.availability_file.as_ref(),
-        discovered.mapping_file.as_ref(),
-    );
-    normalize_change_dashboard_args(
-        &mut merged.dashboard_export_dir,
-        &mut merged.dashboard_provisioning_dir,
-    )?;
-    ensure_change_inputs_present(
-        &discovered,
-        merged.dashboard_export_dir.as_ref(),
-        merged.dashboard_provisioning_dir.as_ref(),
-        merged.datasource_provisioning_file.as_ref(),
-        merged.access_user_export_dir.as_ref(),
-        merged.access_team_export_dir.as_ref(),
-        merged.access_org_export_dir.as_ref(),
-        merged.access_service_account_export_dir.as_ref(),
-        merged.alert_export_dir.as_ref(),
-        merged.desired_file.as_ref(),
-        merged.source_bundle.as_ref(),
-    )?;
-    let artifacts = build_overview_artifacts_with_inputs(
-        &merged,
-        &OverviewInputOverrides {
-            datasource_export_file: args.inputs.datasource_export_file.as_deref(),
-            ..Default::default()
-        },
-    )?;
+    let mut merged = resolve_staged_inputs(&args.inputs, &discovered);
+    normalize_change_dashboard_args(&mut merged)?;
+    ensure_change_inputs_present(&discovered, &merged)?;
+    let artifacts = build_staged_artifacts(&merged)?;
     let document = attach_discovery_to_overview(build_overview_document(artifacts)?, &discovered);
     emit_workspace_output(&document, &render_overview_text(&document)?, &args.output)
 }
@@ -353,39 +286,9 @@ pub(crate) fn run_sync_inspect(args: ChangeInspectArgs) -> Result<()> {
 pub(crate) fn run_sync_check(args: ChangeCheckArgs) -> Result<()> {
     let discovered = discover_change_staged_inputs(Some(args.inputs.workspace.as_path()))?;
     emit_discovery_provenance(&discovered, args.output.output_format);
-    let mut merged = build_status_args(
-        &args,
-        discovered.dashboard_export_dir.as_ref(),
-        discovered.dashboard_provisioning_dir.as_ref(),
-        discovered.datasource_provisioning_file.as_ref(),
-        discovered.access_user_export_dir.as_ref(),
-        discovered.access_team_export_dir.as_ref(),
-        discovered.access_org_export_dir.as_ref(),
-        discovered.access_service_account_export_dir.as_ref(),
-        discovered.desired_file.as_ref(),
-        discovered.source_bundle.as_ref(),
-        discovered.target_inventory.as_ref(),
-        discovered.alert_export_dir.as_ref(),
-        discovered.availability_file.as_ref(),
-        discovered.mapping_file.as_ref(),
-    );
-    normalize_change_dashboard_args(
-        &mut merged.dashboard_export_dir,
-        &mut merged.dashboard_provisioning_dir,
-    )?;
-    ensure_change_inputs_present(
-        &discovered,
-        merged.dashboard_export_dir.as_ref(),
-        merged.dashboard_provisioning_dir.as_ref(),
-        merged.datasource_provisioning_file.as_ref(),
-        merged.access_user_export_dir.as_ref(),
-        merged.access_team_export_dir.as_ref(),
-        merged.access_org_export_dir.as_ref(),
-        merged.access_service_account_export_dir.as_ref(),
-        merged.alert_export_dir.as_ref(),
-        merged.desired_file.as_ref(),
-        merged.source_bundle.as_ref(),
-    )?;
+    let mut merged = resolve_check_inputs(&args, &discovered);
+    normalize_change_dashboard_args(&mut merged)?;
+    ensure_change_inputs_present(&discovered, &merged)?;
     let availability = if args.fetch_live {
         load_sync_merged_availability(
             true,
@@ -396,17 +299,15 @@ pub(crate) fn run_sync_check(args: ChangeCheckArgs) -> Result<()> {
     } else {
         None
     };
-    let mut overview_args = staged_args_to_overview_args(&merged);
     let extra_artifacts = match availability.as_ref() {
-        Some(availability) => build_live_check_artifact(&args, &mut overview_args, availability)?
+        Some(availability) => build_live_check_artifact(&mut merged, availability)?
             .into_iter()
             .collect::<Vec<_>>(),
         None => Vec::new(),
     };
     let artifacts = build_overview_artifacts_with_inputs(
-        &overview_args,
+        &merged,
         &OverviewInputOverrides {
-            datasource_export_file: args.inputs.datasource_export_file.as_deref(),
             availability: availability.as_ref(),
             extra_artifacts: &extra_artifacts,
         },
@@ -418,107 +319,67 @@ pub(crate) fn run_sync_check(args: ChangeCheckArgs) -> Result<()> {
 pub(crate) fn run_sync_preview(args: ChangePreviewArgs) -> Result<()> {
     let discovered = discover_change_staged_inputs(Some(args.inputs.workspace.as_path()))?;
     emit_discovery_provenance(&discovered, args.output.output_format);
-    let source_bundle = args
-        .inputs
-        .source_bundle
-        .clone()
-        .or(discovered.source_bundle.clone());
-    let target_inventory = args
+    let mut selected = preview_sources(&args.inputs, &discovered)?;
+    let bundle = selected.source_bundle.as_ref();
+    let target = args
         .target_inventory
-        .clone()
-        .or(discovered.target_inventory.clone());
-    let mapping_file = args
-        .mapping_file
-        .clone()
-        .or(discovered.mapping_file.clone());
-    let availability_file = args
-        .availability_file
-        .clone()
-        .or(discovered.availability_file.clone());
-    if let (Some(source_bundle), Some(target_inventory), Some(mapping_file)) = (
-        source_bundle.clone(),
-        target_inventory.clone(),
-        mapping_file.clone(),
-    ) {
-        let output = execute_sync_promotion_preflight(&SyncPromotionPreflightArgs {
-            source_bundle,
-            target_inventory,
-            mapping_file: Some(mapping_file),
-            availability_file,
-            fetch_live: args.fetch_live,
-            common: args.common.clone(),
-            org_id: args.org_id,
-            output_format: args.output.output_format,
-        })?;
+        .as_ref()
+        .or(selected.target_inventory.as_ref());
+    if let (Some(source_bundle), Some(target_inventory)) = (bundle, target) {
+        let mapping = args
+            .mapping_file
+            .as_ref()
+            .or(selected.mapping_file.as_ref());
+        let availability = args
+            .availability_file
+            .as_ref()
+            .or(selected.availability_file.as_ref());
+        let (output, kind, title) = if let Some(mapping_file) = mapping {
+            (
+                execute_sync_promotion_preflight(&SyncPromotionPreflightArgs {
+                    source_bundle: source_bundle.clone(),
+                    target_inventory: target_inventory.clone(),
+                    mapping_file: Some(mapping_file.clone()),
+                    availability_file: availability.cloned(),
+                    fetch_live: args.fetch_live,
+                    common: args.common.clone(),
+                    org_id: args.org_id,
+                    output_format: args.output.output_format,
+                })?,
+                OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND,
+                "Workspace promote test",
+            )
+        } else {
+            (
+                execute_sync_bundle_preflight(&SyncBundlePreflightArgs {
+                    source_bundle: source_bundle.clone(),
+                    target_inventory: target_inventory.clone(),
+                    availability_file: availability.cloned(),
+                    fetch_live: args.fetch_live,
+                    common: args.common.clone(),
+                    org_id: args.org_id,
+                    output_format: args.output.output_format,
+                })?,
+                OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND,
+                "Workspace package test",
+            )
+        };
         let output = attach_preview_project_status(
             output,
-            OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND,
-            "Workspace promote test",
+            kind,
+            title,
             build_preview_project_status_inputs(
-                &args
-                    .inputs
-                    .source_bundle
-                    .clone()
-                    .or(discovered.source_bundle.clone())
-                    .expect("promotion preview requires workspace package"),
-                &args
-                    .target_inventory
-                    .clone()
-                    .or(discovered.target_inventory.clone())
-                    .expect("promotion preview requires target inventory"),
-                args.mapping_file
-                    .as_ref()
-                    .or(discovered.mapping_file.as_ref()),
-                args.availability_file
-                    .as_ref()
-                    .or(discovered.availability_file.as_ref()),
+                source_bundle,
+                target_inventory,
+                mapping,
+                availability,
             ),
         )?;
         return emit_preview_output(attach_discovery_to_sync_output(output, &discovered), &args);
     }
-    if let (Some(source_bundle), Some(target_inventory)) = (source_bundle, target_inventory) {
-        let output = execute_sync_bundle_preflight(&SyncBundlePreflightArgs {
-            source_bundle,
-            target_inventory,
-            availability_file,
-            fetch_live: args.fetch_live,
-            common: args.common.clone(),
-            org_id: args.org_id,
-            output_format: args.output.output_format,
-        })?;
-        let output = attach_preview_project_status(
-            output,
-            OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND,
-            "Workspace package test",
-            build_preview_project_status_inputs(
-                &args
-                    .inputs
-                    .source_bundle
-                    .clone()
-                    .or(discovered.source_bundle.clone())
-                    .expect("bundle preview requires workspace package"),
-                &args
-                    .target_inventory
-                    .clone()
-                    .or(discovered.target_inventory.clone())
-                    .expect("bundle preview requires target inventory"),
-                None,
-                args.availability_file
-                    .as_ref()
-                    .or(discovered.availability_file.as_ref()),
-            ),
-        )?;
-        return emit_preview_output(attach_discovery_to_sync_output(output, &discovered), &args);
-    }
-    let output = if let Some(desired_file) = args.inputs.desired_file.clone().or_else(|| {
-        args.inputs
-            .source_bundle
-            .is_none()
-            .then(|| discovered.desired_file.clone())
-            .flatten()
-    }) {
+    let output = if let Some(desired_file) = selected.desired_file.as_ref() {
         execute_sync_plan(&SyncPlanArgs {
-            desired_file,
+            desired_file: desired_file.clone(),
             live_file: args.live_file.clone(),
             fetch_live: args.fetch_live,
             common: args.common.clone(),
@@ -529,34 +390,10 @@ pub(crate) fn run_sync_preview(args: ChangePreviewArgs) -> Result<()> {
             trace_id: args.trace_id.clone(),
         })?
     } else {
-        let normalized_dashboard_inputs =
-            if args.inputs.source_bundle.is_some() || discovered.source_bundle.is_some() {
-                Default::default()
-            } else {
-                let (selected_export, selected_provisioning) = select_preview_dashboard_sources(
-                    &args.inputs,
-                    discovered.dashboard_export_dir.as_ref(),
-                    discovered.dashboard_provisioning_dir.as_ref(),
-                )?;
-                normalize_change_dashboard_inputs(selected_export, selected_provisioning)?
-            };
-        let preview_discovered = DiscoveredChangeInputs {
-            workspace_root: discovered.workspace_root.clone(),
-            dashboard_export_dir: normalized_dashboard_inputs.dashboard_export_dir.clone(),
-            dashboard_provisioning_dir: normalized_dashboard_inputs
-                .dashboard_provisioning_dir
-                .clone(),
-            ..discovered.clone()
-        };
-        let desired = load_preview_desired_specs(
-            &args.inputs,
-            preview_discovered.desired_file.as_ref(),
-            preview_discovered.source_bundle.as_ref(),
-            preview_discovered.dashboard_export_dir.as_ref(),
-            preview_discovered.dashboard_provisioning_dir.as_ref(),
-            preview_discovered.alert_export_dir.as_ref(),
-            preview_discovered.datasource_provisioning_file.as_ref(),
-        )?;
+        if bundle.is_none() {
+            normalize_change_dashboard_args(&mut selected)?;
+        }
+        let desired = load_preview_desired_specs(&selected)?;
         let live = load_sync_live_array(
             args.fetch_live,
             &args.common,
@@ -612,27 +449,21 @@ mod task_first_rust_tests {
     }
 
     #[test]
-    fn ensure_change_inputs_present_accepts_access_only_inputs() {
-        let discovered = DiscoveredChangeInputs {
-            workspace_root: Some(PathBuf::from(".")),
-            access_user_export_dir: Some(PathBuf::from("./access-users")),
-            ..DiscoveredChangeInputs::default()
-        };
-
-        assert!(ensure_change_inputs_present(
-            &discovered,
-            None,
-            None,
-            None,
-            Some(&PathBuf::from("./access-users")),
-            None,
-            None,
-            None,
-            None,
-            None,
-            None
-        )
-        .is_ok());
+    fn ensure_change_inputs_present_accepts_explicit_sources_without_discovery() {
+        let discovered = DiscoveredChangeInputs::default();
+        assert!(ensure_change_inputs_present(&discovered, &StagedInputs::default()).is_err());
+        for inputs in [
+            StagedInputs {
+                access_user_export_dir: Some("./access-users".into()),
+                ..Default::default()
+            },
+            StagedInputs {
+                datasource_export_file: Some("./inventory.json".into()),
+                ..Default::default()
+            },
+        ] {
+            ensure_change_inputs_present(&discovered, &inputs).unwrap();
+        }
     }
 
     #[test]
@@ -641,15 +472,17 @@ mod task_first_rust_tests {
         let discovered_export = PathBuf::from("./dashboards/raw");
         let discovered_provisioning = PathBuf::from("./dashboards/provisioning");
 
-        let (output_dir, provisioning_dir) = select_preview_dashboard_sources(
+        let selected = preview_sources(
             &inputs,
-            Some(&discovered_export),
-            Some(&discovered_provisioning),
+            &DiscoveredChangeInputs {
+                dashboard_export_dir: Some(discovered_export.clone()),
+                dashboard_provisioning_dir: Some(discovered_provisioning),
+                ..Default::default()
+            },
         )
         .unwrap();
-
-        assert_eq!(output_dir, Some(&discovered_export));
-        assert!(provisioning_dir.is_none());
+        assert_eq!(selected.dashboard_export_dir, Some(discovered_export));
+        assert!(selected.dashboard_provisioning_dir.is_none());
     }
 
     #[test]

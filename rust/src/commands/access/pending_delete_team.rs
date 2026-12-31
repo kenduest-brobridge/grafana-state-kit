@@ -11,68 +11,15 @@ use crate::common::{message, render_json_value, string_field, Result};
 
 use super::super::render::access_delete_summary_line;
 use super::super::render::{build_access_delete_review_document, map_get_text, scalar_text};
-use super::super::{request_object, request_object_list_field, DEFAULT_PAGE_SIZE};
+use super::super::request_object;
+use super::super::team_runtime::{
+    checked_team_id, get_team_with_request, iter_teams_with_request, lookup_team_by_name,
+};
 use super::pending_delete_support::{
     format_prompt_row, print_delete_confirmation_summary, prompt_confirm_delete,
     prompt_select_indexes, validate_confirmation, validate_delete_prompt,
     validate_exactly_one_identity, TeamDeleteArgs,
 };
-
-/// List one page of teams for delete resolution.
-fn list_teams_with_request<F>(
-    mut request_json: F,
-    query: Option<&str>,
-    page: usize,
-    per_page: usize,
-) -> Result<Vec<Map<String, Value>>>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    let params = vec![
-        ("query".to_string(), query.unwrap_or("").to_string()),
-        ("page".to_string(), page.to_string()),
-        ("perpage".to_string(), per_page.to_string()),
-    ];
-    request_object_list_field(
-        &mut request_json,
-        Method::GET,
-        "/api/teams/search",
-        &params,
-        None,
-        "teams",
-        (
-            "Unexpected team list response from Grafana.",
-            "Unexpected team list response from Grafana.",
-        ),
-    )
-}
-
-/// Find a team by exact name.
-fn lookup_team_by_name<F>(mut request_json: F, name: &str) -> Result<Map<String, Value>>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    let teams = list_teams_with_request(&mut request_json, Some(name), 1, DEFAULT_PAGE_SIZE)?;
-    teams
-        .into_iter()
-        .find(|team| string_field(team, "name", "") == name)
-        .ok_or_else(|| message(format!("Grafana team lookup did not find {name}.")))
-}
-
-/// Fetch one team record for delete confirmation output.
-fn get_team_with_request<F>(mut request_json: F, team_id: &str) -> Result<Map<String, Value>>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    request_object(
-        &mut request_json,
-        Method::GET,
-        &format!("/api/teams/{team_id}"),
-        &[],
-        None,
-        &format!("Unexpected team lookup response for Grafana team {team_id}."),
-    )
-}
 
 /// Call the team DELETE endpoint and return Grafana's response payload.
 fn delete_team_api_with_request<F>(mut request_json: F, team_id: &str) -> Result<Map<String, Value>>
@@ -164,7 +111,7 @@ where
         validate_confirmation(args.yes, "Team")?;
     }
     let teams = if args.prompt && args.team_id.is_none() && args.name.is_none() {
-        let teams = list_teams_with_request(&mut request_json, None, 1, DEFAULT_PAGE_SIZE)?;
+        let teams = iter_teams_with_request(&mut request_json, None)?;
         if teams.is_empty() {
             return Err(message(
                 "Team delete --prompt did not find any matching teams.",
@@ -201,9 +148,24 @@ where
         println!("Cancelled team delete.");
         return Ok(0);
     }
+    let ids = teams
+        .iter()
+        .map(checked_team_id)
+        .collect::<Result<Vec<_>>>()?;
+    if args.prompt {
+        for (team, id) in teams.iter().zip(&ids) {
+            let fresh = get_team_with_request(&mut request_json, id)?;
+            if team.get("name") != fresh.get("name")
+                || team.contains_key("uid") && team.get("uid") != fresh.get("uid")
+            {
+                return Err(message(
+                    "Confirmed team changed. Review the live team again.",
+                ));
+            }
+        }
+    }
     let mut results = Vec::new();
-    for team in &teams {
-        let team_id = scalar_text(team.get("id"));
+    for (team, team_id) in teams.iter().zip(ids) {
         let response = delete_team_api_with_request(&mut request_json, &team_id)?;
         results.push(team_delete_result(team, &response));
     }

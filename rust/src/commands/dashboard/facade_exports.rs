@@ -40,10 +40,9 @@ pub(crate) mod pub_exports {
 
 pub(crate) mod crate_exports {
     pub(crate) use super::super::authoring::{
-        clone_live_dashboard_to_file_with_client, get_live_dashboard_to_file_with_client,
-        patch_dashboard_file, publish_dashboard_with_client, render_dashboard_review_csv,
-        render_dashboard_review_json, render_dashboard_review_table, render_dashboard_review_text,
-        render_dashboard_review_yaml, review_dashboard_file as build_dashboard_review,
+        patch_dashboard_file, render_dashboard_review_csv, render_dashboard_review_json,
+        render_dashboard_review_table, render_dashboard_review_text, render_dashboard_review_yaml,
+        review_dashboard_file as build_dashboard_review,
     };
     pub(crate) use super::super::cli_defs::materialize_dashboard_common_auth;
     pub(crate) use super::super::cli_defs::{build_api_client, build_http_client_for_org_from_api};
@@ -94,6 +93,10 @@ pub(crate) mod crate_exports {
     pub(crate) use super::super::inspect_report::ExportInspectionQueryRow;
     pub(crate) use super::super::inspect_summary::{
         build_export_inspection_summary_document, ExportInspectionSummary,
+    };
+    pub(crate) use super::super::live::{
+        clone_live_dashboard_to_file_with_client, get_live_dashboard_to_file_with_client,
+        publish_dashboard_with_client,
     };
     pub(crate) use super::super::models::{
         DashboardExportRootManifest, DashboardExportRootScopeKind, DashboardIndexItem,

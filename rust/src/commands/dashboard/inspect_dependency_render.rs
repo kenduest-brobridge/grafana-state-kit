@@ -1,6 +1,6 @@
 //! Inspection path for Dashboard resources: analysis, extraction, and report shaping.
 
-use crate::dashboard_inspection_dependency_contract::OfflineDependencyReportDocument;
+use crate::dashboard::dependency_contract::OfflineDependencyReportDocument;
 
 use super::inspect_render::{join_or_none, render_simple_table};
 
@@ -28,7 +28,7 @@ fn normalize_dependency_cell(value: &str) -> String {
 }
 
 fn render_orphan_row(
-    item: &crate::dashboard_inspection_dependency_contract::DependencyOrphanSummary,
+    item: &crate::dashboard::dependency_contract::DependencyOrphanSummary,
 ) -> Vec<String> {
     vec![
         normalize_dependency_cell(&item.org),
@@ -223,9 +223,9 @@ pub(super) fn render_export_inspection_dependency_table_report(
 #[cfg(test)]
 mod tests {
     use super::render_export_inspection_dependency_table_report;
+    use crate::dashboard::dependency_contract::build_offline_dependency_contract_document_from_report_rows;
     use crate::dashboard::test_support::make_core_family_report_row;
     use crate::dashboard::DatasourceInventoryItem;
-    use crate::dashboard_inspection_dependency_contract::build_offline_dependency_contract_document_from_report_rows;
 
     #[test]
     fn render_dependency_table_report_normalizes_empty_orphan_cells() {

@@ -105,38 +105,50 @@ pub fn lane_root_path(run_root: &Path, lane: ArtifactLane) -> PathBuf {
     run_root.join(lane.relative_path())
 }
 
-pub fn resolve_input_lane(
-    profile: Option<&str>,
-    lane_path: &str,
+pub(crate) fn selector_from_flags(
     run: Option<&str>,
     run_id: Option<&str>,
-) -> Result<Option<PathBuf>> {
-    let selector = if let Some(run_id) = run_id {
-        RunSelector::RunId(run_id.to_string())
-    } else {
-        match run.unwrap_or("latest") {
-            "latest" => RunSelector::Latest,
-            "timestamp" => RunSelector::Timestamp,
-            other => {
-                return Err(validation(format!(
-                    "Unsupported artifact run selector '{other}'. Use latest or timestamp."
-                )));
-            }
-        }
-    };
-    let config_path = crate::profile_config::resolve_profile_config_path();
-    let config = if config_path.is_file() {
-        Some(crate::profile_config::load_profile_config_file(
-            &config_path,
-        )?)
-    } else {
-        None
-    };
-    let artifact_root =
-        crate::profile_config::resolve_artifact_root_path(config.as_ref(), &config_path);
-    let scope_root = profile_scope_path(&artifact_root, profile);
-    let run_id = resolve_run_id(&scope_root, &selector)?;
-    Ok(Some(run_root_path(&scope_root, &run_id).join(lane_path)))
+) -> std::result::Result<Option<RunSelector>, String> {
+    if let Some(id) = run_id {
+        return Ok(Some(RunSelector::RunId(id.to_string())));
+    }
+    match run {
+        None => Ok(None),
+        Some("latest") => Ok(Some(RunSelector::Latest)),
+        Some("timestamp") => Ok(Some(RunSelector::Timestamp)),
+        Some(other) => Err(format!(
+            "Unsupported artifact run selector '{other}'. Use latest or timestamp."
+        )),
+    }
+}
+
+pub(crate) struct ArtifactRunResolution {
+    pub(crate) scope_root: PathBuf,
+    pub(crate) profile: String,
+    pub(crate) run_id: String,
+    pub(crate) run_root: PathBuf,
+}
+
+impl ArtifactRunResolution {
+    pub(crate) fn record_latest(&self) -> Result<()> {
+        record_latest_run(&self.scope_root, &self.profile, &self.run_id)?;
+        Ok(())
+    }
+}
+
+pub(super) fn resolve_run_at_root(
+    artifact_root: &Path,
+    profile: Option<&str>,
+    selector: &RunSelector,
+) -> Result<ArtifactRunResolution> {
+    let scope_root = profile_scope_path(artifact_root, profile);
+    let run_id = resolve_run_id(&scope_root, selector)?;
+    Ok(ArtifactRunResolution {
+        run_root: run_root_path(&scope_root, &run_id),
+        scope_root,
+        profile: profile_scope_name(profile).to_owned(),
+        run_id,
+    })
 }
 
 /// Format a filesystem-safe timestamp run id in local time:
@@ -242,6 +254,20 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn artifact_flags_keep_unspecified_runs_distinct_from_latest() {
+        assert_eq!(selector_from_flags(None, None).unwrap(), None);
+        assert_eq!(
+            selector_from_flags(Some("latest"), None).unwrap(),
+            Some(RunSelector::Latest)
+        );
+        assert_eq!(
+            selector_from_flags(Some("timestamp"), Some("backup")).unwrap(),
+            Some(RunSelector::RunId("backup".into()))
+        );
+        assert!(selector_from_flags(Some("unknown"), None).is_err());
+    }
+
+    #[test]
     fn validate_run_id_rejects_empty_dot_dotdot_and_separators() {
         assert!(validate_run_id("").is_err());
         assert!(validate_run_id(".").is_err());
@@ -276,6 +302,20 @@ mod tests {
 
         let loaded = read_latest_run_pointer(&scope_root).unwrap().unwrap();
         assert_eq!(loaded, pointer);
+    }
+
+    #[test]
+    fn latest_run_uses_only_the_supplied_root_and_profile() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("artifacts");
+        let run =
+            resolve_run_at_root(&root, Some("dev"), &RunSelector::RunId("r1".into())).unwrap();
+        assert_eq!(run.run_root, root.join("dev/runs/r1"));
+        run.record_latest().unwrap();
+        let latest = resolve_run_at_root(&root, Some("dev"), &RunSelector::Latest).unwrap();
+        assert_eq!(latest.run_root, run.run_root);
+        assert!(resolve_run_at_root(&root, None, &RunSelector::Latest).is_err());
+        assert!(resolve_run_at_root(temp.path(), Some("dev"), &RunSelector::Latest).is_err());
     }
 
     #[test]

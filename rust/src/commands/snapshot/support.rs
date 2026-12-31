@@ -53,7 +53,7 @@ mod tests {
         prepare_snapshot_export_artifact_run, record_snapshot_latest_run,
     };
     use crate::artifact_workspace::{profile_scope_path, read_latest_run_pointer};
-    use crate::dashboard::CommonCliArgs;
+    use crate::connection::CommonCliArgs;
     use std::path::Path;
     use std::sync::{Mutex, OnceLock};
     use tempfile::tempdir;

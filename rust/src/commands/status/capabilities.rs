@@ -5,10 +5,10 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 use crate::common::{message, render_json_value, set_json_color_choice, GrafanaCliError, Result};
-use crate::dashboard::{CommonCliArgs, DEFAULT_TIMEOUT};
+use crate::connection::{resolve_profile_connection, AuthPrompts, CommonCliArgs, DEFAULT_TIMEOUT};
 use crate::grafana_api::{
-    dashboard_resource_path, validate_dashboard_resource_v2_list_response, AuthInputs,
-    DashboardResourceApiVersion, GrafanaConnection,
+    dashboard_resource_path, validate_dashboard_resource_v2_list_response,
+    DashboardResourceApiVersion,
 };
 use crate::profile_config::ConnectionMergeInput;
 use crate::tabular_output::render_yaml;
@@ -244,7 +244,7 @@ pub fn run_status_capabilities(args: StatusCapabilitiesArgs) -> Result<()> {
         ));
     }
     let common = &args.common;
-    let connection = GrafanaConnection::resolve(
+    let connection = resolve_profile_connection(
         common.profile.as_deref(),
         ConnectionMergeInput {
             url: &common.url,
@@ -259,10 +259,7 @@ pub fn run_status_capabilities(args: StatusCapabilitiesArgs) -> Result<()> {
             insecure: args.insecure,
             ca_cert: args.ca_cert.as_deref(),
         },
-        AuthInputs {
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
+        AuthPrompts {
             prompt_password: common.prompt_password,
             prompt_token: common.prompt_token,
         },

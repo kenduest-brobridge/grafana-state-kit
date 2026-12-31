@@ -3,12 +3,12 @@
 use crate::access::render::{normalize_org_role, scalar_text, value_bool};
 use crate::access::team_import_export_diff::parse_access_identity_list;
 use crate::access::team_runtime::{
-    iter_teams_with_request, list_team_members_with_request, normalize_access_identity,
-    team_member_identity, team_member_is_admin, user_id_from_record,
+    checked_team_id, iter_teams_with_request, list_team_members_with_request,
+    normalize_access_identity, team_matcher, team_member_identity, team_member_is_admin,
+    user_id_from_record,
 };
 use crate::access::user::{
-    get_user_with_request, iter_global_users_with_request, list_org_users_with_request,
-    list_user_teams_with_request, lookup_org_user_by_identity,
+    get_user_with_request, list_user_teams_with_request, query_global_users, query_org_users,
 };
 use crate::access::{Scope, TeamImportArgs, UserImportArgs, DEFAULT_PAGE_SIZE};
 use crate::common::{message, string_field, Result};
@@ -17,6 +17,20 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
 type Record = Map<String, Value>;
+
+pub(in crate::access) fn confirm_removal(
+    kind: &str,
+    identity: &str,
+    dry_run: bool,
+    yes: bool,
+) -> Result<()> {
+    if !dry_run && !yes {
+        return Err(message(format!(
+            "{kind} import would remove team memberships for {identity}. Add --yes to confirm."
+        )));
+    }
+    Ok(())
+}
 
 pub(in crate::access) fn validate_roster(record: &Record, key: &str) -> Result<()> {
     if let Some(value) = record.get(key) {
@@ -135,12 +149,66 @@ pub(in crate::access) fn users<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    user_snapshots(request, args, records, None)
+}
+
+pub(in crate::access) fn recheck_user<F>(
+    request: &mut F,
+    args: &UserImportArgs,
+    record: &Record,
+    expected: Option<&Record>,
+) -> Result<()>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    let login = string_field(record, "login", "");
+    let email = string_field(record, "email", "");
+    let identity = if login.is_empty() { &email } else { &login };
+    // Creates, renames and numeric org identities need the full matching rules.
+    let query = match (&args.scope, expected) {
+        (Scope::Org, Some(_)) if !identity.bytes().all(|b| b.is_ascii_digit()) => {
+            Some(identity.as_str())
+        }
+        (Scope::Global, Some(user))
+            if (login.is_empty() || string_field(user, "login", "") == login)
+                && (email.is_empty() || string_field(user, "email", "") == email) =>
+        {
+            // Grafana searches login and email by substring. Check both when
+            // the login query cannot also find every exact email match.
+            if !login.is_empty() && !email.is_empty() && !email.contains(&login) {
+                let rows = query_global_users(&mut *request, DEFAULT_PAGE_SIZE, Some(&email))?;
+                let matched = unique(
+                    rows.iter()
+                        .filter(|row| string_field(row, "email", "") == email),
+                )?;
+                super::ensure_unchanged(
+                    Some(user_id_from_record(user)),
+                    matched.map(user_id_from_record),
+                )?;
+            }
+            Some(identity.as_str())
+        }
+        _ => None,
+    };
+    let current = user_snapshots(request, args, std::slice::from_ref(record), query)?;
+    super::ensure_unchanged(expected, current[0].as_ref())
+}
+
+fn user_snapshots<F>(
+    request: &mut F,
+    args: &UserImportArgs,
+    records: &[Record],
+    query: Option<&str>,
+) -> Result<Vec<Option<Record>>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
     if records.is_empty() {
         return Ok(Vec::new());
     }
     let inventory = match args.scope {
-        Scope::Org => list_org_users_with_request(&mut *request)?,
-        Scope::Global => iter_global_users_with_request(&mut *request, DEFAULT_PAGE_SIZE)?,
+        Scope::Org => query_org_users(&mut *request, query)?,
+        Scope::Global => query_global_users(&mut *request, DEFAULT_PAGE_SIZE, query)?,
     };
     let mut org_users = None;
     let mut snapshots = Vec::with_capacity(records.len());
@@ -220,7 +288,7 @@ where
             if args.scope == Scope::Global {
                 let rows = match &org_users {
                     Some(rows) => rows,
-                    None => org_users.insert(list_org_users_with_request(&mut *request)?),
+                    None => org_users.insert(query_org_users(&mut *request, query)?),
                 };
                 if let Some(member) = unique(rows.iter().filter(|r| user_id_from_record(r) == id))?
                 {
@@ -267,32 +335,21 @@ where
         if args.replace_existing && args.scope == Scope::Org && (!desired.is_empty() || restore) {
             let mut teams = BTreeSet::new();
             let mut team_ids = Record::new();
+            let mut seen_names = BTreeSet::new();
+            let mut seen_ids = BTreeSet::new();
             for team in list_user_teams_with_request(&mut *request, &id)? {
                 let name = string_field(&team, "name", "");
                 if name.trim().is_empty() {
                     return Err(message("Cannot back up an unnamed user team."));
                 }
-                let team_id = scalar_text(team.get("id").or_else(|| team.get("teamId")));
-                if team_id.is_empty() {
-                    return Err(message(
-                        "Cannot back up user team membership without an ID.",
-                    ));
+                let team_id = checked_team_id(&team)?;
+                if !seen_names.insert(normalize_access_identity(&name))
+                    || !seen_ids.insert(team_id.clone())
+                {
+                    return Err(message("Ambiguous team membership name or ID."));
                 }
                 team_ids.insert(name.clone(), Value::String(team_id));
                 teams.insert(name);
-            }
-            if args.replace_existing
-                && !args.dry_run
-                && !args.yes
-                && teams.iter().any(|name| {
-                    !desired
-                        .iter()
-                        .any(|target| target.eq_ignore_ascii_case(name.trim()))
-                })
-            {
-                return Err(message(format!(
-                    "User import would remove team memberships for {identity}. Add --yes to confirm."
-                )));
             }
             snapshot.insert("teams".into(), json!(teams));
             snapshot.insert("teamIds".into(), Value::Object(team_ids));
@@ -315,6 +372,8 @@ where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
     let mut snapshots = Vec::with_capacity(records.len());
+    let inventory = iter_teams_with_request(&mut *request, None)?;
+    let lookup = team_matcher(&inventory, records.len());
     for (index, record) in records.iter().enumerate() {
         let name = string_field(record, "name", "");
         if name.is_empty() {
@@ -324,21 +383,17 @@ where
                 args.input_dir.display()
             )));
         }
-        let inventory = iter_teams_with_request(&mut *request, Some(&name))?;
-        let Some(team) = unique(
-            inventory
-                .iter()
-                .filter(|t| string_field(t, "name", "") == name),
-        )?
-        else {
+        let Some(team) = lookup(&name)? else {
             snapshots.push(None);
             continue;
         };
-        let id = ["teamId", "id"]
-            .iter()
-            .map(|key| scalar_text(team.get(*key)))
-            .find(|id| !id.is_empty())
-            .ok_or_else(|| message("Cannot back up a team without an id."))?;
+        let id = checked_team_id(team)?;
+        if record.contains_key("recoveryTarget")
+            && (checked_team_id(record)? != id
+                || record.contains_key("uid") && record.get("uid") != team.get("uid"))
+        {
+            return Err(message("Access team backup target changed."));
+        }
         let mut snapshot = selected_fields(
             team,
             &[
@@ -354,12 +409,18 @@ where
         let mut members = BTreeSet::new();
         let mut admins = BTreeSet::new();
         let mut member_ids = Record::new();
+        let mut member_keys = BTreeSet::new();
         for member in list_team_members_with_request(&mut *request, &id)? {
             let identity = team_member_identity(&member);
             if identity.trim().is_empty() {
                 return Err(message(
                     "Cannot back up a team member without an email or login.",
                 ));
+            }
+            if !member_keys.insert(normalize_access_identity(&identity)) {
+                return Err(message(format!(
+                    "Ambiguous team member identity in team {id}."
+                )));
             }
             if team_member_is_admin(&member) {
                 admins.insert(identity.clone());
@@ -370,34 +431,6 @@ where
             }
             member_ids.insert(identity.clone(), Value::String(user_id));
             members.insert(identity);
-        }
-        let writing = args.replace_existing && !args.dry_run;
-        let desired = identities(record, "admins")
-            .into_iter()
-            .chain(identities(record, "members"))
-            .collect::<BTreeSet<_>>();
-        if writing && !args.yes && !members.is_empty() {
-            let mut targets = BTreeSet::new();
-            for identity in &desired {
-                let user = lookup_org_user_by_identity(&mut *request, identity)?;
-                targets.insert(normalize_access_identity(&string_field(&user, "email", "")));
-            }
-            if members
-                .iter()
-                .any(|m| !targets.contains(&normalize_access_identity(m)))
-            {
-                return Err(message(format!(
-                    "Team import would remove team memberships for {name}. Add --yes to confirm."
-                )));
-            }
-        }
-        if writing
-            && value_bool(team.get("isProvisioned")) == Some(true)
-            && (!desired.is_empty() || !members.is_empty())
-        {
-            return Err(message(format!(
-                "Team import blocked for {name}: provisioned team memberships cannot be changed"
-            )));
         }
         snapshot.insert("members".into(), json!(members));
         snapshot.insert("admins".into(), json!(admins));
@@ -427,6 +460,69 @@ mod tests {
 
     fn record(value: Value) -> Record {
         value.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn rechecks_limit_reads_to_the_reviewed_identity_and_detect_drift() {
+        let AccessCommand::User {
+            command: UserCommand::Import(mut args),
+        } = import("user")
+        else {
+            unreachable!()
+        };
+        args.scope = Scope::Global;
+        let desired = record(json!({"login":"alice","email":"alice@example.invalid"}));
+        let expected =
+            record(json!({"id":7,"login":"alice","email":"alice@example.invalid","name":"Alice"}));
+        let mut reads = 0;
+        for name in ["Alice", "changed"] {
+            let result = recheck_user(
+                &mut |method, path, params, _| {
+                    assert_eq!(method, Method::GET);
+                    assert_eq!(path, "/api/users");
+                    assert!(params
+                        .iter()
+                        .any(|(key, value)| key == "query" && value == "alice"));
+                    reads += 1;
+                    Ok(Some(
+                        json!([{"id":7,"login":"alice","email":"alice@example.invalid","name":name}]),
+                    ))
+                },
+                &args,
+                &desired,
+                Some(&expected),
+            );
+            assert_eq!(result.is_ok(), name == "Alice");
+        }
+        assert_eq!(reads, 2);
+    }
+
+    #[test]
+    fn rechecks_never_ignore_an_independent_email_collision() {
+        let AccessCommand::User {
+            command: UserCommand::Import(mut args),
+        } = import("user")
+        else {
+            unreachable!()
+        };
+        args.scope = Scope::Global;
+        let desired = record(json!({"login":"alice","email":"team@example.invalid"}));
+        let expected = record(json!({"id":7,"login":"alice","email":"team@example.invalid"}));
+        let error = recheck_user(
+            &mut |_, _, params, _| {
+                let q = params.iter().find(|(key, _)| key == "query").unwrap();
+                Ok(Some(if q.1 == "team@example.invalid" {
+                    json!([expected, {"id":9,"login":"other","email":"team@example.invalid"}])
+                } else {
+                    json!([expected])
+                }))
+            },
+            &args,
+            &desired,
+            Some(&expected),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Ambiguous"));
     }
 
     #[test]
@@ -645,9 +741,84 @@ mod tests {
     }
 
     #[test]
-    fn team_snapshot_includes_admins_and_requires_confirmation_for_removal() {
+    fn team_batch_matches_single_lookup_for_name_and_id_collisions() {
+        let inventory = [
+            record(json!({"id":1,"teamId":"1","name":"Ops"})),
+            record(json!({"id":2,"name":"QA"})),
+            record(json!({"id":3,"name":" qa "})),
+            record(json!({"id":4,"name":"Dev"})),
+            record(json!({"id":5,"teamId":"4"})),
+        ];
+        let lookup = team_matcher(&inventory, 3);
+        for name in ["Ops", "ops", "QA", "Dev", "Missing", ""] {
+            let single = crate::access::team_runtime::match_team(&inventory, name);
+            assert_eq!(
+                lookup(name).map_err(|error| error.to_string()),
+                single.map_err(|error| error.to_string()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn team_recovery_checks_both_id_and_uid_before_roster_reads() {
         let AccessCommand::Team {
-            command: TeamCommand::Import(mut args),
+            command: TeamCommand::Import(args),
+        } = import("team")
+        else {
+            unreachable!()
+        };
+        let records = [record(json!({
+            "name":"Ops", "id":3, "uid":"target", "recoveryTarget":"backup"
+        }))];
+        for (id, uid) in [(4, "target"), (3, "Target")] {
+            let error = teams(
+                &mut |method, path, _, _| {
+                    assert_eq!(method, Method::GET);
+                    assert_eq!(path, "/api/teams/search");
+                    Ok(Some(json!({"teams":[{"id":id,"uid":uid,"name":"Ops"}]})))
+                },
+                &args,
+                &records,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("target changed"));
+        }
+    }
+
+    #[test]
+    fn team_snapshot_rejects_duplicate_member_identities() {
+        let AccessCommand::Team {
+            command: TeamCommand::Import(args),
+        } = import("team")
+        else {
+            unreachable!()
+        };
+        for duplicate in ["bob", " BOB "] {
+            let error = teams(
+                &mut |method, path, _, _| {
+                    assert_eq!(method, Method::GET);
+                    match path {
+                        "/api/teams/search" => Ok(Some(json!({"teams":[{"id":3,"name":"ops"}]}))),
+                        "/api/teams/3/members" => Ok(Some(json!([
+                            {"userId":8, "login":"bob", "permission":4},
+                            {"userId":9, "login":duplicate, "permission":0}
+                        ]))),
+                        _ => panic!("unexpected request {path}"),
+                    }
+                },
+                &args,
+                &[record(json!({"name":"ops","members":[]}))],
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("Ambiguous team member identity"));
+        }
+    }
+
+    #[test]
+    fn team_snapshot_includes_admins_and_member_ids() {
+        let AccessCommand::Team {
+            command: TeamCommand::Import(args),
         } = import("team")
         else {
             unreachable!()
@@ -670,8 +841,5 @@ mod tests {
         assert_eq!(ops["members"], json!(["a@example.org", "bob"]));
         assert_eq!(ops["admins"], json!(["a@example.org"]));
         assert_eq!(ops["memberUserIds"]["a@example.org"], "8");
-        args.yes = false;
-        let error = teams(&mut request, &args, &records).unwrap_err();
-        assert!(error.to_string().contains("would remove team memberships"));
     }
 }

@@ -378,6 +378,32 @@ pub fn fetch_dashboard(client: &JsonHttpClient, uid: &str) -> Result<Value> {
     DashboardResourceClient::new(client).fetch_dashboard(uid)
 }
 
+pub(crate) fn get_live_dashboard_to_file_with_client(
+    client: &JsonHttpClient,
+    args: &super::GetArgs,
+) -> Result<()> {
+    super::authoring::get_live_dashboard_to_file(|uid| fetch_dashboard(client, uid), args)
+}
+
+pub(crate) fn clone_live_dashboard_to_file_with_client(
+    client: &JsonHttpClient,
+    args: &super::CloneLiveArgs,
+) -> Result<()> {
+    super::authoring::clone_live_dashboard_to_file(|uid| fetch_dashboard(client, uid), args)
+}
+
+pub(crate) fn publish_dashboard_with_client(
+    client: &JsonHttpClient,
+    args: &super::PublishArgs,
+) -> Result<()> {
+    let mut scoped = args.clone();
+    scoped.common.url = client.base_url().to_owned();
+    super::authoring::publish_dashboard_with_request(
+        |method, path, params, payload| client.request_json(method, path, params, payload),
+        &scoped,
+    )
+}
+
 pub(crate) fn fetch_dashboard_permissions_with_request<F>(
     mut request_json: F,
     uid: &str,

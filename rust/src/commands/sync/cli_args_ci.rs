@@ -45,7 +45,7 @@ pub struct SyncPlanArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active.",
@@ -152,7 +152,7 @@ pub struct SyncAuditArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active.",
@@ -217,7 +217,7 @@ pub struct SyncPreflightArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active.",
@@ -277,7 +277,7 @@ pub struct SyncBundlePreflightArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active."
@@ -324,7 +324,7 @@ pub struct SyncPromotionPreflightArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active."

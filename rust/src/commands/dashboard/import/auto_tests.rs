@@ -984,6 +984,7 @@ fn unindexed_dual_export_limits_preview_and_apply_to_classic_after_404() {
     for (preview, ensure_folders) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut args = import_args(temp.path());
         args.dry_run = preview;
+        args.yes = !preview;
         args.json = preview;
         args.ensure_folders = ensure_folders;
         let mut writes = 0;
@@ -1288,6 +1289,7 @@ fn auto_import_rejects_invalid_runtime_output_before_capability_probe() {
     );
     let mut args = import_args(temp.path());
     args.dry_run = false;
+    args.yes = true;
     args.table = true;
     let mut requests = 0;
 

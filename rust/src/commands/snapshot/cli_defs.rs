@@ -5,7 +5,7 @@ use clap::{Args, Parser, Subcommand};
 use dialoguer::{theme::ColorfulTheme, MultiSelect};
 
 use crate::common::{CliColorChoice, Result};
-use crate::dashboard::CommonCliArgs;
+use crate::connection::CommonCliArgs;
 use crate::overview::OverviewOutputFormat;
 
 const SNAPSHOT_ROOT_HELP_TEXT: &str = "Examples:\n\n  grafana-util status snapshot export --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-dir ./snapshot\n\n  grafana-util status snapshot export --profile prod --prompt --output-dir ./snapshot\n\n  grafana-util status snapshot review --input-dir ./snapshot --output-format table\n\n  grafana-util status snapshot review --input-dir ./snapshot --interactive";

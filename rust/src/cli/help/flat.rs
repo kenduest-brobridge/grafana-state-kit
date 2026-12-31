@@ -33,9 +33,9 @@ fn render_flat_help_table(rows: &[FlatHelpRow], colorize: bool) -> String {
     ];
     for row in rows {
         let command = if colorize {
-            crate::cli_help_examples::HELP_PALETTE.command.to_string()
+            crate::cli::help_examples::HELP_PALETTE.command.to_string()
                 + &row.command
-                + crate::cli_help_examples::HELP_PALETTE.reset
+                + crate::cli::help_examples::HELP_PALETTE.reset
         } else {
             row.command.clone()
         };

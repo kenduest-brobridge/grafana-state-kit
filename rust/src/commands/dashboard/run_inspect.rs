@@ -56,7 +56,7 @@ fn execute_dashboard_inspect_at_path(
                 let metadata = super::load_export_metadata(input_dir, Some(expected_variant))?;
                 let datasource_inventory =
                     super::load_datasource_inventory(input_dir, metadata.as_ref())?;
-                crate::dashboard_inspection_dependency_contract::build_offline_dependency_contract_from_report_rows(
+                crate::dashboard::dependency_contract::build_offline_dependency_contract_from_report_rows(
                     &report.queries,
                     &datasource_inventory,
                 )

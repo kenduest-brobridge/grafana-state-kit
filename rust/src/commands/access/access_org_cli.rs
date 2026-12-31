@@ -252,8 +252,7 @@ pub struct OrgImportArgs {
     #[arg(
         long,
         default_value_t = true,
-        default_value_if("yes", "true", "false"),
-        default_value_if("replace_existing", "true", "false"),
+        default_value_ifs(super::access_cli_shared::IMPORT_PREVIEW_DEFAULTS),
         required_if_eq_all([("replace_existing", "true"), ("json", "true")]),
         help = "Preview without writing (default). Add this flag to preview --overwrite safely."
     )]

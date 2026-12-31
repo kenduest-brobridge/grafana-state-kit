@@ -39,7 +39,7 @@ use super::live::build_datasource_inventory_record;
 use super::{DATASOURCE_INVENTORY_FILENAME, FOLDER_INVENTORY_FILENAME, RAW_EXPORT_SUBDIR};
 
 pub(crate) fn build_review_live_export_args(
-    common: &crate::dashboard::CommonCliArgs,
+    common: &crate::connection::CommonCliArgs,
     output_dir: PathBuf,
     page_size: usize,
     org_id: Option<i64>,

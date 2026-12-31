@@ -1,17 +1,13 @@
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpListener;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::grafana_api::connection::auth_mode_from_headers;
 use crate::grafana_api::{
     AccessResourceClient, AlertingResourceClient, AppPlatformApiVersion, AppPlatformResource,
-    AuthInputs, DashboardResourceApiVersion, DatasourceResourceClient, GrafanaApiClient,
-    GrafanaConnection,
+    DashboardResourceApiVersion, DatasourceResourceClient, GrafanaApiClient, GrafanaConnection,
 };
-use crate::profile_config::ConnectionMergeInput;
 use crate::sync::live::SyncApplyOperation;
 use crate::sync::transport::{
     execute_live_apply_with_client as execute_sync_live_apply_with_client,
@@ -152,53 +148,6 @@ fn build_test_api(base_url: String) -> GrafanaApiClient {
         "token".to_string(),
     ))
     .unwrap()
-}
-
-#[test]
-fn auth_mode_reports_basic_and_token_headers() {
-    assert_eq!(
-        auth_mode_from_headers(&[("Authorization".to_string(), "Basic abc".to_string())]),
-        "basic"
-    );
-    assert_eq!(
-        auth_mode_from_headers(&[("Authorization".to_string(), "Bearer abc".to_string())]),
-        "token"
-    );
-}
-
-#[test]
-fn grafana_connection_resolve_adds_org_scope_when_requested() {
-    let connection = GrafanaConnection::resolve(
-        None,
-        ConnectionMergeInput {
-            url: "http://localhost:3000",
-            url_default: "http://localhost:3000",
-            api_token: Some("token-123"),
-            username: None,
-            password: None,
-            org_id: Some(7),
-            timeout: 30,
-            timeout_default: 30,
-            verify_ssl: false,
-            insecure: false,
-            ca_cert: None::<&Path>,
-        },
-        AuthInputs {
-            api_token: Some("token-123"),
-            username: None,
-            password: None,
-            prompt_password: false,
-            prompt_token: false,
-        },
-        true,
-    )
-    .unwrap();
-
-    assert_eq!(connection.auth_mode, "token");
-    assert!(connection
-        .headers
-        .iter()
-        .any(|(name, value)| { name == "X-Grafana-Org-Id" && value == "7" }));
 }
 
 #[test]

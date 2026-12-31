@@ -171,8 +171,8 @@ mod output_contract_tests {
     use std::fs;
     use tempfile::tempdir;
 
-    fn make_common_args() -> crate::dashboard::CommonCliArgs {
-        crate::dashboard::CommonCliArgs {
+    fn make_common_args() -> crate::connection::CommonCliArgs {
+        crate::connection::CommonCliArgs {
             color: CliColorChoice::Never,
             profile: None,
             url: "http://127.0.0.1:3000".to_string(),

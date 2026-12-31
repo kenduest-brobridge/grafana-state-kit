@@ -3,7 +3,7 @@ use super::super::{
     parse_cli_from, DashboardCliArgs, DashboardCommand, DashboardHistorySubcommand,
     SimpleOutputFormat,
 };
-use crate::cli_help_examples::paint_section;
+use crate::cli::help_examples::paint_section;
 use crate::dashboard::DashboardImportInputFormat;
 use clap::{CommandFactory, Parser};
 use std::path::PathBuf;

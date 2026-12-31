@@ -11,11 +11,11 @@ use super::schema::{
     render_dashboard_history_schema_help, render_diff_schema_help, render_status_schema_help,
     render_workspace_schema_help,
 };
-use crate::cli::CliArgs;
-use crate::cli_help_examples::{
+use crate::cli::help_examples::{
     colorize_dashboard_subcommand_help, colorize_help_examples, ACCESS_HELP_FULL_TEXT,
     ALERT_HELP_FULL_TEXT, DATASOURCE_HELP_FULL_TEXT, SYNC_HELP_FULL_TEXT, UNIFIED_HELP_FULL_TEXT,
 };
+use crate::cli::CliArgs;
 use crate::dashboard::{
     maybe_render_dashboard_help_full_from_os_args,
     maybe_render_dashboard_subcommand_help_from_os_args,

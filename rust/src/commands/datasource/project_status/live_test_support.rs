@@ -2,7 +2,7 @@ use reqwest::Method;
 use serde_json::Value;
 
 use crate::common::{message, Result};
-use crate::datasource_live_project_status::LiveDatasourceProjectStatusInputs;
+use crate::datasource::project_status::live::LiveDatasourceProjectStatusInputs;
 use crate::project_status_live as project_status_live_support;
 
 pub(crate) fn collect_live_datasource_project_status_inputs_with_request<F>(

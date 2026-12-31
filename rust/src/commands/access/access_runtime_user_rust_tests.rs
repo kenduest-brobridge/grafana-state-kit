@@ -343,6 +343,7 @@ fn user_import_rejects_external_profile_update_before_apply() {
             "kind": "grafana-utils-access-user-export-index",
             "version": 1,
             "records": [
+                {"login": "bob", "email": "bob@example.com", "name": "Bob Two"},
                 {"login": "alice", "email": "alice@example.com", "name": "Alice Two"}
             ]
         }))
@@ -370,6 +371,7 @@ fn user_import_rejects_external_profile_update_before_apply() {
         |method, path, _params, _payload| match (method, path) {
             (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
             (Method::GET, "/api/users") => Ok(Some(json!([
+                {"id": 8, "login": "bob", "email": "bob@example.com", "name": "Bob"},
                 {"id": 7, "login": "alice", "email": "alice@example.com", "name": "Alice", "isExternal": true}
             ]))),
             _ => panic!("unexpected path {path}"),
@@ -379,6 +381,7 @@ fn user_import_rejects_external_profile_update_before_apply() {
     .unwrap_err();
 
     assert!(error.to_string().contains("external user profile"));
+    assert!(!args.backup_dir.as_ref().unwrap().exists());
 }
 
 #[test]
@@ -771,8 +774,7 @@ fn user_import_with_request_updates_existing_global_user() {
     assert_eq!(update_payload.get("name"), Some(&json!("Alice Two")));
 }
 
-#[test]
-fn user_import_with_request_creates_missing_global_user_when_password_present() {
+fn new_global_user_import() -> (tempfile::TempDir, tempfile::TempDir, UserImportArgs) {
     let temp_dir = tempdir().unwrap();
     fs::write(
         temp_dir.path().join("users.json"),
@@ -803,6 +805,90 @@ fn user_import_with_request_creates_missing_global_user_when_password_present() 
         output_format: DryRunOutputFormat::Text,
         yes: false,
     };
+    (temp_dir, backup_root, args)
+}
+
+#[test]
+fn user_import_rejects_team_case_conflicts_before_backup_or_writes() {
+    for teams in [json!(["ops"]), json!(["Ops", "ops"])] {
+        for dry_run in [true, false] {
+            let (_input, _backup, mut args) = new_global_user_import();
+            args.scope = Scope::Org;
+            args.dry_run = dry_run;
+            args.yes = true;
+            fs::write(
+                args.input_dir.join("users.json"),
+                json!([{"login":"alice", "teams":teams}]).to_string(),
+            )
+            .unwrap();
+            let error = import_users_with_request(
+                |method, path, _, _| match (method, path) {
+                    (Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
+                    (Method::GET, "/api/org/users") => {
+                        Ok(Some(json!([{"userId":7,"login":"alice","role":"Viewer"}])))
+                    }
+                    (Method::GET, "/api/users/7/teams") => {
+                        Ok(Some(json!([{"id":11,"name":"Ops"}])))
+                    }
+                    (Method::GET, "/api/teams/search") => {
+                        Ok(Some(json!({"teams":[{"id":12,"name":"ops"}]})))
+                    }
+                    _ => panic!("unexpected path {path}"),
+                },
+                &args,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("team name"), "{error}");
+            assert!(!args.backup_dir.unwrap().exists());
+        }
+    }
+}
+
+#[test]
+fn user_import_partial_create_reports_confirmed_id_and_failed_step() {
+    for (failed, step) in [(Method::PATCH, "orgRole"), (Method::PUT, "grafanaAdmin")] {
+        let (_input, _backup, args) = new_global_user_import();
+        let mut writes = Vec::new();
+        let error = import_users_with_request(
+            |method, path, _, _| {
+                if method != Method::GET {
+                    writes.push(method.clone());
+                }
+                if method == failed {
+                    return Err(crate::common::GrafanaCliError::ApiResponse {
+                        status_code: 403,
+                        url: path.into(),
+                        body: "forbidden".into(),
+                    });
+                }
+                match (method, path) {
+                    (Method::GET, "/api/org") => Ok(Some(json!({"id": 1}))),
+                    (Method::GET, "/api/users") => Ok(Some(json!([]))),
+                    (Method::POST, "/api/admin/users") => Ok(Some(json!({"id": 7}))),
+                    (Method::PATCH, "/api/org/users/7") => Ok(Some(json!({}))),
+                    _ => panic!("unexpected path {path}"),
+                }
+            },
+            &args,
+        )
+        .unwrap_err();
+        assert_eq!(error.status_code(), Some(403));
+        let detail = error.to_string();
+        assert!(detail.contains("stopped at row 1") && detail.contains("created=0"));
+        assert!(detail.contains("Created user ID 7"), "{detail}");
+        assert!(detail.contains(step) && detail.contains("before retrying"));
+        assert!(!detail.contains("secret123") && !detail.contains("alice"));
+        let mut expected = vec![Method::POST, Method::PATCH];
+        if failed == Method::PUT {
+            expected.push(Method::PUT);
+        }
+        assert_eq!(writes, expected);
+    }
+}
+
+#[test]
+fn user_import_with_request_creates_missing_global_user_when_password_present() {
+    let (_input, _backup, args) = new_global_user_import();
     let mut calls = Vec::new();
     let result = import_users_with_request(
         |method, path, params, payload| {

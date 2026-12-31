@@ -5,7 +5,8 @@
 //! - Resolve per-org connection settings and default behavior for live runs.
 
 use crate::common::Result as CommonResult;
-use crate::grafana_api::{AuthInputs, GrafanaApiClient, GrafanaConnection};
+use crate::connection::{resolve_profile_connection, AuthPrompts};
+use crate::grafana_api::{GrafanaApiClient, GrafanaConnection};
 use crate::http::JsonHttpClient;
 use crate::profile_config::ConnectionMergeInput;
 use crate::project_status_command::ProjectStatusLiveArgs;
@@ -16,7 +17,7 @@ fn resolve_live_project_status_connection(
     org_id: Option<i64>,
     include_org_header: bool,
 ) -> CommonResult<GrafanaConnection> {
-    GrafanaConnection::resolve(
+    resolve_profile_connection(
         args.profile.as_deref(),
         ConnectionMergeInput {
             url: &args.url,
@@ -31,10 +32,7 @@ fn resolve_live_project_status_connection(
             insecure: args.insecure,
             ca_cert: args.ca_cert.as_deref(),
         },
-        AuthInputs {
-            api_token: args.api_token.as_deref(),
-            username: args.username.as_deref(),
-            password: args.password.as_deref(),
+        AuthPrompts {
             prompt_password: args.prompt_password,
             prompt_token: args.prompt_token,
         },

@@ -74,7 +74,7 @@ pub struct SnapshotPaths {
 #[cfg(test)]
 mod tests {
     use super::materialize_snapshot_common_auth_with_prompt;
-    use crate::dashboard::CommonCliArgs;
+    use crate::connection::CommonCliArgs;
 
     fn sample_common_args() -> CommonCliArgs {
         CommonCliArgs {

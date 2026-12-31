@@ -14,8 +14,8 @@
 //!   maintainer entrypoints without an explicit docs update.
 //!
 //! Non-obvious relationships:
-//! - Dashboard, datasource, resource and workspace share connection options
-//!   and client construction in `commands/connection.rs`.
+//! - `commands/connection.rs` resolves profiles and authentication before
+//!   handing connection settings to `grafana_api` for transport.
 //! - `sync` composes staged document builders with `alert_sync`,
 //!   `datasource_provider`, and `datasource_secret` assessments.
 //! - Interactive/TUI flows stay inside their owning domains, with shared shell
@@ -32,23 +32,11 @@ pub mod alert;
 #[path = "commands/alert/sync.rs"]
 pub(crate) mod alert_sync;
 /// Shared artifact workspace resolver primitives for staged export and artifact-driven flows.
-#[path = "common/artifact_workspace.rs"]
+#[path = "commands/config/profile/artifacts.rs"]
 pub mod artifact_workspace;
 /// Unified top-level CLI parsing and dispatch for the Rust binary.
 #[path = "cli/mod.rs"]
 pub mod cli;
-/// Shell completion generation for the unified CLI command tree.
-#[path = "cli/completion.rs"]
-pub(crate) mod cli_completion;
-/// Crate-private CLI dispatch spine that routes unified commands to domain runners.
-#[path = "cli/dispatch.rs"]
-pub(crate) mod cli_dispatch;
-/// Unified CLI help rendering and example blocks.
-#[path = "cli/help/mod.rs"]
-pub(crate) mod cli_help;
-/// Structured help/example text used by the unified CLI renderer.
-#[path = "cli/help_examples.rs"]
-pub(crate) mod cli_help_examples;
 /// Shared error, auth, JSON, and filesystem helpers reused across domains.
 #[path = "common/mod.rs"]
 pub mod common;
@@ -57,12 +45,6 @@ pub(crate) mod connection;
 /// Dashboard export/import/inspect/topology workflows.
 #[path = "commands/dashboard/mod.rs"]
 pub mod dashboard;
-/// Internal contract types for dashboard dependency inspection documents.
-#[path = "commands/dashboard/inspection/dependency_contract.rs"]
-pub(crate) mod dashboard_inspection_dependency_contract;
-/// Internal query-feature analysis helpers for dashboard inspection flows.
-#[path = "commands/dashboard/inspection/query_features.rs"]
-pub(crate) mod dashboard_inspection_query_features;
 /// Shared dashboard reference and dependency summary models.
 #[path = "commands/dashboard/reference_models.rs"]
 pub mod dashboard_reference_models;
@@ -72,12 +54,6 @@ pub mod datasource;
 /// Built-in datasource type catalog and related metadata helpers.
 #[path = "commands/datasource/catalog/mod.rs"]
 pub mod datasource_catalog;
-/// Datasource-owned live status producer derived from live inventory surfaces.
-#[path = "commands/datasource/project_status/live.rs"]
-pub(crate) mod datasource_live_project_status;
-/// Datasource-owned status producer derived from staged export documents.
-#[path = "commands/datasource/project_status/staged.rs"]
-pub(crate) mod datasource_project_status;
 /// Datasource provider resolution helpers used by sync/bundle validation.
 #[path = "commands/datasource/provider/mod.rs"]
 pub(crate) mod datasource_provider;
@@ -135,27 +111,14 @@ mod project_status_cli_rust_tests;
 /// Top-level status command surface for staged/live project-wide status.
 #[path = "commands/status/mod.rs"]
 pub mod project_status_command;
-/// Shared freshness helpers for live status stamping.
-#[path = "commands/status/freshness.rs"]
-pub(crate) mod project_status_freshness;
 #[path = "commands/status/project_status_live.rs"]
 pub(crate) mod project_status_live;
-/// Internal runtime for live project-status aggregation and per-domain fanout.
-#[path = "commands/status/live.rs"]
-pub(crate) mod project_status_live_runtime;
 /// Shared internal status producer model used by multiple domain adapters.
 #[path = "commands/status/model.rs"]
 pub(crate) mod project_status_model;
 /// Shared staged status builder reused by overview and status staged entrypoints.
 #[path = "commands/status/staged.rs"]
 pub(crate) mod project_status_staged;
-/// Shared support helpers for live project-status client/header construction.
-#[path = "commands/status/support.rs"]
-pub(crate) mod project_status_support;
-/// Shared status interactive workbench for project-home and handoff flows.
-#[cfg(feature = "tui")]
-#[path = "commands/status/tui/mod.rs"]
-pub(crate) mod project_status_tui;
 /// Internal resource reference graph shared by preview/status/impact style consumers.
 #[path = "reference_graph.rs"]
 pub(crate) mod reference_graph;

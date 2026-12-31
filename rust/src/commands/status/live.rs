@@ -24,16 +24,18 @@ use crate::access::build_access_live_read_failed_domain_status;
 use crate::alert::build_alert_live_read_failed_domain_status;
 use crate::common::{load_json_object_file, message, Result};
 use crate::dashboard::build_live_dashboard_read_failed_domain_status;
-use crate::datasource_live_project_status::build_live_datasource_read_failed_domain_status;
-use crate::project_status::{
-    build_project_status, ProjectDomainStatus, ProjectStatus, ProjectStatusFreshness,
-};
-use crate::project_status_command::ProjectStatusLiveArgs;
-use crate::project_status_freshness::{
+use crate::datasource::project_status::live::build_live_datasource_read_failed_domain_status;
+use crate::project_status::freshness::{
     build_live_project_status_freshness_from_parts, project_status_freshness_parts_from_ages,
     project_status_freshness_parts_from_samples, ProjectStatusFreshnessSample,
 };
-use crate::project_status_support::{build_live_project_status_api_client, project_status_live};
+use crate::project_status::{
+    build_project_status, ProjectDomainStatus, ProjectStatus, ProjectStatusFreshness,
+};
+use crate::project_status_command::support::{
+    build_live_project_status_api_client, project_status_live,
+};
+use crate::project_status_command::ProjectStatusLiveArgs;
 
 use self::live_discovery::build_live_status_discovery;
 use self::live_domains::{

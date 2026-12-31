@@ -2,6 +2,7 @@
 
 use reqwest::Method;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use crate::common::{message, string_field, Result};
@@ -11,6 +12,14 @@ use super::user::lookup_org_user_by_identity;
 use super::{
     request_array, request_object, request_object_list_field, TeamModifyArgs, DEFAULT_PAGE_SIZE,
 };
+
+pub(super) fn membership_blocker(
+    team: &Map<String, Value>,
+    writes_membership: bool,
+) -> Option<&'static str> {
+    (writes_membership && value_bool(team.get("isProvisioned")) == Some(true))
+        .then_some("provisioned team memberships cannot be changed")
+}
 
 pub(super) fn normalize_access_identity(value: &str) -> String {
     value.trim().to_ascii_lowercase()
@@ -84,14 +93,18 @@ pub(super) fn get_team_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    request_object(
+    let team = request_object(
         &mut request_json,
         Method::GET,
         &format!("/api/teams/{team_id}"),
         &[],
         None,
         &format!("Unexpected team lookup response for Grafana team {team_id}."),
-    )
+    )?;
+    if checked_team_id(&team)? != team_id {
+        return Err(message("Grafana returned a different team ID."));
+    }
+    Ok(team)
 }
 
 pub(super) fn create_team_with_request<F>(
@@ -178,14 +191,111 @@ where
     )
 }
 
+pub(super) fn checked_team_id(team: &Map<String, Value>) -> Result<String> {
+    let id = scalar_text(team.get("id").or_else(|| team.get("teamId")));
+    if !id
+        .parse::<i64>()
+        .is_ok_and(|n| n > 0 && n.to_string() == id)
+        || team.contains_key("teamId") && scalar_text(team.get("teamId")) != id
+    {
+        return Err(message("Missing, invalid or conflicting Grafana team ID."));
+    }
+    Ok(id)
+}
+
+// Name searches can be case-sensitive on the server. Check all pages locally
+// so a case variant can never select a write target or authorize a create.
+pub(super) fn match_team<'a>(
+    inventory: &'a [Map<String, Value>],
+    name: &str,
+) -> Result<Option<&'a Map<String, Value>>> {
+    let matches = inventory.iter().filter(|team| {
+        team.get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|live| live.trim().eq_ignore_ascii_case(name.trim()))
+    });
+    checked_match(name, matches, |id| {
+        inventory
+            .iter()
+            .filter(|other| {
+                ["id", "teamId"]
+                    .iter()
+                    .any(|key| scalar_text(other.get(*key)) == id)
+            })
+            .nth(1)
+            .is_some()
+    })
+}
+
+// Index only a multi-row snapshot. Single-row write checks scan fresh data.
+pub(super) fn team_matcher<'a>(
+    inventory: &'a [Map<String, Value>],
+    rows: usize,
+) -> impl Fn(&str) -> Result<Option<&'a Map<String, Value>>> {
+    let mut names = HashMap::new();
+    let mut ids = HashMap::new();
+    if rows > 1 {
+        for team in inventory {
+            if let Some(name) = team.get("name").and_then(Value::as_str) {
+                names
+                    .entry(normalize_access_identity(name))
+                    .or_insert_with(Vec::new)
+                    .push(team);
+            }
+            // A row can expose both aliases. Count it only once per ID.
+            let id = scalar_text(team.get("id"));
+            let alias = scalar_text(team.get("teamId"));
+            if !alias.is_empty() && alias != id {
+                *ids.entry(alias).or_insert(0usize) += 1;
+            }
+            if !id.is_empty() {
+                *ids.entry(id).or_insert(0usize) += 1;
+            }
+        }
+    }
+    move |name| {
+        if rows <= 1 {
+            return match_team(inventory, name);
+        }
+        let matches = names
+            .get(&normalize_access_identity(name))
+            .into_iter()
+            .flatten()
+            .copied();
+        checked_match(name, matches, |id| ids.get(id).is_some_and(|n| *n > 1))
+    }
+}
+
+fn checked_match<'a>(
+    name: &str,
+    mut matches: impl Iterator<Item = &'a Map<String, Value>>,
+    duplicate_id: impl FnOnce(&str) -> bool,
+) -> Result<Option<&'a Map<String, Value>>> {
+    if name.trim().is_empty() {
+        return Err(message("Missing team name."));
+    }
+    let Some(team) = matches.next() else {
+        return Ok(None);
+    };
+    if matches.next().is_some() || team["name"] != name {
+        return Err(message(format!(
+            "Ambiguous or inexact team name {name}. Check the exact live spelling."
+        )));
+    }
+    let id = checked_team_id(team)?;
+    if duplicate_id(&id) {
+        return Err(message(format!("Ambiguous team ID {id} for {name}.")));
+    }
+    Ok(Some(team))
+}
+
 pub(crate) fn lookup_team_by_name<F>(mut request_json: F, name: &str) -> Result<Map<String, Value>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let teams = iter_teams_with_request(&mut request_json, Some(name))?;
-    teams
-        .into_iter()
-        .find(|team| string_field(team, "name", "") == name)
+    let teams = iter_teams_with_request(&mut request_json, None)?;
+    match_team(&teams, name)?
+        .cloned()
         .ok_or_else(|| message(format!("Grafana team lookup did not find {name}.")))
 }
 

@@ -2,11 +2,14 @@
 use clap::Args;
 use rpassword::prompt_password;
 
-use crate::common::{CliColorChoice, GrafanaCliError, Result};
-use crate::grafana_api::{AuthInputs, GrafanaApiClient, GrafanaConnection};
+use crate::common::{resolve_auth_headers, CliColorChoice, GrafanaCliError, Result};
+use crate::grafana_api::{GrafanaApiClient, GrafanaConnection};
 use crate::http::JsonHttpClient;
-use crate::profile_config::ConnectionMergeInput;
+use crate::profile_config::{
+    load_selected_profile, resolve_connection_settings, ConnectionMergeInput,
+};
 
+pub const DEFAULT_URL: &str = "http://localhost:3000";
 pub const DEFAULT_TIMEOUT: u64 = 30;
 pub const DEFAULT_ORG_ID: &str = "1";
 
@@ -159,7 +162,7 @@ pub(crate) fn resolve_connection(
     common: &CommonCliArgs,
     include_resolved_org_header: bool,
 ) -> Result<GrafanaConnection> {
-    GrafanaConnection::resolve(
+    resolve_profile_connection(
         common.profile.as_deref(),
         ConnectionMergeInput {
             url: &common.url,
@@ -174,10 +177,7 @@ pub(crate) fn resolve_connection(
             insecure: false,
             ca_cert: None,
         },
-        AuthInputs {
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
+        AuthPrompts {
             prompt_password: common.prompt_password,
             prompt_token: common.prompt_token,
         },
@@ -185,9 +185,122 @@ pub(crate) fn resolve_connection(
     )
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AuthPrompts {
+    pub prompt_password: bool,
+    pub prompt_token: bool,
+}
+
+pub(crate) fn resolve_profile_connection(
+    profile_name: Option<&str>,
+    merge_input: ConnectionMergeInput<'_>,
+    prompts: AuthPrompts,
+    include_resolved_org_header: bool,
+) -> Result<GrafanaConnection> {
+    let selected_profile = load_selected_profile(profile_name)?;
+    let resolved = resolve_connection_settings(merge_input, selected_profile.as_ref())?;
+
+    let token = if prompts.prompt_token && merge_input.api_token.is_none() {
+        None
+    } else {
+        resolved.api_token.as_deref()
+    };
+    let username = if prompts.prompt_password {
+        merge_input.username.or(resolved.username.as_deref())
+    } else {
+        resolved.username.as_deref()
+    };
+    let password = if prompts.prompt_password && merge_input.password.is_none() {
+        None
+    } else {
+        resolved.password.as_deref()
+    };
+
+    let headers = resolve_auth_headers(
+        token,
+        username,
+        password,
+        prompts.prompt_password,
+        prompts.prompt_token,
+    )?;
+    let auth_mode = auth_mode_from_headers(&headers);
+    let mut connection = GrafanaConnection::new(
+        resolved.url,
+        headers,
+        resolved.timeout,
+        resolved.verify_ssl,
+        resolved.ca_cert,
+        auth_mode,
+    );
+    if include_resolved_org_header {
+        if let Some(org_id) = resolved.org_id {
+            connection.set_org_id(org_id);
+        }
+    }
+    Ok(connection)
+}
+
+fn auth_mode_from_headers(headers: &[(String, String)]) -> String {
+    headers
+        .iter()
+        .find(|(name, _)| name == "Authorization")
+        .map(|(_, value)| {
+            if value.starts_with("Basic ") {
+                "basic".to_string()
+            } else {
+                "token".to_string()
+            }
+        })
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auth_mode_reports_basic_and_token_headers() {
+        assert_eq!(
+            auth_mode_from_headers(&[("Authorization".to_string(), "Basic abc".to_string())]),
+            "basic"
+        );
+        assert_eq!(
+            auth_mode_from_headers(&[("Authorization".to_string(), "Bearer abc".to_string())]),
+            "token"
+        );
+    }
+
+    #[test]
+    fn grafana_connection_resolve_adds_org_scope_when_requested() {
+        let input = ConnectionMergeInput {
+            url: "http://localhost:3000",
+            url_default: "",
+            api_token: Some("token-123"),
+            username: None,
+            password: None,
+            org_id: Some(7),
+            timeout: 30,
+            timeout_default: 30,
+            verify_ssl: false,
+            insecure: false,
+            ca_cert: None,
+        };
+        let connection =
+            resolve_profile_connection(None, input, AuthPrompts::default(), true).unwrap();
+
+        assert_eq!(connection.auth_mode, "token");
+        assert!(connection
+            .headers
+            .iter()
+            .any(|(name, value)| name == "X-Grafana-Org-Id" && value == "7"));
+
+        let unscoped =
+            resolve_profile_connection(None, input, AuthPrompts::default(), false).unwrap();
+        assert!(!unscoped
+            .headers
+            .iter()
+            .any(|(name, _)| name == "X-Grafana-Org-Id"));
+    }
 
     fn make_common() -> CommonCliArgs {
         CommonCliArgs {

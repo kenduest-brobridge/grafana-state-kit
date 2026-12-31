@@ -62,7 +62,7 @@ fn user_import_with_request_dry_run_reports_org_role_and_team_drift() {
             "kind": "grafana-utils-access-user-export-index",
             "version": 1,
             "records": [
-                {"login": "alice", "email": "alice@example.com", "name": "Alice", "orgRole": "Editor", "teams": ["ops"]}
+                {"login": "alice", "email": "alice@example.com", "name": "Alice", "orgRole": "Editor", "teams": ["ops", "dev"]}
             ]
         }))
         .unwrap(),
@@ -102,7 +102,7 @@ fn user_import_with_request_dry_run_reports_org_role_and_team_drift() {
                     {"id": 12, "name": "legacy"}
                 ]))),
                 (Method::GET, "/api/teams/search") => Ok(Some(json!({
-                    "teams": [{"id": 11, "name": "ops"}]
+                    "teams": [{"id": 11, "name": "ops"}, {"id": 13, "name": "dev"}]
                 }))),
                 _ => panic!("unexpected path {path}"),
             }
@@ -112,6 +112,10 @@ fn user_import_with_request_dry_run_reports_org_role_and_team_drift() {
     .unwrap();
 
     assert_eq!(result, 1);
+    assert_eq!(
+        calls.iter().filter(|c| c.1 == "/api/teams/search").count(),
+        1
+    );
     assert!(calls
         .iter()
         .all(|(method, path, _, _)| !(method == "PATCH" && path == "/api/org/users/7")));

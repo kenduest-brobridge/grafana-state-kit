@@ -2,9 +2,9 @@ use super::{
     collect_public_leaf_command_paths, has_examples_section,
     maybe_render_unified_help_from_os_args, render_cli_help_path, render_public_leaf_help, CliArgs,
 };
+use crate::cli::help::grouped_specs::GROUPED_HELP_ENTRYPOINTS;
+use crate::cli::help_examples::{paint_section, HELP_PALETTE};
 use crate::cli::{render_unified_help_flat_text, render_unified_help_text};
-use crate::cli_help::grouped_specs::GROUPED_HELP_ENTRYPOINTS;
-use crate::cli_help_examples::{paint_section, HELP_PALETTE};
 use crate::common::strip_ansi_codes;
 use crate::help_styles::CLI_HELP_STYLES;
 use clap::builder::styling::AnsiColor;

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use crate::grafana_api::{AuthInputs, GrafanaApiClient, GrafanaConnection};
+use crate::grafana_api::{GrafanaApiClient, GrafanaConnection};
 use serde_json::json;
 
 type TestServer = (String, Arc<Mutex<Vec<String>>>, thread::JoinHandle<()>);
@@ -67,33 +67,14 @@ fn spawn_server(responses: Vec<String>) -> Option<TestServer> {
 }
 
 fn test_api(base_url: String) -> GrafanaApiClient {
-    GrafanaApiClient::from_connection(
-        GrafanaConnection::resolve(
-            None,
-            crate::profile_config::ConnectionMergeInput {
-                url: &base_url,
-                url_default: "http://localhost:3000",
-                api_token: Some("token"),
-                username: None,
-                password: None,
-                org_id: None,
-                timeout: 5,
-                timeout_default: 5,
-                verify_ssl: false,
-                insecure: false,
-                ca_cert: None::<&std::path::Path>,
-            },
-            AuthInputs {
-                api_token: Some("token"),
-                username: None,
-                password: None,
-                prompt_password: false,
-                prompt_token: false,
-            },
-            false,
-        )
-        .unwrap(),
-    )
+    GrafanaApiClient::from_connection(GrafanaConnection::new(
+        base_url,
+        vec![("Authorization".to_string(), "Bearer token".to_string())],
+        5,
+        false,
+        None,
+        "token".to_string(),
+    ))
     .unwrap()
 }
 

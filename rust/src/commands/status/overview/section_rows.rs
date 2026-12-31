@@ -1,10 +1,10 @@
 //! Overview section row builders for artifact-specific views.
 
 use crate::interactive_browser::browser_detail_fact;
+use crate::project_status_staged::staged_support::value_is_truthy;
 use serde_json::{Map, Value};
 
 use super::overview_kind::{parse_overview_artifact_kind, OverviewArtifactKind};
-use super::overview_support::value_is_truthy;
 use super::{OverviewArtifact, OverviewSectionFact, OverviewSectionItem, OverviewSectionView};
 
 fn value_string(value: Option<&Value>) -> String {

@@ -103,6 +103,7 @@ fn inventory_type_must_be_fixed_and_match_target_before_writes() {
         fs::write(raw.join("datasources.json"),json!([{"uid":"old","name":"Metrics","type":kind,"orgId":"1","org":"Dev","url":"","access":"proxy","isDefault":"false"}]).to_string()).unwrap();
         for dry in [true, false] {
             a.dry_run = dry;
+            a.yes = !dry;
             let err = import_dashboards_with_request(
                 |_, path, _, _| {
                     assert_eq!(kind, "prometheus");
@@ -143,6 +144,7 @@ fn v2_maps_only_dataquery_references_and_checks_group() {
     a.input_dir = dir.path().into();
     for dry in [true, false] {
         a.dry_run = dry;
+        a.yes = !dry;
         for kind in ["loki", "prometheus"] {
             let mut writes = 0;
             let result = import_dashboards_with_request(
@@ -206,6 +208,7 @@ fn maps_classic_references_once_without_changing_query_or_source() {
     a.input_dir = dir.path().into();
     for dry in [true, false] {
         a.dry_run = dry;
+        a.yes = !dry;
         let mut writes = 0;
         import_dashboards_with_request(|_,path,_,body| match path {
             "/api/datasources" => Ok(Some(json!([{"uid":"next","name":"A","type":"prometheus"},{"uid":"last","name":"B","type":"prometheus"}]))),

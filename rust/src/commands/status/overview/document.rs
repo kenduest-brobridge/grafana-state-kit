@@ -10,8 +10,8 @@ use super::{
     OverviewArtifact, OverviewDocument, OVERVIEW_KIND, OVERVIEW_SCHEMA_VERSION,
 };
 use crate::common::{message, tool_version, Result};
+use crate::project_status::discovery_model::render_discovery_summary_from_value;
 use crate::project_status_staged::build_staged_project_status;
-use crate::sync::render_discovery_summary_from_value;
 use serde_json::Value;
 
 pub(crate) fn build_overview_document(

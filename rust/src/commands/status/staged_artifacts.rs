@@ -1,21 +1,12 @@
-//! Overview artifact loading and builder helpers.
+//! Staged artifact loading and builder helpers.
 
-use super::overview_support::{
+use super::staged_support::{
     load_access_export_records, load_json_array_value, load_json_object_value,
-    load_object_from_value, object_field_count, overview_inputs, value_is_truthy,
-};
-use super::{
-    OverviewArgs, OverviewArtifact, OverviewInputField, OverviewInputOverrides,
-    DATASOURCE_EXPORT_METADATA_FILENAME, OVERVIEW_ARTIFACT_ACCESS_ORG_EXPORT_KIND,
-    OVERVIEW_ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND,
-    OVERVIEW_ARTIFACT_ACCESS_TEAM_EXPORT_KIND, OVERVIEW_ARTIFACT_ACCESS_USER_EXPORT_KIND,
-    OVERVIEW_ARTIFACT_ALERT_EXPORT_KIND, OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND,
-    OVERVIEW_ARTIFACT_DASHBOARD_EXPORT_KIND, OVERVIEW_ARTIFACT_DATASOURCE_EXPORT_KIND,
-    OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND, OVERVIEW_ARTIFACT_SYNC_SUMMARY_KIND,
-    OVERVIEW_SCHEMA_VERSION,
+    load_object_from_value, object_field_count, staged_inputs, value_is_truthy,
 };
 use crate::access::{
-    ACCESS_ORG_EXPORT_FILENAME, ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME,
+    ACCESS_EXPORT_KIND_ORGS, ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS, ACCESS_EXPORT_KIND_TEAMS,
+    ACCESS_EXPORT_KIND_USERS, ACCESS_ORG_EXPORT_FILENAME, ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME,
     ACCESS_TEAM_EXPORT_FILENAME, ACCESS_USER_EXPORT_FILENAME,
 };
 use crate::common::{message, Result};
@@ -24,22 +15,61 @@ use crate::dashboard::{
     PROVISIONING_EXPORT_SUBDIR, RAW_EXPORT_SUBDIR,
 };
 use crate::datasource::{load_datasource_export_root_manifest, DatasourceExportRootScopeKind};
-use crate::sync::bundle_preflight::build_sync_bundle_preflight_document;
-use crate::sync::load_datasource_provisioning_records;
-use crate::sync::promotion_preflight::build_sync_promotion_preflight_document;
-use crate::sync::workbench::build_sync_summary_document;
+use crate::project_status::StagedInputs;
+use crate::sync::{
+    build_sync_bundle_preflight_document, build_sync_promotion_preflight_document,
+    build_sync_summary_document, load_datasource_provisioning_records,
+};
+use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-fn bundle_context_required(args: &OverviewArgs) -> bool {
+pub const STAGED_SCHEMA_VERSION: i64 = 1;
+pub const ARTIFACT_DASHBOARD_EXPORT_KIND: &str = "dashboard-export";
+pub const ARTIFACT_DATASOURCE_EXPORT_KIND: &str = "datasource-export";
+pub const ARTIFACT_ALERT_EXPORT_KIND: &str = "alert-export";
+pub const ARTIFACT_ACCESS_USER_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_USERS;
+pub const ARTIFACT_ACCESS_TEAM_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_TEAMS;
+pub const ARTIFACT_ACCESS_ORG_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_ORGS;
+pub const ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS;
+pub const ARTIFACT_SYNC_SUMMARY_KIND: &str = "sync-summary";
+pub const ARTIFACT_BUNDLE_PREFLIGHT_KIND: &str = "bundle-preflight";
+pub const ARTIFACT_PROMOTION_PREFLIGHT_KIND: &str = "promotion-preflight";
+pub const DATASOURCE_EXPORT_METADATA_FILENAME: &str = "export-metadata.json";
+
+/// Stable input field used by staged artifact entries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedInputField {
+    pub name: String,
+    pub value: String,
+}
+
+/// Stable staged artifact entry.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedArtifact {
+    pub kind: String,
+    pub title: String,
+    pub inputs: Vec<StagedInputField>,
+    pub document: Value,
+}
+
+#[derive(Default)]
+pub(crate) struct StagedInputOverrides<'a> {
+    pub(crate) availability: Option<&'a Value>,
+    pub(crate) extra_artifacts: &'a [StagedArtifact],
+}
+
+fn bundle_context_required(args: &StagedInputs) -> bool {
     args.source_bundle.is_some()
         || args.target_inventory.is_some()
         || args.mapping_file.is_some()
         || args.availability_file.is_some()
 }
 
-fn validate_bundle_context(args: &OverviewArgs) -> Result<()> {
+fn validate_bundle_context(args: &StagedInputs) -> Result<()> {
     if !bundle_context_required(args) {
         return Ok(());
     }
@@ -56,13 +86,13 @@ fn build_dashboard_artifact(
     input_name: &str,
     title: &str,
     expected_variant: &str,
-) -> Result<OverviewArtifact> {
+) -> Result<StagedArtifact> {
     let summary = build_export_inspection_summary_for_variant(path, expected_variant)?;
     let document = serde_json::to_value(build_export_inspection_summary_document(&summary))?;
-    Ok(OverviewArtifact {
-        kind: OVERVIEW_ARTIFACT_DASHBOARD_EXPORT_KIND.to_string(),
+    Ok(StagedArtifact {
+        kind: ARTIFACT_DASHBOARD_EXPORT_KIND.to_string(),
         title: title.to_string(),
-        inputs: overview_inputs(&[(input_name, path.display().to_string())]),
+        inputs: staged_inputs(&[(input_name, path.display().to_string())]),
         document,
     })
 }
@@ -72,7 +102,7 @@ fn build_access_export_artifact(
     payload_filename: &str,
     kind: &str,
     title: &str,
-) -> Result<OverviewArtifact> {
+) -> Result<StagedArtifact> {
     let records = load_access_export_records(
         path,
         payload_filename,
@@ -83,7 +113,7 @@ fn build_access_export_artifact(
         ("kind".to_string(), Value::String(kind.to_string())),
         (
             "schemaVersion".to_string(),
-            Value::Number(OVERVIEW_SCHEMA_VERSION.into()),
+            Value::Number(STAGED_SCHEMA_VERSION.into()),
         ),
         (
             "summary".to_string(),
@@ -97,10 +127,10 @@ fn build_access_export_artifact(
             Value::Array(records.into_iter().map(Value::Object).collect()),
         ),
     ]));
-    Ok(OverviewArtifact {
+    Ok(StagedArtifact {
         kind: kind.to_string(),
         title: title.to_string(),
-        inputs: overview_inputs(&[("exportDir", path.display().to_string())]),
+        inputs: staged_inputs(&[("exportDir", path.display().to_string())]),
         document,
     })
 }
@@ -110,7 +140,7 @@ fn build_datasource_artifact(
     input_name: &str,
     input_value: &Path,
     raw_datasources: Vec<Value>,
-) -> Result<OverviewArtifact> {
+) -> Result<StagedArtifact> {
     let datasource_count = raw_datasources.len();
     let mut org_ids = BTreeSet::new();
     let mut types = BTreeSet::new();
@@ -155,11 +185,11 @@ fn build_datasource_artifact(
     let document = Value::Object(Map::from_iter([
         (
             "kind".to_string(),
-            Value::String(OVERVIEW_ARTIFACT_DATASOURCE_EXPORT_KIND.to_string()),
+            Value::String(ARTIFACT_DATASOURCE_EXPORT_KIND.to_string()),
         ),
         (
             "schemaVersion".to_string(),
-            Value::Number(OVERVIEW_SCHEMA_VERSION.into()),
+            Value::Number(STAGED_SCHEMA_VERSION.into()),
         ),
         (
             "summary".to_string(),
@@ -185,15 +215,15 @@ fn build_datasource_artifact(
         ("datasources".to_string(), Value::Array(raw_datasources)),
     ]));
 
-    Ok(OverviewArtifact {
-        kind: OVERVIEW_ARTIFACT_DATASOURCE_EXPORT_KIND.to_string(),
+    Ok(StagedArtifact {
+        kind: ARTIFACT_DATASOURCE_EXPORT_KIND.to_string(),
         title: title.to_string(),
-        inputs: overview_inputs(&[(input_name, input_value.display().to_string())]),
+        inputs: staged_inputs(&[(input_name, input_value.display().to_string())]),
         document,
     })
 }
 
-fn build_datasource_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_datasource_export_artifact(path: &Path) -> Result<StagedArtifact> {
     let metadata_path = path.join(DATASOURCE_EXPORT_METADATA_FILENAME);
     let manifest = load_datasource_export_root_manifest(&metadata_path).map_err(|_| {
         message(format!(
@@ -220,7 +250,7 @@ fn build_datasource_export_artifact(path: &Path) -> Result<OverviewArtifact> {
     build_datasource_artifact("Datasource export", "exportDir", path, raw_datasources)
 }
 
-fn build_datasource_provisioning_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_datasource_provisioning_artifact(path: &Path) -> Result<StagedArtifact> {
     build_datasource_artifact(
         "Datasource provisioning",
         "datasourceProvisioningFile",
@@ -229,58 +259,58 @@ fn build_datasource_provisioning_artifact(path: &Path) -> Result<OverviewArtifac
     )
 }
 
-fn build_sync_summary_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_sync_summary_artifact(path: &Path) -> Result<StagedArtifact> {
     let raw_specs = load_json_array_value(path, "Overview desired sync input")?;
     let document = build_sync_summary_document(&raw_specs)?;
-    Ok(OverviewArtifact {
-        kind: OVERVIEW_ARTIFACT_SYNC_SUMMARY_KIND.to_string(),
+    Ok(StagedArtifact {
+        kind: ARTIFACT_SYNC_SUMMARY_KIND.to_string(),
         title: "Sync summary".to_string(),
-        inputs: overview_inputs(&[("desiredFile", path.display().to_string())]),
+        inputs: staged_inputs(&[("desiredFile", path.display().to_string())]),
         document,
     })
 }
 
-fn build_access_user_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_access_user_export_artifact(path: &Path) -> Result<StagedArtifact> {
     build_access_export_artifact(
         path,
         ACCESS_USER_EXPORT_FILENAME,
-        OVERVIEW_ARTIFACT_ACCESS_USER_EXPORT_KIND,
+        ARTIFACT_ACCESS_USER_EXPORT_KIND,
         "Access user export",
     )
 }
 
-fn build_access_team_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_access_team_export_artifact(path: &Path) -> Result<StagedArtifact> {
     build_access_export_artifact(
         path,
         ACCESS_TEAM_EXPORT_FILENAME,
-        OVERVIEW_ARTIFACT_ACCESS_TEAM_EXPORT_KIND,
+        ARTIFACT_ACCESS_TEAM_EXPORT_KIND,
         "Access team export",
     )
 }
 
-fn build_access_org_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_access_org_export_artifact(path: &Path) -> Result<StagedArtifact> {
     build_access_export_artifact(
         path,
         ACCESS_ORG_EXPORT_FILENAME,
-        OVERVIEW_ARTIFACT_ACCESS_ORG_EXPORT_KIND,
+        ARTIFACT_ACCESS_ORG_EXPORT_KIND,
         "Access org export",
     )
 }
 
-fn build_access_service_account_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_access_service_account_export_artifact(path: &Path) -> Result<StagedArtifact> {
     build_access_export_artifact(
         path,
         ACCESS_SERVICE_ACCOUNT_EXPORT_FILENAME,
-        OVERVIEW_ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND,
+        ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND,
         "Access service-account export",
     )
 }
 
-fn build_dashboard_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_dashboard_export_artifact(path: &Path) -> Result<StagedArtifact> {
     build_dashboard_artifact(path, "exportDir", "Dashboard export", RAW_EXPORT_SUBDIR)
 }
 
-fn build_dashboard_provisioning_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_dashboard_provisioning_artifact(path: &Path) -> Result<StagedArtifact> {
     build_dashboard_artifact(
         path,
         "dashboardProvisioningDir",
@@ -289,7 +319,7 @@ fn build_dashboard_provisioning_artifact(path: &Path) -> Result<OverviewArtifact
     )
 }
 
-fn build_alert_export_artifact(path: &Path) -> Result<OverviewArtifact> {
+fn build_alert_export_artifact(path: &Path) -> Result<StagedArtifact> {
     let index_path = path.join("index.json");
     let root_index = load_object_from_value(&index_path, "Overview alert export index")?;
     if root_index.get("schemaVersion").and_then(Value::as_i64)
@@ -307,11 +337,11 @@ fn build_alert_export_artifact(path: &Path) -> Result<OverviewArtifact> {
     let document = Value::Object(Map::from_iter([
         (
             "kind".to_string(),
-            Value::String(OVERVIEW_ARTIFACT_ALERT_EXPORT_KIND.to_string()),
+            Value::String(ARTIFACT_ALERT_EXPORT_KIND.to_string()),
         ),
         (
             "schemaVersion".to_string(),
-            Value::Number(OVERVIEW_SCHEMA_VERSION.into()),
+            Value::Number(STAGED_SCHEMA_VERSION.into()),
         ),
         (
             "summary".to_string(),
@@ -392,10 +422,10 @@ fn build_alert_export_artifact(path: &Path) -> Result<OverviewArtifact> {
         ),
     ]));
 
-    Ok(OverviewArtifact {
-        kind: OVERVIEW_ARTIFACT_ALERT_EXPORT_KIND.to_string(),
+    Ok(StagedArtifact {
+        kind: ARTIFACT_ALERT_EXPORT_KIND.to_string(),
         title: "Alert export".to_string(),
-        inputs: overview_inputs(&[("exportDir", path.display().to_string())]),
+        inputs: staged_inputs(&[("exportDir", path.display().to_string())]),
         document,
     })
 }
@@ -405,7 +435,7 @@ fn build_bundle_preflight_artifact(
     target_inventory: &Path,
     availability_file: Option<&Path>,
     availability: Option<&Value>,
-) -> Result<OverviewArtifact> {
+) -> Result<StagedArtifact> {
     let source_bundle_document =
         load_json_object_value(source_bundle, "Overview source bundle input")?;
     let target_inventory_document =
@@ -421,29 +451,29 @@ fn build_bundle_preflight_artifact(
         availability_document.as_ref(),
     )?;
     let mut inputs = vec![
-        OverviewInputField {
+        StagedInputField {
             name: "sourceBundle".to_string(),
             value: source_bundle.display().to_string(),
         },
-        OverviewInputField {
+        StagedInputField {
             name: "targetInventory".to_string(),
             value: target_inventory.display().to_string(),
         },
     ];
     if let Some(path) = availability_file {
-        inputs.push(OverviewInputField {
+        inputs.push(StagedInputField {
             name: "availabilityFile".to_string(),
             value: path.display().to_string(),
         });
     }
     if availability.is_some() {
-        inputs.push(OverviewInputField {
+        inputs.push(StagedInputField {
             name: "availabilitySource".to_string(),
             value: "live".to_string(),
         });
     }
-    Ok(OverviewArtifact {
-        kind: OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND.to_string(),
+    Ok(StagedArtifact {
+        kind: ARTIFACT_BUNDLE_PREFLIGHT_KIND.to_string(),
         title: "Sync bundle preflight".to_string(),
         inputs,
         document,
@@ -456,7 +486,7 @@ fn build_promotion_preflight_artifact(
     mapping_file: Option<&Path>,
     availability_file: Option<&Path>,
     availability: Option<&Value>,
-) -> Result<OverviewArtifact> {
+) -> Result<StagedArtifact> {
     let source_bundle_document =
         load_json_object_value(source_bundle, "Overview source bundle input")?;
     let target_inventory_document =
@@ -480,70 +510,50 @@ fn build_promotion_preflight_artifact(
         mapping_document.as_ref(),
     )?;
     let mut inputs = vec![
-        OverviewInputField {
+        StagedInputField {
             name: "sourceBundle".to_string(),
             value: source_bundle.display().to_string(),
         },
-        OverviewInputField {
+        StagedInputField {
             name: "targetInventory".to_string(),
             value: target_inventory.display().to_string(),
         },
     ];
     if let Some(path) = mapping_file {
-        inputs.push(OverviewInputField {
+        inputs.push(StagedInputField {
             name: "mappingFile".to_string(),
             value: path.display().to_string(),
         });
     }
     if let Some(path) = availability_file {
-        inputs.push(OverviewInputField {
+        inputs.push(StagedInputField {
             name: "availabilityFile".to_string(),
             value: path.display().to_string(),
         });
     }
     if availability.is_some() {
-        inputs.push(OverviewInputField {
+        inputs.push(StagedInputField {
             name: "availabilitySource".to_string(),
             value: "live".to_string(),
         });
     }
-    Ok(OverviewArtifact {
-        kind: OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND.to_string(),
+    Ok(StagedArtifact {
+        kind: ARTIFACT_PROMOTION_PREFLIGHT_KIND.to_string(),
         title: "Sync promotion preflight".to_string(),
         inputs,
         document,
     })
 }
 
-fn has_any_inputs(args: &OverviewArgs) -> bool {
-    args.dashboard_export_dir.is_some()
-        || args.dashboard_provisioning_dir.is_some()
-        || args.datasource_export_dir.is_some()
-        || args.datasource_provisioning_file.is_some()
-        || args.access_user_export_dir.is_some()
-        || args.access_team_export_dir.is_some()
-        || args.access_org_export_dir.is_some()
-        || args.access_service_account_export_dir.is_some()
-        || args.desired_file.is_some()
-        || args.alert_export_dir.is_some()
-        || args.source_bundle.is_some()
-        || args.target_inventory.is_some()
-        || args.availability_file.is_some()
-        || args.mapping_file.is_some()
+pub(crate) fn build_staged_artifacts(args: &StagedInputs) -> Result<Vec<StagedArtifact>> {
+    build_staged_artifacts_with_inputs(args, &StagedInputOverrides::default())
 }
 
-pub(crate) fn build_overview_artifacts(args: &OverviewArgs) -> Result<Vec<OverviewArtifact>> {
-    build_overview_artifacts_with_inputs(args, &OverviewInputOverrides::default())
-}
-
-pub(crate) fn build_overview_artifacts_with_inputs(
-    args: &OverviewArgs,
-    inputs: &OverviewInputOverrides<'_>,
-) -> Result<Vec<OverviewArtifact>> {
-    if !has_any_inputs(args)
-        && inputs.datasource_export_file.is_none()
-        && inputs.extra_artifacts.is_empty()
-    {
+pub(crate) fn build_staged_artifacts_with_inputs(
+    args: &StagedInputs,
+    inputs: &StagedInputOverrides<'_>,
+) -> Result<Vec<StagedArtifact>> {
+    if !args.has_sources() && !bundle_context_required(args) && inputs.extra_artifacts.is_empty() {
         return Err(message("Overview requires at least one input artifact."));
     }
     validate_bundle_context(args)?;
@@ -555,7 +565,7 @@ pub(crate) fn build_overview_artifacts_with_inputs(
     if let Some(path) = args.dashboard_provisioning_dir.as_deref() {
         artifacts.push(build_dashboard_provisioning_artifact(path)?);
     }
-    if let Some(path) = inputs.datasource_export_file {
+    if let Some(path) = args.datasource_export_file.as_deref() {
         artifacts.push(build_datasource_artifact(
             "Datasource inventory",
             "datasourceExportFile",

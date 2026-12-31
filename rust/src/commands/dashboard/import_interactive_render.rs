@@ -84,7 +84,7 @@ where
     let mut state = InteractiveImportState::new(
         items,
         describe_dashboard_import_mode(args.policy()).to_string(),
-        args.dry_run,
+        args.is_preview(),
     );
     state.require_selected_review = args.backup_dir.is_some() || !args.map_datasource.is_empty();
     loop {
@@ -274,7 +274,7 @@ pub(crate) fn run_import_selector_with_client(
     let mut state = InteractiveImportState::new(
         items,
         describe_dashboard_import_mode(args.policy()).to_string(),
-        args.dry_run,
+        args.is_preview(),
     );
     state.require_selected_review = args.backup_dir.is_some() || !args.map_datasource.is_empty();
     loop {

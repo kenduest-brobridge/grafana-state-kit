@@ -1,6 +1,48 @@
 use super::*;
 
 #[test]
+fn programmatic_import_requires_write_intent_before_io() {
+    for kind in ["user", "org", "team", "service-account"] {
+        let args = parse_cli_from(["access", kind, "import"]);
+        let error = match args.command {
+            AccessCommand::User {
+                command: UserCommand::Import(mut args),
+            } => {
+                args.dry_run = false;
+                import_users_with_request(|_, _, _, _| panic!("unexpected request"), &args)
+            }
+            AccessCommand::Org {
+                command: OrgCommand::Import(mut args),
+            } => {
+                args.dry_run = false;
+                import_orgs_with_request(|_, _, _, _| panic!("unexpected request"), &args)
+            }
+            AccessCommand::Team {
+                command: TeamCommand::Import(mut args),
+            } => {
+                args.dry_run = false;
+                import_teams_with_request(|_, _, _, _| panic!("unexpected request"), &args)
+            }
+            AccessCommand::ServiceAccount {
+                command: ServiceAccountCommand::Import(mut args),
+            } => {
+                args.dry_run = false;
+                import_service_accounts_with_request(
+                    |_, _, _, _| panic!("unexpected request"),
+                    &args,
+                )
+            }
+            _ => unreachable!(),
+        }
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("explicit write intent"),
+            "{kind}: {error}"
+        );
+    }
+}
+
+#[test]
 fn access_import_previews_by_default_and_overwrite_does_not_confirm_removals() {
     for kind in ["user", "org", "team", "service-account"] {
         for (flags, preview) in [
@@ -31,6 +73,12 @@ fn access_import_previews_by_default_and_overwrite_does_not_confirm_removals() {
                 _ => panic!("expected {kind} import"),
             };
             assert_eq!(dry_run, preview, "{kind} {flags:?}");
+            assert_eq!(
+                crate::common::ImportMode::from_cli(flags.contains(&"--dry-run"), yes, overwrite)
+                    == crate::common::ImportMode::Preview,
+                dry_run,
+                "{kind} {flags:?}"
+            );
             assert_eq!(overwrite, flags.contains(&"--overwrite"));
             assert_eq!(yes, flags.contains(&"--yes"));
         }

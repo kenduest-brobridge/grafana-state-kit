@@ -6,7 +6,8 @@ use serde_json::{json, Map, Value};
 
 use crate::access;
 use crate::common::Result;
-use crate::dashboard::{CommonCliArgs, EXPORT_METADATA_FILENAME};
+use crate::connection::CommonCliArgs;
+use crate::dashboard::EXPORT_METADATA_FILENAME;
 
 use super::snapshot_artifacts::build_snapshot_paths;
 

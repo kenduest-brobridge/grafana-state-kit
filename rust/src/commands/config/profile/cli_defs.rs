@@ -5,7 +5,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
 use crate::common::CliColorChoice;
-use crate::dashboard::SimpleOutputFormat;
+use crate::tabular_output::SimpleOutputFormat;
 use profile_cli_help::{
     PROFILE_ADD_AFTER_HELP, PROFILE_CURRENT_AFTER_HELP, PROFILE_EXAMPLE_AFTER_HELP,
     PROFILE_HELP_TEXT, PROFILE_INIT_AFTER_HELP, PROFILE_LIST_AFTER_HELP, PROFILE_SHOW_AFTER_HELP,

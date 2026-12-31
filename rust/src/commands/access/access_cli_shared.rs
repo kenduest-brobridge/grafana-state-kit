@@ -3,6 +3,13 @@
 use clap::{Args, ValueEnum};
 use std::path::PathBuf;
 
+// Access exposes the normalized ImportMode directly on parsed arguments.
+// Explicit --dry-run wins. Individual commands constrain the use of --yes.
+pub(super) const IMPORT_PREVIEW_DEFAULTS: [(&str, &str, &str); 2] = [
+    ("yes", "true", "false"),
+    ("replace_existing", "true", "false"),
+];
+
 /// Default Grafana base URL used by access commands.
 pub const DEFAULT_URL: &str = "http://127.0.0.1:3000";
 /// Default HTTP timeout in seconds for access commands.

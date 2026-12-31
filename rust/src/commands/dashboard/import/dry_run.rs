@@ -183,7 +183,7 @@ where
     )?;
     let folder_inventory = if args.ensure_folders {
         super::load_required_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
-    } else if args.require_matching_folder_path || args.dry_run {
+    } else if args.require_matching_folder_path || args.is_preview() {
         load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
     } else {
         Vec::new()
@@ -467,7 +467,7 @@ pub(crate) fn collect_import_dry_run_report_with_client(
     )?;
     let folder_inventory = if args.ensure_folders {
         super::load_required_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
-    } else if args.require_matching_folder_path || args.dry_run {
+    } else if args.require_matching_folder_path || args.is_preview() {
         load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
     } else {
         Vec::new()

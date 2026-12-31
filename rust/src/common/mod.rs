@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 mod auth;
 mod diff_document;
 mod error;
+mod import_mode;
 mod import_progress;
 mod import_receipts;
 mod import_recovery;
@@ -25,6 +26,7 @@ pub use error::{
     api_response, editor, invalid_header_name, invalid_header_value, invalid_url, message,
     parse_error, tui, tui_feature_required, validation, GrafanaCliError, Result,
 };
+pub(crate) use import_mode::ImportMode;
 #[allow(unused_imports)]
 pub(crate) use import_progress::ImportProgress;
 #[allow(unused_imports)]

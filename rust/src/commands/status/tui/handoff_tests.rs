@@ -1,21 +1,8 @@
-#![cfg(feature = "tui")]
-
-#[allow(dead_code)]
-#[path = "../src/common/mod.rs"]
-mod common;
-#[path = "../src/commands/status/contract.rs"]
-mod project_status;
-#[path = "../src/commands/status/tui/mod.rs"]
-mod project_status_tui;
-#[allow(dead_code)]
-#[path = "../src/common/tui/shell.rs"]
-mod tui_shell;
-
-use project_status::{
-    build_project_status, status_finding, ProjectDomainStatus, ProjectStatusFinding,
+use super::{render_project_status_frame, ProjectStatusPane, ProjectStatusTuiState};
+use crate::project_status::{
+    build_project_status, status_finding, ProjectDomainStatus, ProjectStatus, ProjectStatusFinding,
     ProjectStatusFreshness, PROJECT_STATUS_BLOCKED, PROJECT_STATUS_PARTIAL, PROJECT_STATUS_READY,
 };
-use project_status_tui::{ProjectStatusPane, ProjectStatusTuiState};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
@@ -56,7 +43,7 @@ fn domain(
     }
 }
 
-fn sample_project_status() -> project_status::ProjectStatus {
+fn sample_project_status() -> ProjectStatus {
     build_project_status(
         "staged",
         3,
@@ -175,7 +162,7 @@ fn project_status_tui_render_smoke_renders_the_tui_surfaces() {
     let mut terminal = Terminal::new(backend).expect("terminal");
 
     terminal
-        .draw(|frame| project_status_tui::render_project_status_frame(frame, &mut state))
+        .draw(|frame| render_project_status_frame(frame, &mut state))
         .expect("render frame");
 
     let rendered = format!("{}", terminal.backend());

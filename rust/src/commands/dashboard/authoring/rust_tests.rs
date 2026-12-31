@@ -5,10 +5,12 @@
 //! - Verify review output rendering for text/csv/table/json/yaml contract stability.
 //! - Keep behavior checks close to command-facing rendering without invoking live API.
 use super::authoring::{
-    clone_live_dashboard_to_file_with_request, get_live_dashboard_to_file_with_request,
-    render_dashboard_review_csv, render_dashboard_review_json, render_dashboard_review_table,
-    render_dashboard_review_text, render_dashboard_review_yaml, review_dashboard_file,
+    clone_live_dashboard_to_file, get_live_dashboard_to_file, render_dashboard_review_csv,
+    render_dashboard_review_json, render_dashboard_review_table, render_dashboard_review_text,
+    render_dashboard_review_yaml, review_dashboard_file,
 };
+use super::dashboard_rust_tests::make_common_args;
+use super::{fetch_dashboard_with_request, CloneLiveArgs, GetArgs};
 use crate::common::GrafanaCliError;
 use serde_json::{json, Value};
 use std::fs;
@@ -53,6 +55,16 @@ fn dashboard_request_fixture(
     }
 }
 
+fn get_args(output: &std::path::Path) -> GetArgs {
+    GetArgs {
+        common: make_common_args(String::new()),
+        uid: Some("cpu-main".to_string()),
+        dashboard_uid: None,
+        ownership: false,
+        output: Some(output.to_owned()),
+    }
+}
+
 fn write_json_file(path: &std::path::Path, value: &Value) {
     fs::write(path, serde_json::to_string_pretty(value).unwrap() + "\n").unwrap();
 }
@@ -62,17 +74,24 @@ fn get_live_dashboard_to_file_with_request_writes_id_null_and_preserves_meta() {
     let temp = tempdir().unwrap();
     let output = temp.path().join("cpu-main.json");
 
-    let document = get_live_dashboard_to_file_with_request(
-        dashboard_request_fixture(live_dashboard_payload()),
-        "cpu-main",
-        &output,
+    let request = dashboard_request_fixture(live_dashboard_payload());
+    get_live_dashboard_to_file(
+        |uid| fetch_dashboard_with_request(request, uid),
+        &get_args(&output),
     )
     .unwrap();
 
+    let document = read_json_output_file(&output);
     assert_eq!(document["dashboard"]["id"], Value::Null);
     assert_eq!(document["dashboard"]["uid"], "cpu-main");
     assert_eq!(document["dashboard"]["title"], "CPU Main");
     assert_eq!(document["meta"]["folderUid"], "infra");
+    let error = get_live_dashboard_to_file(
+        |_| panic!("existing output must be rejected before fetching"),
+        &get_args(&output),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("Refusing to overwrite"));
     assert_eq!(read_json_output_file(&output), document);
 }
 
@@ -81,22 +100,26 @@ fn clone_live_dashboard_to_file_with_request_applies_overrides() {
     let temp = tempdir().unwrap();
     let output = temp.path().join("cpu-main-clone.json");
 
-    let document = clone_live_dashboard_to_file_with_request(
-        dashboard_request_fixture(live_dashboard_payload()),
-        "cpu-main",
-        &output,
-        Some("CPU Clone"),
-        Some("cpu-main-clone"),
-        Some("ops"),
+    let request = dashboard_request_fixture(live_dashboard_payload());
+    clone_live_dashboard_to_file(
+        |uid| fetch_dashboard_with_request(request, uid),
+        &CloneLiveArgs {
+            common: make_common_args(String::new()),
+            source_uid: "cpu-main".to_string(),
+            output: output.clone(),
+            name: Some("CPU Clone".to_string()),
+            uid: Some("cpu-main-clone".to_string()),
+            folder_uid: Some("ops".to_string()),
+        },
     )
     .unwrap();
 
+    let document = read_json_output_file(&output);
     assert_eq!(document["dashboard"]["id"], Value::Null);
     assert_eq!(document["dashboard"]["uid"], "cpu-main-clone");
     assert_eq!(document["dashboard"]["title"], "CPU Clone");
     assert_eq!(document["meta"]["folderUid"], "ops");
     assert_eq!(document["meta"]["folderTitle"], "Infra");
-    assert_eq!(read_json_output_file(&output), document);
 }
 
 #[test]
@@ -104,10 +127,9 @@ fn get_live_dashboard_to_file_with_request_errors_on_missing_dashboard() {
     let temp = tempdir().unwrap();
     let output = temp.path().join("missing.json");
 
-    let error = get_live_dashboard_to_file_with_request(
-        |_method, _path, _params, _payload| Ok(None),
-        "cpu-main",
-        &output,
+    let error = get_live_dashboard_to_file(
+        |uid| fetch_dashboard_with_request(|_, _, _, _| Ok(None), uid),
+        &get_args(&output),
     )
     .unwrap_err();
 

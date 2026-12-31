@@ -426,6 +426,156 @@ fn team_import_rejects_kind_mismatch_and_future_version_bundle_contract() {
 }
 
 #[test]
+fn team_lookup_rejects_ambiguous_names_and_changed_ids() {
+    use crate::access::team_runtime::{get_team_with_request, lookup_team_by_name};
+    for teams in [
+        json!([{"id":3,"name":"Ops"},{"id":4,"name":"ops"}]),
+        json!([{"id":3,"name":"Ops"},{"id":"3","name":"Renamed"}]),
+        json!([{"id":3,"teamId":4,"name":"Ops"}]),
+    ] {
+        let error = lookup_team_by_name(
+            |method, _, _, _| {
+                assert_eq!(method, Method::GET);
+                Ok(Some(json!({"teams":teams})))
+            },
+            "Ops",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("team"));
+    }
+    assert!(
+        get_team_with_request(|_, _, _, _| Ok(Some(json!({"id":4,"name":"Ops"}))), "3").is_err()
+    );
+}
+
+#[test]
+fn team_import_checks_all_names_before_creating_any_team() {
+    let root = tempdir().unwrap();
+    let args = TeamImportArgs {
+        common: super::make_token_common(),
+        input_dir: root.path().to_path_buf(),
+        local: false,
+        run: None,
+        run_id: None,
+        replace_existing: false,
+        if_match: None,
+        backup_dir: None,
+        dry_run: false,
+        table: false,
+        json: false,
+        output_format: DryRunOutputFormat::Text,
+        yes: true,
+    };
+    for records in [
+        json!([{"name":"New"},{"name":"ops"}]),
+        json!([{"name":"New"},{"name":"NEW"}]),
+    ] {
+        fs::write(root.path().join("teams.json"), records.to_string()).unwrap();
+        let error = import_teams_with_request(
+            |method, path, _, _| match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
+                (Method::GET, "/api/teams/search") => {
+                    Ok(Some(json!({"teams":[{"id":3,"name":"Ops"}]})))
+                }
+                _ => panic!("unexpected write or request {path}"),
+            },
+            &args,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("team"));
+    }
+}
+
+#[test]
+fn team_import_rejects_later_removal_or_provisioning_before_backup_and_writes() {
+    for (provisioned, reason) in [
+        (false, "would remove team memberships"),
+        (true, "provisioned team memberships cannot be changed"),
+    ] {
+        let root = tempdir().unwrap();
+        fs::write(
+            root.path().join("teams.json"),
+            r#"[{"name":"New"},{"name":"Ops","members":[]}]"#,
+        )
+        .unwrap();
+        let backup = tempdir().unwrap();
+        let args = TeamImportArgs {
+            common: super::make_token_common(),
+            input_dir: root.path().to_path_buf(),
+            local: false,
+            run: None,
+            run_id: None,
+            replace_existing: true,
+            if_match: None,
+            backup_dir: Some(backup.path().join("backup")),
+            dry_run: false,
+            table: false,
+            json: false,
+            output_format: DryRunOutputFormat::Text,
+            yes: provisioned,
+        };
+        let error = import_teams_with_request(
+            |method, path, _, _| match (method, path) {
+                (Method::GET, "/api/org") => Ok(Some(json!({"id":1}))),
+                (Method::GET, "/api/teams/search") => Ok(Some(json!({
+                    "teams":[{"id":3,"name":"Ops","isProvisioned":provisioned}]
+                }))),
+                (Method::GET, "/api/teams/3/members") => Ok(Some(
+                    json!([{"userId":8,"email":"a@example.org","permission":4}]),
+                )),
+                _ => panic!("unexpected write or request {path}"),
+            },
+            &args,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains(reason), "{error}");
+        assert!(!args.backup_dir.unwrap().exists());
+    }
+}
+
+#[test]
+fn team_import_create_rechecks_org_and_user_before_writing() {
+    use crate::access::{parse_cli_from, AccessCommand, TeamCommand};
+
+    let root = tempdir().unwrap();
+    fs::write(
+        root.path().join("teams.json"),
+        r#"[{"name":"Ops","members":["alice"]}]"#,
+    )
+    .unwrap();
+    let AccessCommand::Team {
+        command: TeamCommand::Import(mut args),
+    } = parse_cli_from(["access", "team", "import", "--yes"]).command
+    else {
+        unreachable!()
+    };
+    args.common = super::make_token_common();
+    args.input_dir = root.path().to_owned();
+    for org_drift in [true, false] {
+        let mut org_reads = 0;
+        let mut user_reads = 0;
+        let error = import_teams_with_request(|method,path,_,_| match (method,path) {
+            (Method::GET,"/api/org") => {
+                org_reads += 1;
+                Ok(Some(json!({"id": if org_drift {org_reads} else {1}})))
+            }
+            (Method::GET,"/api/org/users") => {
+                user_reads += 1;
+                Ok(Some(json!([{"userId":user_reads,"login":"alice","email":"alice@example.invalid"}])))
+            }
+            (Method::GET,"/api/teams/search") => Ok(Some(json!({"teams":[]}))),
+            _ => panic!("unexpected request {path}"),
+        }, &args).unwrap_err();
+        assert!(
+            error.to_string().contains("changed after preflight"),
+            "{error}"
+        );
+        assert_eq!(org_reads, 2);
+        assert_eq!(user_reads, if org_drift { 1 } else { 2 });
+    }
+}
+
+#[test]
 fn team_import_skips_implicit_creator_and_applies_exported_roles() {
     let temp_dir = tempdir().unwrap();
     fs::write(
@@ -614,6 +764,10 @@ fn team_import_refuses_membership_drift_before_or_during_update() {
         )
         .unwrap_err();
         assert!(error.to_string().contains("changed after preflight"));
+        assert!(error.to_string().contains("Team import stopped at row 1"));
+        assert!(error
+            .to_string()
+            .contains("created=0, updated=0, skipped=0"));
         assert_eq!(added, drift_at == 3);
     }
 }
@@ -674,7 +828,8 @@ fn team_import_dry_run_blocks_provisioned_team_membership_updates() {
             "kind": "grafana-utils-access-team-export-index",
             "version": 1,
             "records": [
-                {"name": "Ops", "members": ["alice@example.com"]}
+                {"name": "Ops", "members": ["alice@example.com"]},
+                {"name": "Dev", "members": ["alice@example.com"]}
             ]
         }))
         .unwrap(),
@@ -715,6 +870,7 @@ fn team_import_dry_run_blocks_provisioned_team_membership_updates() {
     );
 
     assert!(result.is_ok());
+    assert_eq!(calls.iter().filter(|c| c.1 == "/api/org/users").count(), 1);
     assert!(calls
         .iter()
         .all(|(method, path, _)| !(method == "PUT" && path == "/api/teams/3/members")));

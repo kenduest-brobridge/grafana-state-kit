@@ -1,6 +1,6 @@
-//! Shared overview JSON/loading/support helpers.
+//! Shared staged artifact loading helpers.
 
-use super::OverviewInputField;
+use super::staged_artifacts::StagedInputField;
 use crate::access::{ACCESS_EXPORT_METADATA_FILENAME, ACCESS_EXPORT_VERSION};
 use crate::common::{message, Result};
 use serde_json::{Map, Value};
@@ -183,7 +183,7 @@ pub(super) fn object_field_count(object: &Map<String, Value>, key: &str) -> usiz
         .unwrap_or(0)
 }
 
-pub(super) fn value_is_truthy(value: Option<&Value>) -> bool {
+pub(crate) fn value_is_truthy(value: Option<&Value>) -> bool {
     match value {
         Some(Value::Bool(true)) => true,
         Some(Value::String(text)) => text.trim().eq_ignore_ascii_case("true"),
@@ -192,10 +192,10 @@ pub(super) fn value_is_truthy(value: Option<&Value>) -> bool {
     }
 }
 
-pub(super) fn overview_inputs(pairs: &[(&str, String)]) -> Vec<OverviewInputField> {
+pub(super) fn staged_inputs(pairs: &[(&str, String)]) -> Vec<StagedInputField> {
     pairs
         .iter()
-        .map(|(name, value)| OverviewInputField {
+        .map(|(name, value)| StagedInputField {
             name: (*name).to_string(),
             value: value.clone(),
         })

@@ -4,16 +4,17 @@
 
 use super::render;
 use super::{
-    build_auth_context, request_array, request_object, request_object_list_field, Scope,
-    UserAddArgs, UserDeleteArgs, UserDiffArgs, UserExportArgs, UserImportArgs, UserListArgs,
-    UserModifyArgs, ACCESS_EXPORT_KIND_USERS, ACCESS_EXPORT_METADATA_FILENAME,
-    ACCESS_EXPORT_VERSION, ACCESS_USER_EXPORT_FILENAME, DEFAULT_PAGE_SIZE,
+    build_auth_context, request_array, request_object, Scope, UserAddArgs, UserDeleteArgs,
+    UserDiffArgs, UserExportArgs, UserImportArgs, UserListArgs, UserModifyArgs,
+    ACCESS_EXPORT_KIND_USERS, ACCESS_EXPORT_METADATA_FILENAME, ACCESS_EXPORT_VERSION,
+    ACCESS_USER_EXPORT_FILENAME, DEFAULT_PAGE_SIZE,
 };
 
 #[path = "user_mutation.rs"]
 mod user_mutation;
 #[path = "user_read.rs"]
 mod user_read;
+pub(in crate::access) use user_read::{query_global_users, query_org_users};
 #[path = "user_workflows.rs"]
 mod user_workflows;
 

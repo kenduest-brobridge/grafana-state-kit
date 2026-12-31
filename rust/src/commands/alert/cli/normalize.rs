@@ -1,4 +1,4 @@
-use crate::common::DiffOutputFormat;
+use crate::common::{DiffOutputFormat, ImportMode};
 
 use super::alert_cli_args::{
     cli_args_from_common, cli_args_from_defaults, empty_legacy_args, AlertCliArgs,
@@ -37,8 +37,10 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
             args.command_kind = Some(AlertCommandKind::Import);
             args.input_dir = inner.input_dir.or(inner.path);
             args.replace_existing = inner.replace_existing;
+            args.yes = inner.yes;
             args.missing_only = inner.missing_only;
-            args.dry_run = inner.dry_run || !(inner.yes || inner.replace_existing);
+            args.dry_run = ImportMode::from_cli(inner.dry_run, inner.yes, inner.replace_existing)
+                == ImportMode::Preview;
             args.backup_dir = inner.backup_dir;
             args.if_match = inner.if_match;
             args.json = inner.json || inner.output_format == Some(AlertCommandOutputFormat::Json);
@@ -52,6 +54,7 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
             args.command_kind = Some(AlertCommandKind::Restore);
             args.input_dir = Some(inner.path);
             args.replace_existing = true;
+            args.yes = inner.yes;
             args.dry_run = !inner.yes;
             args.backup_dir = inner.backup_dir;
             args.if_match = inner.if_match;
@@ -266,6 +269,7 @@ pub fn normalize_alert_namespace_args(args: AlertNamespaceArgs) -> AlertCliArgs 
                 output_dir: legacy.output_dir,
                 dry_run: legacy.input_dir.is_some() || legacy.dry_run,
                 replace_existing: legacy.input_dir.is_some() && legacy.overwrite,
+                yes: false,
                 input_dir: legacy.input_dir,
                 diff_dir: legacy.diff_dir,
                 timeout: legacy.common.timeout,

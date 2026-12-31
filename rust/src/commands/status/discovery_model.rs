@@ -1,4 +1,4 @@
-//! Shared discovery/provenance model for task-first sync workflows.
+//! Shared discovery/provenance model for workspace, overview and status documents.
 //!
 //! This module keeps the workspace discovery payload in a small canonical
 //! shape so inspect/check/preview/bundle can share the same serialization and

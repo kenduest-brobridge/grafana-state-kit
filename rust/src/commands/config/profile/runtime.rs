@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::common::{
     env_value, message, resolve_auth_headers, set_json_color_choice, validation, Result,
 };
-use crate::dashboard::{SimpleOutputFormat, DEFAULT_TIMEOUT, DEFAULT_URL};
+use crate::connection::{DEFAULT_TIMEOUT, DEFAULT_URL};
 use crate::http::{JsonHttpClient, JsonHttpClientConfig};
 use crate::profile_config::{
     default_profile_config_path, load_profile_config_file, render_profile_init_template,
@@ -19,6 +19,7 @@ use crate::profile_secret_store::{
     resolve_secret_key_path, write_secret_to_encrypted_file, write_secret_to_os_store,
     EncryptedSecretKeySource, OsSecretStore, StoredSecretRef, SystemOsSecretStore,
 };
+use crate::tabular_output::SimpleOutputFormat;
 
 use super::profile_cli_defs::{
     ProfileAddArgs, ProfileCliArgs, ProfileCommand, ProfileCurrentArgs, ProfileExampleArgs,
@@ -477,32 +478,32 @@ fn run_profile_show(args: ProfileShowArgs) -> Result<()> {
     let display_profile =
         build_display_profile(&selected, args.show_secrets, explicit_passphrase.as_deref())?;
     match args.output_format {
-        crate::dashboard::SimpleOutputFormat::Text => {
+        SimpleOutputFormat::Text => {
             println!(
                 "{}",
                 render_profile_text(&selected.name, &selected.source_path, &display_profile)
             );
         }
-        crate::dashboard::SimpleOutputFormat::Table => {
+        SimpleOutputFormat::Table => {
             for line in
                 render_profile_table(&selected.name, &selected.source_path, &display_profile)
             {
                 println!("{line}");
             }
         }
-        crate::dashboard::SimpleOutputFormat::Csv => {
+        SimpleOutputFormat::Csv => {
             for line in render_profile_csv(&selected.name, &selected.source_path, &display_profile)
             {
                 println!("{line}");
             }
         }
-        crate::dashboard::SimpleOutputFormat::Json => {
+        SimpleOutputFormat::Json => {
             println!(
                 "{}",
                 render_profile_json(&selected.name, &selected.source_path, &display_profile)?
             );
         }
-        crate::dashboard::SimpleOutputFormat::Yaml => {
+        SimpleOutputFormat::Yaml => {
             println!(
                 "{}",
                 render_profile_yaml(&selected.name, &selected.source_path, &display_profile)?

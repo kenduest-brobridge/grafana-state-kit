@@ -1,4 +1,4 @@
-use crate::cli_help_examples::colorize_grouped_short_help;
+use crate::cli::help_examples::colorize_grouped_short_help;
 
 #[derive(Clone, Copy)]
 pub(crate) struct GroupedHelpRow {

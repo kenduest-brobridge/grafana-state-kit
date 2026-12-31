@@ -28,7 +28,7 @@ pub(in crate::dashboard) fn validate_import_common_args(args: &ImportArgs) -> Re
             "--overwrite conflicts with --update-existing-only.",
         ));
     }
-    if !args.dry_run && args.replace_existing {
+    if !args.is_preview() && args.replace_existing {
         if args.create_missing_orgs && !args.yes {
             return Err(message(
                 "Creating organizations with --overwrite requires --yes. Use --dry-run to preview.",
@@ -70,17 +70,17 @@ pub(in crate::dashboard) fn validate_import_common_args(args: &ImportArgs) -> Re
         }
     }
     super::datasource_mapping::validate_options(args)?;
-    if args.table && !args.dry_run {
+    if args.table && !args.is_preview() {
         return Err(message(
             "--table is only supported with --dry-run for import-dashboard.",
         ));
     }
-    if args.json && !args.dry_run {
+    if args.json && !args.is_preview() {
         return Err(message(
             "--json is only supported with --dry-run for import-dashboard.",
         ));
     }
-    if args.output_format.is_some() && !args.dry_run {
+    if args.output_format.is_some() && !args.is_preview() {
         return Err(message(
             "--output-format is only supported with --dry-run for import-dashboard.",
         ));
@@ -193,7 +193,7 @@ where
             resolved_import.metadata_dir(),
             metadata.as_ref(),
         )?
-    } else if args.require_matching_folder_path || args.dry_run {
+    } else if args.require_matching_folder_path || args.is_preview() {
         load_folder_inventory(resolved_import.metadata_dir(), metadata.as_ref())?
     } else {
         Vec::new()
@@ -207,7 +207,7 @@ where
         match select_dashboard_files(&resolved_import, discovered_dashboard_files.clone())? {
             Some(selected) => selected,
             None if args.interactive => {
-                super::output::cancelled(args.dry_run);
+                super::output::cancelled(args.is_preview());
                 return Ok(PreparedImportRun {
                     mapped: Default::default(),
                     resolved_import,

@@ -5,6 +5,11 @@
 //! - Keep `grafana-util` command surface in one place.
 //! - Route to domain runners without carrying transport logic.
 
+mod completion;
+mod dispatch;
+pub(crate) mod help;
+pub(crate) mod help_examples;
+
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -12,16 +17,16 @@ use crate::access::{
     AccessCliArgs, OrgExportArgs, ServiceAccountExportArgs, TeamExportArgs, UserExportArgs,
 };
 use crate::alert::{AlertExportArgs, AlertGroupCommand};
-use crate::cli_completion::CompletionShell;
-pub use crate::cli_help::{
+use crate::cli::completion::CompletionShell;
+pub use crate::cli::help::{
     maybe_render_unified_help_from_os_args, render_unified_help_flat_text,
     render_unified_help_full_text, render_unified_help_text, render_unified_version_text,
 };
-use crate::cli_help::{
+use crate::cli::help::{
     UNIFIED_ACCESS_HELP_TEXT, UNIFIED_ALERT_HELP_TEXT, UNIFIED_DATASOURCE_HELP_TEXT,
     UNIFIED_SYNC_HELP_TEXT,
 };
-use crate::cli_help_examples::UNIFIED_HELP_TEXT;
+use crate::cli::help_examples::UNIFIED_HELP_TEXT;
 use crate::common::{set_json_color_choice, CliColorChoice, Result};
 use crate::dashboard::{
     BrowseArgs, CloneFolderArgs, CloneLiveArgs, DashboardHistoryArgs, DeleteArgs, DiffArgs,
@@ -170,7 +175,7 @@ pub struct DashboardRestoreArgs {
     )]
     pub(crate) path: PathBuf,
     #[command(flatten)]
-    pub(crate) common: crate::dashboard::CommonCliArgs,
+    pub(crate) common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         conflicts_with = "dry_run",
@@ -488,7 +493,7 @@ where
 }
 
 // Runner boundary: a fully parsed command always follows one of the explicit domain invocations
-// in `cli_dispatch` and exits through one shared dispatch path.
+// in `dispatch` and exits through one shared dispatch path.
 pub fn run_cli(args: CliArgs) -> Result<()> {
     set_json_color_choice(args.color);
     crate::profile_config::set_profile_config_path_override(args.config.clone());
@@ -509,7 +514,7 @@ pub fn run_cli(args: CliArgs) -> Result<()> {
     result
 }
 
-pub(crate) use crate::cli_dispatch::dispatch_with_handlers;
+pub(crate) use crate::cli::dispatch::dispatch_with_handlers;
 
 #[cfg(test)]
 #[path = "rust_tests.rs"]

@@ -12,6 +12,17 @@ use std::cmp::Reverse;
 
 use crate::common::tool_version;
 
+#[path = "discovery_model.rs"]
+pub(crate) mod discovery_model;
+#[path = "freshness.rs"]
+pub(crate) mod freshness;
+#[path = "staged_inputs.rs"]
+mod staged_inputs;
+pub(crate) use staged_inputs::StagedInputs;
+#[path = "render.rs"]
+mod render;
+pub(crate) use render::render_project_status_text;
+
 pub const PROJECT_STATUS_READY: &str = "ready";
 pub const PROJECT_STATUS_PARTIAL: &str = "partial";
 pub const PROJECT_STATUS_BLOCKED: &str = "blocked";

@@ -410,58 +410,23 @@ pub(crate) fn execute_sync_bundle(args: &SyncBundleArgs) -> Result<SyncCommandOu
             "Sync bundle accepts only one dashboard input: --dashboard-export-dir or --dashboard-provisioning-dir.",
         ));
     }
-    let discovered = match args.workspace.as_ref() {
-        Some(workspace) => Some(discover_change_staged_inputs(Some(workspace.as_path()))?),
-        None => None,
+    let discovered = match args.workspace.as_deref() {
+        Some(workspace) => discover_change_staged_inputs(Some(workspace))?,
+        None => Default::default(),
     };
-    let dashboard_export_dir = args.dashboard_export_dir.clone().or_else(|| {
-        if args.dashboard_provisioning_dir.is_some() {
-            None
-        } else {
-            discovered
-                .as_ref()
-                .and_then(|found| found.dashboard_export_dir.clone())
-        }
-    });
-    let dashboard_provisioning_dir = args.dashboard_provisioning_dir.clone().or_else(|| {
-        if dashboard_export_dir.is_some() {
-            None
-        } else {
-            discovered
-                .as_ref()
-                .and_then(|found| found.dashboard_provisioning_dir.clone())
-        }
-    });
-    let alert_export_dir = args.alert_export_dir.clone().or_else(|| {
-        discovered
-            .as_ref()
-            .and_then(|found| found.alert_export_dir.clone())
-    });
-    let datasource_export_file = args.datasource_export_file.clone();
-    let datasource_provisioning_file = args.datasource_provisioning_file.clone().or_else(|| {
-        if datasource_export_file.is_some() {
-            None
-        } else {
-            discovered
-                .as_ref()
-                .and_then(|found| found.datasource_provisioning_file.clone())
-        }
-    });
-
     let bundle_input_selection = SyncBundleInputSelection {
-        workspace_root: args.workspace.as_ref().map(|workspace| {
-            discovered
-                .as_ref()
-                .and_then(|found| found.workspace_root.clone())
-                .unwrap_or_else(|| workspace.clone())
-        }),
-        dashboard_export_dir,
-        dashboard_provisioning_dir,
-        alert_export_dir,
-        datasource_export_file,
-        datasource_provisioning_file,
+        workspace_root: discovered
+            .workspace_root
+            .clone()
+            .or_else(|| args.workspace.clone()),
+        dashboard_export_dir: args.dashboard_export_dir.clone(),
+        dashboard_provisioning_dir: args.dashboard_provisioning_dir.clone(),
+        alert_export_dir: args.alert_export_dir.clone(),
+        datasource_export_file: args.datasource_export_file.clone(),
+        datasource_provisioning_file: args.datasource_provisioning_file.clone(),
         metadata_file: args.metadata_file.clone(),
-    };
+    }
+    .with_discovered_exports(&discovered);
 
     if !bundle_input_selection.has_inputs() {
         return Err(message(

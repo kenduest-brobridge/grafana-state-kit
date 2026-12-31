@@ -17,10 +17,9 @@ mod history_restore;
 mod history_types;
 
 pub(crate) use super::authoring::{
-    clone_live_dashboard_to_file_with_client, get_live_dashboard_to_file_with_client,
-    patch_dashboard_file, publish_dashboard_with_client, render_dashboard_review_csv,
-    render_dashboard_review_json, render_dashboard_review_table, render_dashboard_review_text,
-    render_dashboard_review_yaml, review_dashboard_file as build_dashboard_review,
+    patch_dashboard_file, render_dashboard_review_csv, render_dashboard_review_json,
+    render_dashboard_review_table, render_dashboard_review_text, render_dashboard_review_yaml,
+    review_dashboard_file as build_dashboard_review,
 };
 pub(crate) use super::cli_defs::materialize_dashboard_common_auth;
 pub(crate) use super::cli_defs::{build_api_client, build_http_client_for_org_from_api};
@@ -86,8 +85,9 @@ pub(crate) use super::inspect_summary::{
 };
 pub(crate) use super::list::list_dashboards_with_client;
 pub(crate) use super::live::{
-    delete_dashboard_request, delete_folder_request, fetch_dashboard, import_dashboard_request,
-    list_dashboard_summaries, list_datasources,
+    clone_live_dashboard_to_file_with_client, delete_dashboard_request, delete_folder_request,
+    fetch_dashboard, get_live_dashboard_to_file_with_client, import_dashboard_request,
+    list_dashboard_summaries, list_datasources, publish_dashboard_with_client,
 };
 pub(crate) use super::models::{
     DashboardExportRootManifest, DashboardExportRootScopeKind, DashboardIndexItem,

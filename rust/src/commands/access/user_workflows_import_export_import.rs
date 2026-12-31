@@ -18,6 +18,9 @@ use crate::access::render::{
     access_import_summary_line, bool_label, format_table, map_get_text, normalize_org_role,
     scalar_text, value_bool,
 };
+use crate::access::team_runtime::{
+    checked_team_id, iter_teams_with_request, lookup_team_by_name, match_team,
+};
 use crate::common::{
     load_json_object_file, message, render_json_value, string_field, value_as_object, Result,
 };
@@ -25,11 +28,10 @@ use crate::common::{
 use super::super::{
     build_access_import_dry_run_row, build_access_import_dry_run_rows, build_auth_context,
     build_user_import_dry_run_document, create_user_with_request, normalize_access_identity,
-    parse_access_identity_list, request_object, request_object_list_field,
-    update_user_org_role_with_request, update_user_permissions_with_request,
-    update_user_with_request, user_id_json_value, validate_user_import_dry_run_output, Scope,
-    UserImportArgs, ACCESS_EXPORT_KIND_USERS, ACCESS_EXPORT_METADATA_FILENAME,
-    ACCESS_EXPORT_VERSION, ACCESS_USER_EXPORT_FILENAME, DEFAULT_PAGE_SIZE,
+    parse_access_identity_list, request_object, update_user_org_role_with_request,
+    update_user_permissions_with_request, update_user_with_request, user_id_json_value,
+    validate_user_import_dry_run_output, Scope, UserImportArgs, ACCESS_EXPORT_KIND_USERS,
+    ACCESS_EXPORT_METADATA_FILENAME, ACCESS_EXPORT_VERSION, ACCESS_USER_EXPORT_FILENAME,
 };
 
 pub(crate) fn load_access_import_records(
@@ -115,40 +117,6 @@ pub(crate) fn load_access_import_records(
     Ok(normalized)
 }
 
-fn lookup_team_with_request<F>(mut request_json: F, team_name: &str) -> Result<Map<String, Value>>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    let params = vec![
-        ("query".to_string(), team_name.to_string()),
-        ("page".to_string(), "1".to_string()),
-        ("perpage".to_string(), DEFAULT_PAGE_SIZE.to_string()),
-    ];
-    let teams = request_object_list_field(
-        &mut request_json,
-        Method::GET,
-        "/api/teams/search",
-        &params,
-        None,
-        "teams",
-        (
-            "Unexpected team list response for user import.",
-            "Unexpected team lookup response from Grafana.",
-        ),
-    )?;
-    teams
-        .iter()
-        .find_map(|record| {
-            let name = string_field(record, "name", "");
-            if name == team_name {
-                Some(record.clone())
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| message(format!("Team not found by name: {}", team_name)))
-}
-
 fn add_team_member_for_user_with_request<F>(
     mut request_json: F,
     team_id: &str,
@@ -231,60 +199,436 @@ fn attach_user_target(row: &mut Map<String, Value>, user: &Map<String, Value>) {
     }
 }
 
-struct UserImportBlockContext<'a> {
-    dry_run_rows: &'a mut Vec<Map<String, Value>>,
-    structured_output: bool,
-    dry_run: bool,
-    index: usize,
-    identity: &'a str,
+type Record = Map<String, Value>;
+type TeamIds = std::collections::BTreeMap<String, String>;
+
+enum Change {
+    Profile(Record),
+    Role(String),
+    Admin(bool),
+    AddTeam(String, String),
+    RemoveTeam(String, String),
 }
 
-fn block_or_error_user_import(
-    ctx: &mut UserImportBlockContext<'_>,
-    action: &str,
-    detail: &str,
-    existing: &Map<String, Value>,
-) -> Result<bool> {
-    if ctx.dry_run {
-        if ctx.structured_output {
-            let mut row = build_access_import_dry_run_row(ctx.index, ctx.identity, action, detail);
-            mark_user_import_row_blocked(&mut row, detail);
-            attach_user_target(&mut row, existing);
-            ctx.dry_run_rows.push(row);
-        } else {
-            println!("Blocked user {} import: {}", ctx.identity, detail);
-        }
-        Ok(true)
-    } else {
-        Err(message(format!(
-            "User import blocked for {}: {}",
-            ctx.identity, detail
-        )))
+impl Change {
+    fn blocker(&self, existing: &Record) -> Option<&'static str> {
+        let (field, reason) = match self {
+            Self::Profile(_) => (
+                "isExternal",
+                "external user profile cannot be updated through Grafana user API",
+            ),
+            Self::Role(_) => (
+                "isExternallySynced",
+                "externally synced user orgRole cannot be updated through Grafana org user API",
+            ),
+            Self::Admin(_) => (
+                "isGrafanaAdminExternallySynced",
+                "externally synced grafanaAdmin cannot be updated through Grafana permissions API",
+            ),
+            Self::AddTeam(..) | Self::RemoveTeam(..) => return None,
+        };
+        (value_bool(existing.get(field)) == Some(true)).then_some(reason)
     }
 }
 
-pub(crate) fn import_users_with_request<F>(
-    mut request_json: F,
+enum Action {
+    Skip,
+    Create { role: String, admin: Option<bool> },
+    Update { id: String, changes: Vec<Change> },
+}
+
+struct UserPlan<'a> {
+    index: usize,
+    identity: String,
+    record: &'a Record,
+    existing: Option<&'a Record>,
+    action: Action,
+}
+
+fn plan_user<'a>(
     args: &UserImportArgs,
-) -> Result<usize>
+    index: usize,
+    record: &'a Record,
+    existing: Option<&'a Record>,
+    teams: &TeamIds,
+) -> Result<UserPlan<'a>> {
+    let login = string_field(record, "login", "");
+    let email = string_field(record, "email", "");
+    let identity = if login.is_empty() {
+        email.clone()
+    } else {
+        login.clone()
+    };
+    let mut plan = UserPlan {
+        index,
+        identity,
+        record,
+        existing,
+        action: Action::Skip,
+    };
+    if !args.replace_existing {
+        return Ok(plan);
+    }
+    let role = normalize_org_role(record.get("orgRole"));
+    let admin = value_bool(record.get("grafanaAdmin"));
+    let Some(user) = existing else {
+        if args.scope == Scope::Org {
+            return Err(message(format!(
+                "User import cannot create missing org users by login/email: {}",
+                plan.identity
+            )));
+        }
+        if string_field(record, "password", "").is_empty() {
+            return Err(message(format!(
+                "Missing password for new user import entry {index}: {}",
+                plan.identity
+            )));
+        }
+        plan.action = Action::Create { role, admin };
+        return Ok(plan);
+    };
+
+    let mut changes = Vec::new();
+    let current_login = string_field(user, "login", "");
+    let current_email = string_field(user, "email", "");
+    let current_name = string_field(user, "name", "");
+    let login = if login.is_empty() {
+        current_login.clone()
+    } else {
+        login
+    };
+    let email = if email.is_empty() {
+        current_email.clone()
+    } else {
+        email
+    };
+    let name = recovery::members::profile_name(record, &current_name);
+    if login != current_login || email != current_email || name != current_name {
+        changes.push(Change::Profile(Record::from_iter([
+            ("login".into(), Value::String(login)),
+            ("email".into(), Value::String(email)),
+            ("name".into(), Value::String(name)),
+        ])));
+    }
+    // The snapshot normalizes both global and org-scoped roles into orgRole.
+    if !role.is_empty() && role != normalize_org_role(user.get("orgRole")) {
+        changes.push(Change::Role(role));
+    }
+    if let Some(admin) = admin {
+        if Some(admin) != value_bool(user.get("isGrafanaAdmin")) {
+            changes.push(Change::Admin(admin));
+        }
+    }
+    if args.scope == Scope::Org && user.contains_key("teamIds") {
+        let mut current = std::collections::BTreeMap::new();
+        for name in parse_access_identity_list(&user["teams"]) {
+            let id = scalar_text(user["teamIds"].get(&name));
+            if id.is_empty() {
+                return Err(message("Missing reviewed team ID."));
+            }
+            current.insert(normalize_access_identity(&name), (name, id));
+        }
+        let desired = parse_access_identity_list(record.get("teams").unwrap_or(&Value::Null));
+        let mut keys = BTreeSet::new();
+        for name in desired {
+            let key = normalize_access_identity(&name);
+            if !current.contains_key(&key) {
+                let id = teams
+                    .get(&name)
+                    .ok_or_else(|| message("Missing reviewed team ID."))?;
+                changes.push(Change::AddTeam(name, id.clone()));
+            }
+            keys.insert(key);
+        }
+        for (key, (name, id)) in current {
+            if !keys.contains(&key) {
+                recovery::members::confirm_removal("User", &plan.identity, args.dry_run, args.yes)?;
+                changes.push(Change::RemoveTeam(name, id));
+            }
+        }
+    }
+    if !args.dry_run {
+        if let Some(reason) = changes.iter().find_map(|change| change.blocker(user)) {
+            return Err(message(format!(
+                "User import blocked for {}: {reason}",
+                plan.identity
+            )));
+        }
+    }
+    plan.action = Action::Update {
+        id: crate::access::team_runtime::user_id_from_record(user),
+        changes,
+    };
+    Ok(plan)
+}
+
+fn print_skip(plan: &UserPlan<'_>) {
+    let label = if plan.existing.is_some() {
+        "existing user"
+    } else {
+        "user"
+    };
+    println!("Skipped {label} {} ({})", plan.identity, plan.index);
+}
+
+fn preview_user(plan: &UserPlan<'_>, structured: bool, rows: &mut Vec<Record>) {
+    let identity = &plan.identity;
+    let mut emit = |action: &str, detail: &str, blocked: Option<&str>, text: String| {
+        if !structured {
+            if let Some(reason) = blocked {
+                println!("Blocked user {identity} import: {reason}");
+            } else {
+                println!("{text}");
+            }
+            return;
+        }
+        let mut row = build_access_import_dry_run_row(
+            plan.index,
+            identity,
+            action,
+            blocked.unwrap_or(detail),
+        );
+        if let Some(reason) = blocked {
+            mark_user_import_row_blocked(&mut row, reason);
+        }
+        if let Action::Update { .. } = plan.action {
+            if let Some(user) = plan.existing {
+                attach_user_target(&mut row, user);
+            }
+        }
+        rows.push(row);
+    };
+    match &plan.action {
+        Action::Skip => {
+            if !structured {
+                return print_skip(plan);
+            }
+            let state = if plan.existing.is_some() {
+                "existing"
+            } else {
+                "missing"
+            };
+            emit(
+                "skip",
+                &format!("{state} and --overwrite was not set."),
+                None,
+                String::new(),
+            );
+        }
+        Action::Create { .. } => emit(
+            "create",
+            "would create user",
+            None,
+            format!("Would create user {identity}"),
+        ),
+        Action::Update { changes, .. } => {
+            for change in changes {
+                let blocked = plan.existing.and_then(|user| change.blocker(user));
+                match change {
+                    Change::Profile(_) => emit(
+                        "update-profile",
+                        "would update user profile",
+                        blocked,
+                        format!("Would update user {identity} profile"),
+                    ),
+                    Change::Role(role) => emit(
+                        "update-org-role",
+                        &format!("would update orgRole -> {role}"),
+                        blocked,
+                        format!("Would update orgRole for user {identity} -> {role}"),
+                    ),
+                    Change::Admin(admin) => {
+                        let label = bool_label(Some(*admin));
+                        emit(
+                            "update-admin",
+                            &format!("would update grafanaAdmin -> {label}"),
+                            blocked,
+                            format!("Would update grafanaAdmin for user {identity} -> {label}"),
+                        );
+                    }
+                    Change::AddTeam(name, _) => emit(
+                        "add-team",
+                        &format!("would add user to team {name}"),
+                        None,
+                        format!("Would add user {identity} to team {name}"),
+                    ),
+                    Change::RemoveTeam(name, _) => emit(
+                        "remove-team",
+                        &format!("would remove user from team {name}"),
+                        None,
+                        format!("Would remove user {identity} from team {name}"),
+                    ),
+                }
+            }
+            emit(
+                "updated",
+                "would update user",
+                None,
+                format!("Updated user {identity}"),
+            );
+        }
+    }
+}
+
+fn execute_user<F>(
+    request: &mut F,
+    args: &UserImportArgs,
+    plan: &UserPlan<'_>,
+    org: &str,
+    teams: &TeamIds,
+) -> Result<()>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    let context = build_auth_context(&args.common)?;
-    validate_user_import_dry_run_output(args)?;
-    let records = load_access_import_records(&args.input_dir, ACCESS_EXPORT_KIND_USERS)?;
-    let mut targets = recovery::members::users(
-        &mut recovery::strict_read(&mut request_json),
-        args,
-        &records,
-    )?;
-    let mut resolved_teams = std::collections::BTreeMap::new();
-    let mut digest = None;
+    if matches!(plan.action, Action::Skip) {
+        return Ok(());
+    }
+    recovery::ensure_unchanged(org, recovery::current_org(request, &args.common)?.as_str())?;
+    let record = plan.record;
+    if args.scope == Scope::Org {
+        for name in parse_access_identity_list(record.get("teams").unwrap_or(&Value::Null)) {
+            if plan
+                .existing
+                .and_then(|user| user.get("teamIds"))
+                .and_then(|ids| ids.get(&name))
+                .is_none()
+            {
+                let team = lookup_team_by_name(recovery::strict_read(request), &name)?;
+                recovery::ensure_unchanged(teams.get(&name), Some(&checked_team_id(&team)?))?;
+            }
+        }
+    }
+    let check = |request: &mut F, expected: Option<&Record>| {
+        recovery::members::recheck_user(&mut recovery::strict_read(request), args, record, expected)
+    };
+    check(request, plan.existing)?;
+    match (&plan.action, plan.existing) {
+        (Action::Create { role, admin }, None) => {
+            let payload = serde_json::json!({
+                "login": string_field(record, "login", ""),
+                "email": string_field(record, "email", ""),
+                "name": string_field(record, "name", ""),
+                "password": string_field(record, "password", ""),
+            });
+            crate::common::begin_creation("access-user", org, &format!("row:{}", plan.index))?;
+            let created = create_user_with_request(&mut *request, &payload)?;
+            let id = scalar_text(created.get("id"));
+            recovery::created("access-user", org, &id)?;
+            let partial = |step: &str| {
+                format!(
+                    "Created user ID {id} (row {}), but the {step} update was not confirmed. \
+                     Check the account's organization role and Grafana admin permissions before retrying. \
+                     Preview the import again to reconcile the existing account",
+                    plan.index
+                )
+            };
+            if !role.is_empty() {
+                update_user_org_role_with_request(&mut *request, &id, role)
+                    .map_err(|err| err.with_context(partial("orgRole")))?;
+            }
+            if let Some(admin) = admin {
+                update_user_permissions_with_request(&mut *request, &id, *admin)
+                    .map_err(|err| err.with_context(partial("grafanaAdmin")))?;
+            }
+        }
+        (Action::Update { id, changes }, Some(existing)) => {
+            let mut expected = existing.clone();
+            // Recheck profile, role and admin writes before the next operation.
+            // Membership changes form a single ordered add-then-remove phase.
+            let mut verify = false;
+            for change in changes {
+                if verify {
+                    check(request, Some(&expected))?;
+                }
+                verify = true;
+                match change {
+                    Change::Profile(profile) => {
+                        update_user_with_request(
+                            &mut *request,
+                            id,
+                            &Value::Object(profile.clone()),
+                        )?;
+                        expected.extend(profile.clone());
+                    }
+                    Change::Role(role) => {
+                        update_user_org_role_with_request(&mut *request, id, role)?;
+                        expected.insert("orgRole".into(), Value::String(role.clone()));
+                        if expected.contains_key("role") {
+                            expected.insert("role".into(), Value::String(role.clone()));
+                        }
+                    }
+                    Change::Admin(admin) => {
+                        update_user_permissions_with_request(&mut *request, id, *admin)?;
+                        for key in ["isAdmin", "isGrafanaAdmin", "grafanaAdmin"] {
+                            if expected.contains_key(key) {
+                                expected.insert(key.into(), Value::Bool(*admin));
+                            }
+                        }
+                    }
+                    Change::AddTeam(_, team_id) => {
+                        add_team_member_for_user_with_request(&mut *request, team_id, id)?;
+                        verify = false;
+                    }
+                    Change::RemoveTeam(_, team_id) => {
+                        remove_team_member_for_user_with_request(&mut *request, team_id, id)?;
+                        verify = false;
+                    }
+                }
+            }
+            if verify && existing.contains_key("teamIds") {
+                check(request, Some(&expected))?;
+            }
+        }
+        _ => {
+            return Err(message(
+                "User import plan does not match the reviewed target.",
+            ))
+        }
+    }
+    Ok(())
+}
+
+struct UserBatch<'a> {
+    plans: Vec<UserPlan<'a>>,
+    org: String,
+    teams: TeamIds,
+}
+
+// Validate raw names before the general identity parser folds case and deduplicates.
+fn check_team_names(records: &[Record], targets: &[Option<Record>]) -> Result<()> {
+    let mut names = std::collections::BTreeMap::new();
+    for row in records.iter().chain(targets.iter().flatten()) {
+        if let Some(Value::Array(teams)) = row.get("teams") {
+            for name in teams.iter().filter_map(Value::as_str).map(str::trim) {
+                let key = normalize_access_identity(name);
+                if names.insert(key, name).is_some_and(|old| old != name) {
+                    return Err(message(
+                        "Conflicting team name capitalization. Use the exact Grafana team name.",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn plan_batch<'a, F>(
+    request_json: &mut F,
+    args: &UserImportArgs,
+    records: &'a [Record],
+    targets: &'a [Option<Record>],
+) -> Result<UserBatch<'a>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    let mut resolved_teams = TeamIds::new();
     let mut org = String::new();
     if args.replace_existing {
-        org = recovery::current_org(&mut request_json, &args.common)?;
+        org = recovery::current_org(request_json, &args.common)?;
         if args.scope == Scope::Org {
-            for (record, target) in records.iter().zip(&targets) {
+            check_team_names(records, targets)?;
+            let mut inventory = None;
+            for (record, target) in records.iter().zip(targets) {
                 let Some(target) = target else { continue };
                 for name in parse_access_identity_list(record.get("teams").unwrap_or(&Value::Null))
                 {
@@ -292,13 +636,20 @@ where
                     let id = if let Some(id) = old_id {
                         scalar_text(Some(id))
                     } else {
-                        let team = lookup_team_with_request(
-                            recovery::strict_read(&mut request_json),
-                            &name,
-                        )?;
-                        scalar_text(team.get("id"))
+                        let teams = match &inventory {
+                            Some(teams) => teams,
+                            None => inventory.insert(iter_teams_with_request(
+                                recovery::strict_read(request_json),
+                                None,
+                            )?),
+                        };
+                        let team = match_team(teams, &name)?.ok_or_else(|| {
+                            message(format!("Grafana team lookup did not find {name}."))
+                        })?;
+                        checked_team_id(team)?
                     };
                     if id.is_empty()
+                        || resolved_teams.get(&name).is_some_and(|old| old != &id)
                         || (record.contains_key("recoveryTarget")
                             && record
                                 .get("teamIds")
@@ -314,7 +665,43 @@ where
                 }
             }
         }
-        digest = Some(
+    }
+
+    // Reject a blocked later row before creating the backup or writing any user.
+    let plans = records
+        .iter()
+        .zip(targets)
+        .enumerate()
+        .map(|(index, (record, existing))| {
+            plan_user(args, index + 1, record, existing.as_ref(), &resolved_teams)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(UserBatch {
+        plans,
+        org,
+        teams: resolved_teams,
+    })
+}
+
+pub(crate) fn import_users_with_request<F>(
+    mut request_json: F,
+    args: &UserImportArgs,
+) -> Result<usize>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    crate::common::ImportMode::require_intent(args.dry_run, args.replace_existing)?;
+    let context = build_auth_context(&args.common)?;
+    validate_user_import_dry_run_output(args)?;
+    let records = load_access_import_records(&args.input_dir, ACCESS_EXPORT_KIND_USERS)?;
+    let targets = recovery::members::users(
+        &mut recovery::strict_read(&mut request_json),
+        args,
+        &records,
+    )?;
+    let batch = plan_batch(&mut request_json, args, &records, &targets)?;
+    let digest = if args.replace_existing {
+        Some(
             Recovery {
                 kind: ACCESS_EXPORT_KIND_USERS,
                 filename: ACCESS_USER_EXPORT_FILENAME,
@@ -323,498 +710,97 @@ where
                     Scope::Org => "access user org",
                 },
                 url: &context.url,
-                org: &org,
+                org: &batch.org,
                 source: &args.input_dir,
                 destination: args.backup_dir.as_deref(),
                 expected: args.if_match.as_deref(),
                 preview: args.dry_run,
                 json: args.json,
             }
-            .prepare(&records, &targets, &serde_json::json!(resolved_teams))?,
-        );
-    }
+            .prepare(&records, &targets, &serde_json::json!(batch.teams))?,
+        )
+    } else {
+        None
+    };
 
-    let mut created = 0usize;
-    let mut updated = 0usize;
-    let mut skipped = 0usize;
-    let mut processed = 0usize;
-    let mut dry_run_rows: Vec<Map<String, Value>> = Vec::new();
-    let is_dry_run_table_or_json = args.dry_run && (args.table || args.json);
+    let report = if args.dry_run {
+        preview_batch(&batch.plans, args.table || args.json)
+    } else {
+        execute_batch(&mut request_json, args, &batch)?
+    };
+    report_batch(report, args, digest)
+}
 
-    for (index, record) in records.iter().enumerate() {
-        processed += 1;
-        let login = string_field(record, "login", "");
-        let email = string_field(record, "email", "");
-        let identity = if !login.is_empty() {
-            login.clone()
-        } else {
-            email.clone()
-        };
-        if identity.is_empty() {
-            return Err(message(format!(
-                "Access user import record {} in {} lacks login or email.",
-                index + 1,
-                args.input_dir.display()
-            )));
-        }
+#[derive(Default)]
+struct ImportReport {
+    created: usize,
+    updated: usize,
+    skipped: usize,
+    dry_run_rows: Vec<Record>,
+}
 
-        let existing = targets[index].take();
-
-        let target_teams = parse_access_identity_list(record.get("teams").unwrap_or(&Value::Null));
-
-        if args.replace_existing && !args.dry_run {
-            recovery::ensure_unchanged(
-                &org,
-                &recovery::current_org(&mut request_json, &args.common)?,
-            )?;
-            if args.scope == Scope::Org {
-                for name in &target_teams {
-                    if existing
-                        .as_ref()
-                        .and_then(|user| user.get("teamIds"))
-                        .and_then(|ids| ids.get(name))
-                        .is_none()
-                    {
-                        let team = lookup_team_with_request(
-                            recovery::strict_read(&mut request_json),
-                            name,
-                        )?;
-                        recovery::ensure_unchanged(
-                            resolved_teams.get(name),
-                            Some(&scalar_text(team.get("id"))),
-                        )?;
-                    }
-                }
-            }
-            let current = recovery::members::users(
-                &mut recovery::strict_read(&mut request_json),
-                args,
-                std::slice::from_ref(record),
-            )?;
-            recovery::ensure_unchanged(&existing, &current[0])?;
-        }
-
-        if existing.is_none() {
-            if !args.replace_existing {
-                skipped += 1;
-                if is_dry_run_table_or_json {
-                    dry_run_rows.push(build_access_import_dry_run_row(
-                        index + 1,
-                        &identity,
-                        "skip",
-                        "missing and --overwrite was not set.",
-                    ));
-                } else {
-                    println!("Skipped user {} ({})", identity, index + 1);
-                }
-                continue;
-            }
-            if args.scope == Scope::Org {
-                // Org import is a membership/profile reconciliation flow, not a
-                // user-creation path. Creating the global account would require
-                // different auth and side effects than this command owns.
-                return Err(message(format!(
-                    "User import cannot create missing org users by login/email: {}",
-                    identity
-                )));
-            }
-            let password = string_field(record, "password", "");
-            if password.is_empty() {
-                return Err(message(format!(
-                    "Missing password for new user import entry {}: {}",
-                    index + 1,
-                    identity
-                )));
-            }
-            if args.dry_run {
-                if is_dry_run_table_or_json {
-                    dry_run_rows.push(build_access_import_dry_run_row(
-                        index + 1,
-                        &identity,
-                        "create",
-                        "would create user",
-                    ));
-                } else {
-                    println!("Would create user {}", identity);
-                }
-                created += 1;
-            } else {
-                let payload = Map::from_iter(vec![
-                    ("login".to_string(), Value::String(login.clone())),
-                    ("email".to_string(), Value::String(email.clone())),
-                    (
-                        "name".to_string(),
-                        Value::String(string_field(record, "name", "")),
-                    ),
-                    ("password".to_string(), Value::String(password)),
-                ]);
-                crate::common::begin_creation("access-user", &org, &format!("row:{}", index + 1))?;
-                let created_user =
-                    create_user_with_request(&mut request_json, &Value::Object(payload))?;
-                let user_id = scalar_text(created_user.get("id"));
-                recovery::created("access-user", &org, &user_id)?;
-                if let Some(org_role) = record.get("orgRole") {
-                    let normalized_role = normalize_org_role(Some(org_role));
-                    if !normalized_role.is_empty() {
-                        let _ = update_user_org_role_with_request(
-                            &mut request_json,
-                            &user_id,
-                            &normalized_role,
-                        )?;
-                    }
-                }
-                if let Some(is_admin) = value_bool(record.get("grafanaAdmin")) {
-                    let _ = update_user_permissions_with_request(
-                        &mut request_json,
-                        &user_id,
-                        is_admin,
-                    )?;
-                }
-                println!("Created user {}", identity);
-                created += 1;
-            }
-            continue;
-        }
-
-        let existing = existing.unwrap();
-        if !args.replace_existing {
-            skipped += 1;
-            if is_dry_run_table_or_json {
-                dry_run_rows.push(build_access_import_dry_run_row(
-                    index + 1,
-                    &identity,
-                    "skip",
-                    "existing and --overwrite was not set.",
-                ));
-            } else {
-                println!("Skipped existing user {} ({})", identity, index + 1);
-            }
-            continue;
-        }
-
-        let user_id = {
-            let user_id = scalar_text(existing.get("userId"));
-            if user_id.is_empty() {
-                scalar_text(existing.get("id"))
-            } else {
-                user_id
-            }
-        };
-        if user_id.is_empty() {
-            return Err(message(format!(
-                "User import record {} resolved without id: {}",
-                index + 1,
-                identity
-            )));
-        }
-
-        let mut current_members = std::collections::BTreeMap::<String, (String, String)>::new();
-        let mut remove_keys: Vec<String> = Vec::new();
-        let sync_teams = args.scope == Scope::Org
-            && (!target_teams.is_empty()
-                || record
-                    .get("restoreTeamMemberships")
-                    .and_then(Value::as_bool)
-                    == Some(true));
-        if sync_teams {
-            // Only org-scoped imports reconcile team memberships because global
-            // user records do not have enough org context to remove safely.
-            for name in parse_access_identity_list(&existing["teams"]) {
-                let id = scalar_text(existing["teamIds"].get(&name));
-                current_members.insert(normalize_access_identity(&name), (name, id));
-            }
-            let desired_keys = target_teams
-                .iter()
-                .map(|value| normalize_access_identity(value))
-                .collect::<BTreeSet<_>>();
-            remove_keys = current_members
-                .keys()
-                .filter(|entry| !desired_keys.contains(*entry))
-                .cloned()
-                .collect();
-            if !args.dry_run && !remove_keys.is_empty() && !args.yes {
-                return Err(message(format!(
-                    "User import would remove team memberships for {}. Add --yes to confirm.",
-                    identity
-                )));
-            }
-        }
-
-        let existing_login = string_field(&existing, "login", "");
-        let existing_email = string_field(&existing, "email", "");
-        let existing_name = string_field(&existing, "name", "");
-        let existing_is_external = value_bool(existing.get("isExternal")).unwrap_or(false);
-        let existing_is_externally_synced =
-            value_bool(existing.get("isExternallySynced")).unwrap_or(false);
-        let existing_admin_externally_synced =
-            value_bool(existing.get("isGrafanaAdminExternallySynced")).unwrap_or(false);
-        let resolved_login = if login.is_empty() {
-            existing_login.clone()
-        } else {
-            login.clone()
-        };
-        let resolved_email = if email.is_empty() {
-            existing_email.clone()
-        } else {
-            email.clone()
-        };
-        let resolved_name = recovery::members::profile_name(record, &existing_name);
-        let profile_changed = resolved_login != existing_login
-            || resolved_email != existing_email
-            || resolved_name != existing_name;
-        let mut expected = existing.clone();
-        let check_after_write = |request: &mut F, expected: &Map<String, Value>| -> Result<()> {
-            if expected == &existing {
-                return Ok(());
-            }
-            let current = recovery::members::users(
-                &mut recovery::strict_read(request),
-                args,
-                std::slice::from_ref(record),
-            )?;
-            recovery::ensure_unchanged(Some(expected), current[0].as_ref())
-        };
-        if profile_changed {
-            // Apply profile changes before role/admin/team reconciliation so
-            // later operator output refers to the same resolved identity.
-            let profile_payload = Map::from_iter(vec![
-                ("login".to_string(), Value::String(resolved_login)),
-                ("email".to_string(), Value::String(resolved_email)),
-                ("name".to_string(), Value::String(resolved_name)),
-            ]);
-            if existing_is_external {
-                let mut block_context = UserImportBlockContext {
-                    dry_run_rows: &mut dry_run_rows,
-                    structured_output: is_dry_run_table_or_json,
-                    dry_run: args.dry_run,
-                    index: index + 1,
-                    identity: &identity,
-                };
-                let blocked = block_or_error_user_import(
-                    &mut block_context,
-                    "update-profile",
-                    "external user profile cannot be updated through Grafana user API",
-                    &existing,
-                )?;
-                if !blocked {
-                    unreachable!();
-                }
-            } else if args.dry_run {
-                if is_dry_run_table_or_json {
-                    let mut row = build_access_import_dry_run_row(
-                        index + 1,
-                        &identity,
-                        "update-profile",
-                        "would update user profile",
-                    );
-                    attach_user_target(&mut row, &existing);
-                    dry_run_rows.push(row);
-                } else {
-                    println!("Would update user {} profile", identity);
-                }
-            } else {
-                expected.extend(profile_payload.clone());
-                let _ = update_user_with_request(
-                    &mut request_json,
-                    &user_id,
-                    &Value::Object(profile_payload),
-                )?;
-            }
-        }
-
-        let desired_org_role = normalize_org_role(record.get("orgRole"));
-        let existing_org_role = match args.scope {
-            Scope::Global => {
-                let role = normalize_org_role(existing.get("orgRole"));
-                if role.is_empty() {
-                    normalize_org_role(existing.get("role"))
-                } else {
-                    role
-                }
-            }
-            Scope::Org => normalize_org_role(existing.get("role")),
-        };
-        if !desired_org_role.is_empty() && desired_org_role != existing_org_role {
-            if existing_is_externally_synced {
-                let mut block_context = UserImportBlockContext {
-                    dry_run_rows: &mut dry_run_rows,
-                    structured_output: is_dry_run_table_or_json,
-                    dry_run: args.dry_run,
-                    index: index + 1,
-                    identity: &identity,
-                };
-                let blocked = block_or_error_user_import(
-                    &mut block_context,
-                    "update-org-role",
-                    "externally synced user orgRole cannot be updated through Grafana org user API",
-                    &existing,
-                )?;
-                if !blocked {
-                    unreachable!();
-                }
-            } else if args.dry_run {
-                if is_dry_run_table_or_json {
-                    let mut row = build_access_import_dry_run_row(
-                        index + 1,
-                        &identity,
-                        "update-org-role",
-                        &format!("would update orgRole -> {desired_org_role}"),
-                    );
-                    attach_user_target(&mut row, &existing);
-                    dry_run_rows.push(row);
-                } else {
-                    println!(
-                        "Would update orgRole for user {} -> {}",
-                        identity, desired_org_role
-                    );
-                }
-            } else {
-                check_after_write(&mut request_json, &expected)?;
-                let _ = update_user_org_role_with_request(
-                    &mut request_json,
-                    &user_id,
-                    &desired_org_role,
-                )?;
-                expected.insert("orgRole".into(), Value::String(desired_org_role.clone()));
-                if expected.contains_key("role") {
-                    expected.insert("role".into(), Value::String(desired_org_role));
-                }
-            }
-        }
-
-        let desired_admin = value_bool(record.get("grafanaAdmin"));
-        let existing_admin = value_bool(existing.get("isGrafanaAdmin"))
-            .or_else(|| value_bool(existing.get("isAdmin")));
-        if desired_admin.is_some() && desired_admin != existing_admin {
-            if existing_admin_externally_synced {
-                let mut block_context = UserImportBlockContext {
-                    dry_run_rows: &mut dry_run_rows,
-                    structured_output: is_dry_run_table_or_json,
-                    dry_run: args.dry_run,
-                    index: index + 1,
-                    identity: &identity,
-                };
-                let blocked = block_or_error_user_import(
-                    &mut block_context,
-                    "update-admin",
-                    "externally synced grafanaAdmin cannot be updated through Grafana permissions API",
-                    &existing,
-                )?;
-                if !blocked {
-                    unreachable!();
-                }
-            } else if args.dry_run {
-                if is_dry_run_table_or_json {
-                    let mut row = build_access_import_dry_run_row(
-                        index + 1,
-                        &identity,
-                        "update-admin",
-                        &format!("would update grafanaAdmin -> {}", bool_label(desired_admin)),
-                    );
-                    attach_user_target(&mut row, &existing);
-                    dry_run_rows.push(row);
-                } else {
-                    println!(
-                        "Would update grafanaAdmin for user {} -> {}",
-                        identity,
-                        bool_label(desired_admin)
-                    );
-                }
-            } else {
-                check_after_write(&mut request_json, &expected)?;
-                let _ = update_user_permissions_with_request(
-                    &mut request_json,
-                    &user_id,
-                    desired_admin.unwrap_or(false),
-                )?;
-                for key in ["isAdmin", "isGrafanaAdmin", "grafanaAdmin"] {
-                    if expected.contains_key(key) {
-                        expected.insert(key.into(), Value::Bool(desired_admin.unwrap_or(false)));
-                    }
-                }
-            }
-        }
-
-        if sync_teams {
-            // Add missing memberships first, then remove stale ones once the
-            // operator has explicitly acknowledged destructive sync with `--yes`.
-            if !args.dry_run {
-                check_after_write(&mut request_json, &expected)?;
-            }
-            for target in &target_teams {
-                let key = normalize_access_identity(target);
-                if current_members.contains_key(&key) {
-                    continue;
-                }
-                let team_id = resolved_teams
-                    .get(target)
-                    .ok_or_else(|| message("Missing reviewed team ID."))?;
-                if args.dry_run {
-                    if is_dry_run_table_or_json {
-                        let mut row = build_access_import_dry_run_row(
-                            index + 1,
-                            &identity,
-                            "add-team",
-                            &format!("would add user to team {target}"),
-                        );
-                        attach_user_target(&mut row, &existing);
-                        dry_run_rows.push(row);
-                    } else {
-                        println!("Would add user {} to team {}", identity, target);
-                    }
-                } else {
-                    add_team_member_for_user_with_request(&mut request_json, team_id, &user_id)?;
-                }
-            }
-
-            for key in remove_keys {
-                let team_name = current_members
-                    .get(&key)
-                    .map(|value| value.0.clone())
-                    .unwrap_or_default();
-                let team_id = current_members
-                    .get(&key)
-                    .map(|item| item.1.clone())
-                    .unwrap_or_default();
-                if args.dry_run {
-                    if is_dry_run_table_or_json {
-                        let mut row = build_access_import_dry_run_row(
-                            index + 1,
-                            &identity,
-                            "remove-team",
-                            &format!("would remove user from team {team_name}"),
-                        );
-                        attach_user_target(&mut row, &existing);
-                        dry_run_rows.push(row);
-                    } else {
-                        println!("Would remove user {} from team {}", identity, team_name);
-                    }
-                } else if !team_id.is_empty() {
-                    remove_team_member_for_user_with_request(
-                        &mut request_json,
-                        &team_id,
-                        &user_id,
-                    )?;
-                }
-            }
-        }
-
-        updated += 1;
-        if is_dry_run_table_or_json {
-            let mut row = build_access_import_dry_run_row(
-                index + 1,
-                &identity,
-                "updated",
-                "would update user",
-            );
-            attach_user_target(&mut row, &existing);
-            dry_run_rows.push(row);
-        } else {
-            println!("Updated user {}", identity);
+impl ImportReport {
+    fn count(&mut self, action: &Action) {
+        match action {
+            Action::Skip => self.skipped += 1,
+            Action::Create { .. } => self.created += 1,
+            Action::Update { .. } => self.updated += 1,
         }
     }
 
-    if args.dry_run && is_dry_run_table_or_json {
+    fn completed(&mut self, plan: &UserPlan<'_>) {
+        self.count(&plan.action);
+        match plan.action {
+            Action::Skip => print_skip(plan),
+            Action::Create { .. } => println!("Created user {}", plan.identity),
+            Action::Update { .. } => println!("Updated user {}", plan.identity),
+        }
+    }
+}
+
+fn preview_batch(plans: &[UserPlan<'_>], structured: bool) -> ImportReport {
+    let mut report = ImportReport::default();
+    for plan in plans {
+        preview_user(plan, structured, &mut report.dry_run_rows);
+        report.count(&plan.action);
+    }
+    report
+}
+
+fn execute_batch<F>(
+    request: &mut F,
+    args: &UserImportArgs,
+    batch: &UserBatch<'_>,
+) -> Result<ImportReport>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    let mut report = ImportReport::default();
+    for plan in &batch.plans {
+        execute_user(request, args, plan, &batch.org, &batch.teams).map_err(|error| {
+                error.with_context(format!(
+                    "User import stopped at row {}. Earlier rows: created={}, updated={}, skipped={}. Check the current row for partial changes before retrying",
+                    plan.index, report.created, report.updated, report.skipped
+                ))
+            })?;
+        report.completed(plan);
+    }
+    Ok(report)
+}
+
+fn report_batch(
+    report: ImportReport,
+    args: &UserImportArgs,
+    digest: Option<String>,
+) -> Result<usize> {
+    let ImportReport {
+        created,
+        updated,
+        skipped,
+        dry_run_rows,
+    } = report;
+    let processed = created + updated + skipped;
+    if args.dry_run {
         if args.table {
             for line in format_table(
                 &["INDEX", "IDENTITY", "ACTION", "STATUS", "DETAIL"],

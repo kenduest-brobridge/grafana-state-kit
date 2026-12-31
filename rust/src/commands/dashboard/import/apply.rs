@@ -45,7 +45,7 @@ pub(super) struct ImportContext<'a> {
     pub(super) original: &'a ImportArgs,
     pub(super) source: Option<&'a std::path::Path>,
     pub(super) policy: crate::dashboard::ImportPolicy,
-    mode: crate::dashboard::import_policy::ExecutionMode,
+    mode: crate::common::ImportMode,
 }
 
 impl<'a> ImportContext<'a> {
@@ -74,7 +74,7 @@ impl<'a> ImportContext<'a> {
     }
 
     pub(super) fn is_preview(self) -> bool {
-        self.mode == crate::dashboard::import_policy::ExecutionMode::Preview
+        self.mode == crate::common::ImportMode::Preview
     }
 
     fn display_path(self, resolved: &'a std::path::Path) -> &'a std::path::Path {
@@ -112,6 +112,35 @@ fn single_file_output_preserves_the_input_path() {
     );
     let directory = ImportContext::validated(&staged, &staged, None).unwrap();
     assert_eq!(directory.display_path(&staged.input_dir), staged.input_dir);
+}
+
+#[test]
+fn unnormalized_import_requires_write_intent() {
+    use crate::dashboard::{normalize_dashboard_cli_args, DashboardCliArgs, DashboardCommand};
+    use clap::Parser;
+
+    for (flags, preview) in [
+        (vec![], true),
+        (vec!["--update-existing-only"], true),
+        (vec!["--missing-only"], true),
+        (vec!["--overwrite", "--dry-run"], true),
+        (vec!["--yes"], false),
+        (vec!["--overwrite"], false),
+    ] {
+        let raw = DashboardCliArgs::try_parse_from(
+            ["grafana-util", "import", "--input-dir", "input"]
+                .into_iter()
+                .chain(flags),
+        )
+        .unwrap();
+        for invocation in [raw.clone(), normalize_dashboard_cli_args(raw)] {
+            let DashboardCommand::Import(args) = invocation.command else {
+                panic!()
+            };
+            let context = ImportContext::validated(&args, &args, None).unwrap();
+            assert_eq!(context.into_live().is_err(), preview);
+        }
+    }
 }
 
 #[test]

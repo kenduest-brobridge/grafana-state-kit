@@ -41,11 +41,15 @@ def exercise(version, request, password, root):
         send("POST", CONTACTS, point(uid, "old"))
         (source / (uid + ".json")).write_text(json.dumps(point(uid, "wanted")))
 
+    contact_reads = []
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
 
         def forward(self):
+            if self.command == "GET" and self.path.split("?")[0] == CONTACTS:
+                contact_reads.append(len(writes))
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             status, data = request(self.command, self.path, body, self.headers["Authorization"])
             if self.command != "GET":
@@ -73,8 +77,10 @@ def exercise(version, request, password, root):
             args = ["import", source, "--overwrite"]
             denied = cli(*args)
             assert denied.returncode != 0 and "--if-match" in denied.stderr and not writes, denied.stderr
+            contact_reads.clear()
             preview = cli(*args, "--dry-run", "--json")
             assert preview.returncode == 0 and not writes, preview.stderr
+            assert contact_reads == [0], contact_reads
             saved = root / "preview.json"
             saved.write_text(preview.stdout)
             # The input can be read-only. An unwritable backup destination must stop all PUTs.
@@ -88,11 +94,13 @@ def exercise(version, request, password, root):
                 assert not writes and not list(readonly.iterdir())
             finally:
                 readonly.chmod(0o700)
+            contact_reads.clear()
             result = cli(*args, "--if-match", "@preview.json", "--backup-dir", "prior")
             source.chmod(0o700)
             print(version, "race", result.returncode, writes, addresses(), flush=True)
             assert result.returncode == 1 and "batch-b" in result.stderr, result.stderr
             assert writes == [CONTACTS + "/batch-a"]
+            assert contact_reads == [0, 0, 1], contact_reads
             assert addresses() == ["wanted", "concurrent", "old"]
             assert (root / "prior/index.json").is_file()
             hint = next(line.strip() for line in result.stderr.splitlines()

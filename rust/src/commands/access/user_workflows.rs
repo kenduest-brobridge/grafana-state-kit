@@ -21,12 +21,11 @@ use super::{
     build_auth_context, create_user_with_request, delete_global_user_with_request,
     delete_org_user_with_request, get_user_with_request, iter_global_users_with_request,
     list_org_users_with_request, list_user_teams_with_request, lookup_global_user_by_identity,
-    lookup_org_user_by_identity, request_array, request_object, request_object_list_field,
-    update_user_org_role_with_request, update_user_permissions_with_request,
-    update_user_with_request, validate_user_scope_auth, Scope, UserAddArgs, UserDeleteArgs,
-    UserDiffArgs, UserExportArgs, UserImportArgs, UserListArgs, UserModifyArgs,
-    ACCESS_EXPORT_KIND_USERS, ACCESS_EXPORT_METADATA_FILENAME, ACCESS_EXPORT_VERSION,
-    ACCESS_USER_EXPORT_FILENAME, DEFAULT_PAGE_SIZE,
+    lookup_org_user_by_identity, request_array, request_object, update_user_org_role_with_request,
+    update_user_permissions_with_request, update_user_with_request, validate_user_scope_auth,
+    Scope, UserAddArgs, UserDeleteArgs, UserDiffArgs, UserExportArgs, UserImportArgs, UserListArgs,
+    UserModifyArgs, ACCESS_EXPORT_KIND_USERS, ACCESS_EXPORT_METADATA_FILENAME,
+    ACCESS_EXPORT_VERSION, ACCESS_USER_EXPORT_FILENAME, DEFAULT_PAGE_SIZE,
 };
 
 fn user_id_json_value(user_id: &str) -> Value {

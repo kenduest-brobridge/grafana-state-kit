@@ -1,3 +1,5 @@
+use crate::common::ImportMode;
+
 use super::ImportArgs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,39 +25,18 @@ impl ImportPolicy {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum ExecutionMode {
-    Preview,
-    Apply,
-}
-
-impl ExecutionMode {
-    fn from_cli(dry_run: bool, yes: bool, overwrite: bool) -> Self {
-        if dry_run || !(yes || overwrite) {
-            Self::Preview
-        } else {
-            Self::Apply
-        }
-    }
-}
-
 impl ImportArgs {
-    // Only normalize CLI input. Internal replay and authoring callers set the mode directly.
+    // Preserve the normalized CLI flag for callers that inspect the parsed command.
     pub(super) fn normalize_execution(&mut self) {
-        self.dry_run = ExecutionMode::from_cli(self.dry_run, self.yes, self.replace_existing)
-            == ExecutionMode::Preview;
+        self.dry_run = self.is_preview();
     }
 
     pub(super) fn is_preview(&self) -> bool {
-        self.execution_mode() == ExecutionMode::Preview
+        self.execution_mode() == ImportMode::Preview
     }
 
-    pub(super) fn execution_mode(&self) -> ExecutionMode {
-        if self.dry_run {
-            ExecutionMode::Preview
-        } else {
-            ExecutionMode::Apply
-        }
+    pub(super) fn execution_mode(&self) -> ImportMode {
+        ImportMode::from_cli(self.dry_run, self.yes, self.replace_existing)
     }
 
     // Conflicting raw flags are rejected by validate_import_common_args.
@@ -69,19 +50,5 @@ impl ImportArgs {
         } else {
             ImportPolicy::CreateOnly
         }
-    }
-}
-
-#[test]
-fn explicit_preview_always_wins_and_only_overwrite_implies_apply() {
-    use ExecutionMode::{Apply, Preview};
-    for (yes, overwrite, expected) in [
-        (false, false, Preview),
-        (true, false, Apply),
-        (false, true, Apply),
-        (true, true, Apply),
-    ] {
-        assert_eq!(ExecutionMode::from_cli(false, yes, overwrite), expected);
-        assert_eq!(ExecutionMode::from_cli(true, yes, overwrite), Preview);
     }
 }

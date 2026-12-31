@@ -485,6 +485,30 @@ pub(crate) fn validate_matching_export_org_with_client(
     Ok(())
 }
 
+#[test]
+fn unnormalized_import_never_creates_an_org_without_write_intent() {
+    let mut args = crate::dashboard::dashboard_rust_tests::make_import_args("input".into());
+    args.use_export_org = true;
+    args.create_missing_orgs = true;
+    args.dry_run = false;
+    args.yes = false;
+    let plan = resolve_target_org_plan_for_export_scope_with_request(
+        &mut |method, path, _, _| {
+            assert_eq!((method, path), (Method::GET, "/api/orgs"));
+            Ok(Some(serde_json::json!([])))
+        },
+        &mut ImportLookupCache::default(),
+        &args,
+        &ExportOrgImportScope {
+            source_org_id: 2,
+            source_org_name: "Two".into(),
+            input_dir: args.input_dir.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.org_action, "would-create");
+}
+
 pub(crate) fn resolve_target_org_plan_for_export_scope_with_request<F>(
     request_json: &mut F,
     cache: &mut ImportLookupCache,
@@ -507,7 +531,7 @@ where
             });
         }
     }
-    if args.dry_run && !args.create_missing_orgs {
+    if args.is_preview() && !args.create_missing_orgs {
         return Ok(ExportOrgTargetPlan {
             source_org_id: scope.source_org_id,
             source_org_name: scope.source_org_name.clone(),
@@ -528,7 +552,7 @@ where
             scope.source_org_id
         )));
     }
-    if args.dry_run {
+    if args.is_preview() {
         return Ok(ExportOrgTargetPlan {
             source_org_id: scope.source_org_id,
             source_org_name: scope.source_org_name.clone(),

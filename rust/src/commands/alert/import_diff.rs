@@ -164,7 +164,7 @@ fn prepare_import_payload_for_target(
 mod guard;
 #[path = "missing_routes.rs"]
 mod missing_routes;
-use guard::ImportMode;
+use guard::AlertImportPolicy;
 
 fn alert_preview(args: &AlertCliArgs, verb: &str, dir: &std::path::Path) -> Option<String> {
     let path = safe_shell_quote(dir.canonicalize().ok()?.to_str()?)?;
@@ -384,16 +384,14 @@ fn import_resource_document(
 
 #[test]
 fn migration_checks_unbundled_empty_receiver_before_import() {
-    let no_contact = || Ok(Vec::new());
+    let no_contact = || Ok(&[][..]);
     assert!(check_empty_receiver("grafana-default-email", no_contact)
         .unwrap_err()
         .to_string()
         .contains("raw/rules"));
     check_empty_receiver("empty", || unreachable!()).unwrap();
-    check_empty_receiver("other", || {
-        Ok(vec![json!({"name":"empty"}).as_object().unwrap().clone()])
-    })
-    .unwrap();
+    let contacts = [json!({"name":"empty"}).as_object().unwrap().clone()];
+    check_empty_receiver("other", || Ok(&contacts)).unwrap();
     let denied = check_empty_receiver("other", || {
         Err(crate::common::api_response(403, "contacts", "denied"))
     })
@@ -402,9 +400,9 @@ fn migration_checks_unbundled_empty_receiver_before_import() {
 }
 
 // Some Grafana versions export an implicit "empty" receiver which older targets reject.
-fn check_empty_receiver(
+fn check_empty_receiver<'a>(
     current: &str,
-    contacts: impl FnOnce() -> Result<Vec<Map<String, Value>>>,
+    contacts: impl FnOnce() -> Result<&'a [Map<String, Value>]>,
 ) -> Result<()> {
     if current == "empty"
         || contacts()?
@@ -443,20 +441,18 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     }
     let context = build_auth_context(args)?;
     let client = GrafanaAlertClient::new(&context)?;
-    let mode = ImportMode::from_args(args);
-    let restore = mode == ImportMode::Restore;
+    let mode = AlertImportPolicy::from_args(args);
+    let restore = mode == AlertImportPolicy::Restore;
     let mut rows = Vec::with_capacity(inputs.len());
     let mut blocked = std::collections::BTreeMap::new();
-    let mut preview = args
-        .dry_run
-        .then(crate::alert::live::RulePreviewIndex::default);
+    let mut planning = guard::PlanningIndex::new(args.dry_run);
     for (path, document, kind, key, payload) in inputs {
         let live = if !restore
             && kind == CONTACT_POINT_KIND
             && payload.get("uid").and_then(Value::as_str) == Some("")
         {
-            let contacts = client.list_contact_points()?;
-            let current = guard::check_unaddressable_contact(&contacts, &payload)?;
+            let contacts = planning.contact_inventory(|| client.list_contact_points())?;
+            let current = guard::check_unaddressable_contact(contacts, &payload)?;
             if !args.missing_only {
                 eprintln!(
                     "Skipping unchanged contact point with empty UID: {}",
@@ -466,7 +462,7 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
             }
             Some(current.clone())
         } else {
-            guard::read_live(&client, &kind, &key, preview.as_mut())?
+            guard::read_live(&client, &kind, &key, Some(&mut planning))?
         };
         if args.missing_only && live.is_none() {
             if let Err(error) = guard::require_create_only_route(&kind, &key) {
@@ -510,9 +506,12 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
                 .as_ref()
                 .and_then(|live| live["receiver"].as_str())
                 .unwrap_or_default();
-            check_empty_receiver(current, || client.list_contact_points())?;
+            check_empty_receiver(current, || {
+                planning.contact_inventory(|| client.list_contact_points())
+            })?;
         }
     }
+    drop(planning);
     let (fingerprint, org) = if args.replace_existing {
         let org = client.current_org_id()?;
         (
@@ -577,7 +576,7 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
                 mode.action(false),
                 mode.action(true)
             );
-            if mode == ImportMode::Create && existing > 0 {
+            if mode == AlertImportPolicy::Create && existing > 0 {
                 println!("Preview again with --missing-only to skip existing resources or --overwrite --dry-run to update them.");
             } else if fingerprint.is_none() && missing > 0 {
                 println!("To write, repeat with --yes.");

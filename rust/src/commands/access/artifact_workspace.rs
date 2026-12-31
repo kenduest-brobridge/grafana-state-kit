@@ -2,14 +2,8 @@
 
 use std::path::PathBuf;
 
-use crate::artifact_workspace::{
-    lane_root_path, profile_scope_name, profile_scope_path, record_latest_run, resolve_run_id,
-    run_root_path, ArtifactLane, RunSelector,
-};
+use crate::artifact_workspace::{lane_root_path, resolve_artifact_run, ArtifactLane, RunSelector};
 use crate::common::Result;
-use crate::profile_config::{
-    load_profile_config_file, resolve_artifact_root_path, resolve_profile_config_path,
-};
 
 use super::cli_defs::{AccessArtifactRunMode, AccessPlanResource};
 
@@ -28,30 +22,17 @@ pub(crate) fn access_run_selector(
     }
 }
 
-fn access_artifact_root(profile: Option<&str>) -> Result<(PathBuf, String)> {
-    let config_path = resolve_profile_config_path();
-    let config = if config_path.exists() {
-        Some(load_profile_config_file(&config_path)?)
-    } else {
-        None
-    };
-    let artifact_root = resolve_artifact_root_path(config.as_ref(), &config_path);
-    let profile_name = profile_scope_name(profile).to_string();
-    Ok((profile_scope_path(&artifact_root, profile), profile_name))
-}
-
 pub(crate) fn access_lane_path(
     profile: Option<&str>,
     selector: RunSelector,
     lane: ArtifactLane,
     update_latest: bool,
 ) -> Result<PathBuf> {
-    let (scope_root, profile_name) = access_artifact_root(profile)?;
-    let run_id = resolve_run_id(&scope_root, &selector)?;
+    let run = resolve_artifact_run(profile, &selector)?;
     if update_latest {
-        record_latest_run(&scope_root, &profile_name, &run_id)?;
+        run.record_latest()?;
     }
-    Ok(lane_root_path(&run_root_path(&scope_root, &run_id), lane))
+    Ok(lane_root_path(&run.run_root, lane))
 }
 
 pub(crate) fn access_run_root(
@@ -59,12 +40,11 @@ pub(crate) fn access_run_root(
     selector: RunSelector,
     update_latest: bool,
 ) -> Result<PathBuf> {
-    let (scope_root, profile_name) = access_artifact_root(profile)?;
-    let run_id = resolve_run_id(&scope_root, &selector)?;
+    let run = resolve_artifact_run(profile, &selector)?;
     if update_latest {
-        record_latest_run(&scope_root, &profile_name, &run_id)?;
+        run.record_latest()?;
     }
-    Ok(run_root_path(&scope_root, &run_id).join("access"))
+    Ok(run.run_root.join("access"))
 }
 
 pub(crate) fn lane_for_plan_resource(resource: &AccessPlanResource) -> Option<ArtifactLane> {

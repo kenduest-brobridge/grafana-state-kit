@@ -7,7 +7,7 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub use crate::project_status::{
     ProjectDomainStatus as OverviewProjectStatusDomain, ProjectStatus as OverviewProjectStatus,
@@ -18,12 +18,23 @@ pub use crate::project_status::{
     ProjectStatusRankedFinding as OverviewProjectStatusRankedFinding,
 };
 
-use crate::access::{
-    ACCESS_EXPORT_KIND_ORGS, ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS, ACCESS_EXPORT_KIND_TEAMS,
-    ACCESS_EXPORT_KIND_USERS,
-};
 use crate::common::{render_json_value, set_json_color_choice, CliColorChoice, Result};
+use crate::project_status::StagedInputs;
 use crate::project_status_command::run_project_status_live;
+pub use crate::project_status_staged::staged_artifacts::{
+    StagedArtifact as OverviewArtifact, StagedInputField as OverviewInputField,
+    ARTIFACT_ACCESS_ORG_EXPORT_KIND as OVERVIEW_ARTIFACT_ACCESS_ORG_EXPORT_KIND,
+    ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND as OVERVIEW_ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND,
+    ARTIFACT_ACCESS_TEAM_EXPORT_KIND as OVERVIEW_ARTIFACT_ACCESS_TEAM_EXPORT_KIND,
+    ARTIFACT_ACCESS_USER_EXPORT_KIND as OVERVIEW_ARTIFACT_ACCESS_USER_EXPORT_KIND,
+    ARTIFACT_ALERT_EXPORT_KIND as OVERVIEW_ARTIFACT_ALERT_EXPORT_KIND,
+    ARTIFACT_BUNDLE_PREFLIGHT_KIND as OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND,
+    ARTIFACT_DASHBOARD_EXPORT_KIND as OVERVIEW_ARTIFACT_DASHBOARD_EXPORT_KIND,
+    ARTIFACT_DATASOURCE_EXPORT_KIND as OVERVIEW_ARTIFACT_DATASOURCE_EXPORT_KIND,
+    ARTIFACT_PROMOTION_PREFLIGHT_KIND as OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND,
+    ARTIFACT_SYNC_SUMMARY_KIND as OVERVIEW_ARTIFACT_SYNC_SUMMARY_KIND,
+    DATASOURCE_EXPORT_METADATA_FILENAME, STAGED_SCHEMA_VERSION as OVERVIEW_SCHEMA_VERSION,
+};
 use crate::tabular_output::{print_lines, render_summary_csv, render_summary_table, render_yaml};
 
 pub use crate::project_status_command::{
@@ -34,9 +45,6 @@ pub use crate::project_status_command::{
 #[cfg(feature = "tui")]
 #[path = "tui.rs"]
 mod overview_tui;
-
-#[path = "artifacts.rs"]
-mod overview_artifacts;
 
 #[path = "kind.rs"]
 mod overview_kind;
@@ -50,26 +58,10 @@ mod overview_section_rows;
 #[path = "sections.rs"]
 mod overview_sections;
 
-#[path = "support.rs"]
-mod overview_support;
-
 #[path = "document.rs"]
 mod overview_document;
 
 pub const OVERVIEW_KIND: &str = "grafana-utils-overview";
-pub const OVERVIEW_SCHEMA_VERSION: i64 = 1;
-pub const OVERVIEW_ARTIFACT_DASHBOARD_EXPORT_KIND: &str = "dashboard-export";
-pub const OVERVIEW_ARTIFACT_DATASOURCE_EXPORT_KIND: &str = "datasource-export";
-pub const OVERVIEW_ARTIFACT_ALERT_EXPORT_KIND: &str = "alert-export";
-pub const OVERVIEW_ARTIFACT_ACCESS_USER_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_USERS;
-pub const OVERVIEW_ARTIFACT_ACCESS_TEAM_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_TEAMS;
-pub const OVERVIEW_ARTIFACT_ACCESS_ORG_EXPORT_KIND: &str = ACCESS_EXPORT_KIND_ORGS;
-pub const OVERVIEW_ARTIFACT_ACCESS_SERVICE_ACCOUNT_EXPORT_KIND: &str =
-    ACCESS_EXPORT_KIND_SERVICE_ACCOUNTS;
-pub const OVERVIEW_ARTIFACT_SYNC_SUMMARY_KIND: &str = "sync-summary";
-pub const OVERVIEW_ARTIFACT_BUNDLE_PREFLIGHT_KIND: &str = "bundle-preflight";
-pub const OVERVIEW_ARTIFACT_PROMOTION_PREFLIGHT_KIND: &str = "promotion-preflight";
-pub const DATASOURCE_EXPORT_METADATA_FILENAME: &str = "export-metadata.json";
 pub(crate) const OVERVIEW_HELP_TEXT: &str = "Examples:\n\n  Summarize staged exports as a summary table from raw dashboard artifacts:\n    grafana-util status overview --dashboard-export-dir ./dashboards/raw --alert-export-dir ./alerts --desired-file ./desired.json --output-format table\n\n  Summarize staged exports from dashboard provisioning artifacts:\n    grafana-util status overview --dashboard-provisioning-dir ./dashboards/provisioning --alert-export-dir ./alerts --output-format csv\n\n  Summarize datasource provisioning YAML instead of datasources.json:\n    grafana-util status overview --datasource-provisioning-file ./datasources/provisioning/datasources.yaml --output-format yaml\n\n  Summarize bundle and promotion context as text:\n    grafana-util status overview --source-bundle ./sync-source-bundle.json --target-inventory ./target-inventory.json --availability-file ./availability.json --mapping-file ./mapping.json --output-format text\n\n  Open the live overview through the shared status surface:\n    grafana-util status overview live --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-format interactive";
 pub(crate) const OVERVIEW_LIVE_HELP_TEXT: &str = "Examples:\n\n  Render the live overview as YAML:\n    grafana-util status overview live --url http://localhost:3000 --token \"$GRAFANA_API_TOKEN\" --output-format yaml\n\n  Open the live overview in the interactive workbench:\n    grafana-util status overview live --url http://localhost:3000 --basic-user admin --basic-password admin --output-format interactive";
 
@@ -219,24 +211,6 @@ pub enum OverviewCommand {
     Live(OverviewLiveArgs),
 }
 
-/// Stable input field used by overview artifact entries.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OverviewInputField {
-    pub name: String,
-    pub value: String,
-}
-
-/// Stable overview artifact entry.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OverviewArtifact {
-    pub kind: String,
-    pub title: String,
-    pub inputs: Vec<OverviewInputField>,
-    pub document: Value,
-}
-
 /// Stable overview section fact used by the TUI summary cards.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -311,24 +285,37 @@ pub struct OverviewDocument {
     pub sections: Vec<OverviewSection>,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
+impl From<&OverviewArgs> for StagedInputs {
+    fn from(args: &OverviewArgs) -> Self {
+        Self {
+            dashboard_export_dir: args.dashboard_export_dir.clone(),
+            dashboard_provisioning_dir: args.dashboard_provisioning_dir.clone(),
+            datasource_export_dir: args.datasource_export_dir.clone(),
+            datasource_provisioning_file: args.datasource_provisioning_file.clone(),
+            access_user_export_dir: args.access_user_export_dir.clone(),
+            access_team_export_dir: args.access_team_export_dir.clone(),
+            access_org_export_dir: args.access_org_export_dir.clone(),
+            access_service_account_export_dir: args.access_service_account_export_dir.clone(),
+            desired_file: args.desired_file.clone(),
+            source_bundle: args.source_bundle.clone(),
+            target_inventory: args.target_inventory.clone(),
+            alert_export_dir: args.alert_export_dir.clone(),
+            availability_file: args.availability_file.clone(),
+            mapping_file: args.mapping_file.clone(),
+            datasource_export_file: None,
+        }
+    }
+}
+
 pub(crate) fn build_overview_artifacts(args: &OverviewArgs) -> Result<Vec<OverviewArtifact>> {
-    overview_artifacts::build_overview_artifacts(args)
+    build_staged_artifacts(&StagedInputs::from(args))
 }
 
-#[derive(Default)]
-pub(crate) struct OverviewInputOverrides<'a> {
-    pub(crate) datasource_export_file: Option<&'a Path>,
-    pub(crate) availability: Option<&'a Value>,
-    pub(crate) extra_artifacts: &'a [OverviewArtifact],
-}
-
-pub(crate) fn build_overview_artifacts_with_inputs(
-    args: &OverviewArgs,
-    inputs: &OverviewInputOverrides<'_>,
-) -> Result<Vec<OverviewArtifact>> {
-    overview_artifacts::build_overview_artifacts_with_inputs(args, inputs)
-}
+pub(crate) use crate::project_status_staged::staged_artifacts::{
+    build_staged_artifacts,
+    build_staged_artifacts_with_inputs as build_overview_artifacts_with_inputs,
+    StagedInputOverrides as OverviewInputOverrides,
+};
 
 pub fn build_overview_document(artifacts: Vec<OverviewArtifact>) -> Result<OverviewDocument> {
     overview_document::build_overview_document(artifacts)
@@ -446,7 +433,7 @@ pub(crate) fn build_overview_summary_rows(
 
 /// Build the stable overview document without rendering it.
 pub fn execute_overview(args: &OverviewArgs) -> Result<OverviewDocument> {
-    let artifacts = overview_artifacts::build_overview_artifacts(args)?;
+    let artifacts = build_overview_artifacts(args)?;
     build_overview_document(artifacts)
 }
 

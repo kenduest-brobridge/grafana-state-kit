@@ -1,5 +1,5 @@
 use crate::common::Result;
-use crate::grafana_api::{AuthInputs, GrafanaConnection};
+use crate::connection::{resolve_profile_connection, AuthPrompts};
 use crate::profile_config::ConnectionMergeInput;
 
 use super::super::DEFAULT_TIMEOUT;
@@ -19,7 +19,7 @@ pub struct AlertAuthContext {
 /// Args: see function signature.
 /// Returns: see implementation.
 pub fn build_auth_context(args: &AlertCliArgs) -> Result<AlertAuthContext> {
-    let connection = GrafanaConnection::resolve(
+    let connection = resolve_profile_connection(
         args.profile.as_deref(),
         ConnectionMergeInput {
             url: &args.url,
@@ -34,10 +34,7 @@ pub fn build_auth_context(args: &AlertCliArgs) -> Result<AlertAuthContext> {
             insecure: false,
             ca_cert: None,
         },
-        AuthInputs {
-            api_token: args.api_token.as_deref(),
-            username: args.username.as_deref(),
-            password: args.password.as_deref(),
+        AuthPrompts {
             prompt_password: args.prompt_password,
             prompt_token: args.prompt_token,
         },

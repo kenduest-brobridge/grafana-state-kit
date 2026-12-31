@@ -16,6 +16,11 @@
 pub(crate) use crate::common::write_json_file;
 pub use crate::connection::CommonCliArgs;
 
+pub(crate) mod project_status {
+    pub(crate) mod live;
+    pub(crate) mod staged;
+}
+
 #[path = "browse/mod.rs"]
 mod datasource_browse;
 #[cfg(feature = "tui")]

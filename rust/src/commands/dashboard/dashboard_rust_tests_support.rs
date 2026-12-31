@@ -151,7 +151,8 @@ pub(in crate::dashboard) fn make_import_args(input_dir: PathBuf) -> ImportArgs {
         import_message: "sync dashboards".to_string(),
         map_datasource: Vec::new(),
         interactive: false,
-        yes: false,
+        // Live test cases opt in by clearing dry_run. Raw CLI defaults are tested separately.
+        yes: true,
         dry_run: true,
         table: false,
         json: false,

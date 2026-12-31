@@ -6,11 +6,11 @@
 use reqwest::Method;
 use serde_json::{Map, Value};
 
-use crate::common::{string_field, Result};
+use crate::common::{message, string_field, Result};
 
-use crate::access::render::{render_objects_json, scalar_text};
+use crate::access::render::render_objects_json;
 use crate::access::team_runtime::{
-    add_or_remove_member, create_team_with_request, get_team_with_request,
+    add_or_remove_member, checked_team_id, create_team_with_request, get_team_with_request,
     list_team_members_with_request, lookup_team_by_name, team_member_identity,
     team_member_is_admin, team_modify_result, team_modify_summary_line,
     update_team_members_with_request, validate_team_modify_args,
@@ -31,7 +31,7 @@ where
     } else {
         lookup_team_by_name(&mut request_json, args.name.as_deref().unwrap_or(""))?
     };
-    let team_id = scalar_text(team.get("id"));
+    let team_id = checked_team_id(&team)?;
     let team_name = string_field(&team, "name", "");
     let mut added_members = Vec::new();
     let mut removed_members = Vec::new();
@@ -120,15 +120,13 @@ where
         payload.insert("email".to_string(), Value::String(email.clone()));
     }
     let created = create_team_with_request(&mut request_json, &Value::Object(payload))?;
-    let team_id = {
-        let team_id = scalar_text(created.get("teamId"));
-        if team_id.is_empty() {
-            scalar_text(created.get("id"))
-        } else {
-            team_id
-        }
-    };
+    let team_id = checked_team_id(&created)?;
     let team = get_team_with_request(&mut request_json, &team_id)?;
+    if string_field(&team, "name", "") != args.name {
+        return Err(message(
+            "Created team name changed. Check the live team before retrying.",
+        ));
+    }
     if args.members.is_empty() && args.admins.is_empty() {
         let result = team_modify_result(
             &team_id,

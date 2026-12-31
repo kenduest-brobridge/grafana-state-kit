@@ -11,7 +11,8 @@ use rpassword::prompt_password;
 use std::path::PathBuf;
 
 use crate::common::{set_json_color_choice, GrafanaCliError, Result};
-use crate::grafana_api::{AuthInputs, GrafanaApiClient, GrafanaConnection};
+use crate::connection::{resolve_profile_connection, AuthPrompts};
+use crate::grafana_api::{GrafanaApiClient, GrafanaConnection};
 use crate::http::JsonHttpClient;
 use crate::profile_config::ConnectionMergeInput;
 
@@ -255,7 +256,7 @@ pub fn build_http_client_no_org_id(common: &super::CommonCliArgsNoOrgId) -> Resu
 }
 
 fn build_connection(common: &super::CommonCliArgs) -> Result<GrafanaConnection> {
-    GrafanaConnection::resolve(
+    resolve_profile_connection(
         common.profile.as_deref(),
         ConnectionMergeInput {
             url: &common.url,
@@ -270,10 +271,7 @@ fn build_connection(common: &super::CommonCliArgs) -> Result<GrafanaConnection> 
             insecure: common.insecure,
             ca_cert: common.ca_cert.as_deref(),
         },
-        AuthInputs {
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
+        AuthPrompts {
             prompt_password: common.prompt_password,
             prompt_token: common.prompt_token,
         },
@@ -282,7 +280,7 @@ fn build_connection(common: &super::CommonCliArgs) -> Result<GrafanaConnection> 
 }
 
 fn build_connection_no_org_id(common: &super::CommonCliArgsNoOrgId) -> Result<GrafanaConnection> {
-    GrafanaConnection::resolve(
+    resolve_profile_connection(
         common.profile.as_deref(),
         ConnectionMergeInput {
             url: &common.url,
@@ -297,10 +295,7 @@ fn build_connection_no_org_id(common: &super::CommonCliArgsNoOrgId) -> Result<Gr
             insecure: common.insecure,
             ca_cert: common.ca_cert.as_deref(),
         },
-        AuthInputs {
-            api_token: common.api_token.as_deref(),
-            username: common.username.as_deref(),
-            password: common.password.as_deref(),
+        AuthPrompts {
             prompt_password: common.prompt_password,
             prompt_token: common.prompt_token,
         },

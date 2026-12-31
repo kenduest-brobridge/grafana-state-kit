@@ -28,7 +28,6 @@ pub mod bundle_preflight;
 mod bundle_preflight_assessments;
 pub mod cli;
 mod cli_args;
-mod discovery_model;
 mod dispatch;
 mod help_texts;
 mod input_normalization;
@@ -63,9 +62,6 @@ pub(crate) use self::audit_tui::run_sync_audit_interactive;
 pub(crate) use self::bundle_preflight::{
     build_sync_bundle_preflight_document, render_sync_bundle_preflight_text,
 };
-pub(crate) use self::discovery_model::{
-    render_discovery_summary_from_value, ChangeDiscoveryDocument, DiscoveryInputKind,
-};
 pub(crate) use self::preflight::{build_sync_preflight_document, render_sync_preflight_text};
 pub(crate) use self::project_status::{build_sync_domain_status, SyncDomainStatusInputs};
 pub(crate) use self::project_status_promotion::build_promotion_domain_status;
@@ -80,6 +76,9 @@ pub(crate) use self::workbench::{
 pub(crate) use self::workspace_discovery::discover_change_staged_inputs;
 pub(crate) use crate::alert_sync::assess_alert_sync_specs;
 pub(crate) use crate::common::{message, Result};
+pub(crate) use crate::project_status::discovery_model::{
+    render_discovery_summary_from_value, ChangeDiscoveryDocument, DiscoveryInputKind,
+};
 pub const DEFAULT_REVIEW_TOKEN: &str = "reviewed-workspace-plan";
 pub(crate) use bundle_inputs::{
     build_alert_sync_specs, load_alerting_bundle_section, load_dashboard_bundle_sections,
@@ -119,7 +118,7 @@ pub(crate) use staged_documents::{
 pub use self::cli_args::*;
 pub use self::dispatch::{execute_sync_command, run_sync_cli};
 pub use self::output::SyncCommandOutput;
-pub(crate) use crate::dashboard::CommonCliArgs;
+pub(crate) use crate::connection::CommonCliArgs;
 pub use staged_documents::{
     render_alert_sync_assessment_text, render_sync_apply_intent_text, render_sync_plan_text,
     render_sync_summary_text,

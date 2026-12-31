@@ -11,16 +11,16 @@ use crate::dashboard::{
     build_live_dashboard_domain_status_from_inputs, build_live_dashboard_read_failed_domain_status,
     LiveDashboardProjectStatusInputs, DEFAULT_PAGE_SIZE,
 };
-use crate::datasource_live_project_status::{
+use crate::datasource::project_status::live::{
     build_datasource_live_project_status_from_inputs,
     build_live_datasource_read_failed_domain_status, LiveDatasourceProjectStatusInputs,
 };
 use crate::grafana_api::{DashboardResourceClient, DatasourceResourceClient};
 use crate::http::JsonHttpClient;
+use crate::project_status::freshness::ProjectStatusFreshnessSample;
 use crate::project_status::ProjectDomainStatus;
-use crate::project_status_freshness::ProjectStatusFreshnessSample;
+use crate::project_status_command::support::project_status_live;
 use crate::project_status_model::StatusProducer;
-use crate::project_status_support::project_status_live;
 use crate::sync::{
     build_live_promotion_domain_status_transport, build_live_promotion_project_status,
     build_live_sync_domain_status, build_live_sync_domain_status_transport,

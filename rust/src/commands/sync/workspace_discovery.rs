@@ -11,11 +11,11 @@ use serde_json::Value;
 #[path = "workspace_discovery_rules.rs"]
 mod workspace_discovery_rules;
 
-use super::discovery_model::{
+use super::{SyncCommandOutput, SyncOutputFormat};
+use crate::project_status::discovery_model::{
     render_discovery_provenance_line, render_discovery_summary_line, ChangeDiscoveryDocument,
     DiscoveryInput, DiscoveryInputKind,
 };
-use super::{SyncCommandOutput, SyncOutputFormat};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct DiscoveredChangeInputs {

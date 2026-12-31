@@ -724,5 +724,7 @@ fn finding_search_text(finding: &ProjectStatusFinding) -> String {
 }
 
 #[cfg(test)]
+mod handoff_tests;
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

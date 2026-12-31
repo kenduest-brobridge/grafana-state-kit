@@ -1,9 +1,9 @@
 use crate::alert::AlertGroupCommand;
+use crate::cli::completion::CompletionShell;
 use crate::cli::{
     parse_cli_from, CliArgs, ConfigCommand, DashboardConvertCommand, DashboardRootCommand,
     ExportAccessCommand, ExportCommand, StatusCommand, UnifiedCommand,
 };
-use crate::cli_completion::CompletionShell;
 use crate::dashboard::{
     parse_cli_from as parse_dashboard_cli_from, DashboardCliArgs, DashboardCommand,
     DashboardResourceFormat, SimpleOutputFormat,

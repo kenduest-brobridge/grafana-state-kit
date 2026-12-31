@@ -17,7 +17,17 @@ use super::user_workflows::load_access_import_records;
 use super::{build_auth_context, request_array, Scope, UserListArgs, DEFAULT_PAGE_SIZE};
 use crate::access::ACCESS_EXPORT_KIND_USERS;
 
-pub(crate) fn list_org_users_with_request<F>(mut request_json: F) -> Result<Vec<Map<String, Value>>>
+pub(crate) fn list_org_users_with_request<F>(request_json: F) -> Result<Vec<Map<String, Value>>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
+    query_org_users(request_json, None)
+}
+
+pub(in crate::access) fn query_org_users<F>(
+    mut request_json: F,
+    query: Option<&str>,
+) -> Result<Vec<Map<String, Value>>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
@@ -25,24 +35,38 @@ where
         &mut request_json,
         Method::GET,
         "/api/org/users",
-        &[],
+        query.map(|q| ("query".into(), q.to_owned())).as_slice(),
         None,
         "Unexpected org user list response from Grafana.",
     )
 }
 
 pub(crate) fn iter_global_users_with_request<F>(
-    mut request_json: F,
+    request_json: F,
     page_size: usize,
 ) -> Result<Vec<Map<String, Value>>>
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
+    query_global_users(request_json, page_size, None)
+}
+
+pub(in crate::access) fn query_global_users<F>(
+    mut request_json: F,
+    page_size: usize,
+    query: Option<&str>,
+) -> Result<Vec<Map<String, Value>>>
+where
+    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
+{
     crate::grafana_api::collect_access_pages(page_size, |page| {
-        let params = [
+        let mut params = vec![
             ("page".into(), page.to_string()),
             ("perpage".into(), page_size.to_string()),
         ];
+        if let Some(q) = query {
+            params.push(("query".into(), q.to_owned()));
+        }
         request_array(
             &mut request_json,
             Method::GET,

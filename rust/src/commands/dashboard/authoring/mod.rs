@@ -11,7 +11,6 @@ use std::thread;
 use std::time::Duration;
 
 use crate::common::{message, render_json_value, string_field, value_as_object, Result};
-use crate::http::JsonHttpClient;
 use crate::tabular_output::{render_summary_csv, render_summary_table, render_yaml};
 
 mod input;
@@ -27,12 +26,10 @@ pub(crate) use input::{
     watch_start_message,
 };
 
-#[cfg(test)]
-use super::fetch_dashboard_with_request;
 use super::validate::validate_dashboard_import_document;
 use super::{
-    extract_dashboard_object, fetch_dashboard, load_json_file, write_dashboard,
-    write_json_document, CloneLiveArgs, GetArgs, ImportArgs, PatchFileArgs, PublishArgs,
+    extract_dashboard_object, load_json_file, write_dashboard, write_json_document, CloneLiveArgs,
+    GetArgs, ImportArgs, PatchFileArgs, PublishArgs,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -445,10 +442,19 @@ pub(crate) fn publish_dashboard_with_request<F>(
 where
     F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
 {
-    publish_dashboard_once_with_request(&mut request_json, args)
+    if args.watch {
+        watch_publish_dashboard(args, || {
+            publish_dashboard_once_with_request(&mut request_json, args)
+        })
+    } else {
+        publish_dashboard_once_with_request(&mut request_json, args)
+    }
 }
 
-fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishArgs) -> Result<()> {
+fn watch_publish_dashboard(
+    args: &PublishArgs,
+    mut publish: impl FnMut() -> Result<()>,
+) -> Result<()> {
     validate_publish_args(args)?;
     let input_path = &args.input;
     let (event_tx, event_rx) = mpsc::channel();
@@ -478,10 +484,7 @@ fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishAr
 
     let mut last_seen = current_file_watch_fingerprint(input_path)?;
     eprintln!("{}", watch_start_message(input_path));
-    if let Err(error) = publish_dashboard_once_with_request(
-        &mut |method, path, params, payload| client.request_json(method, path, params, payload),
-        args,
-    ) {
+    if let Err(error) = publish() {
         eprintln!("Initial publish failed: {error}");
     }
     loop {
@@ -532,12 +535,7 @@ fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishAr
         };
 
         match stabilized {
-            Some(_) => match publish_dashboard_once_with_request(
-                &mut |method, path, params, payload| {
-                    client.request_json(method, path, params, payload)
-                },
-                args,
-            ) {
+            Some(_) => match publish() {
                 Ok(()) => eprintln!("Re-ran dashboard publish for {}.", input_path.display()),
                 Err(error) => eprintln!(
                     "Dashboard publish failed for {}: {error}",
@@ -553,24 +551,6 @@ fn watch_publish_dashboard_with_client(client: &JsonHttpClient, args: &PublishAr
     }
 }
 
-pub(crate) fn publish_dashboard_with_client(
-    client: &JsonHttpClient,
-    args: &PublishArgs,
-) -> Result<()> {
-    let mut scoped = args.clone();
-    scoped.common.url = client.base_url().to_owned();
-    let args = &scoped;
-    if args.watch {
-        watch_publish_dashboard_with_client(client, args)
-    } else {
-        publish_dashboard_with_request(
-            |method, path, params, payload| client.request_json(method, path, params, payload),
-            args,
-        )?;
-        Ok(())
-    }
-}
-
 pub(crate) fn build_live_dashboard_authoring_document(
     payload: &Value,
     title_override: Option<&str>,
@@ -580,28 +560,8 @@ pub(crate) fn build_live_dashboard_authoring_document(
     build_authoring_document(payload, title_override, uid_override, folder_uid_override)
 }
 
-#[cfg(test)]
-pub(crate) fn build_live_dashboard_authoring_document_with_request<F>(
-    mut request_json: F,
-    uid: &str,
-    title_override: Option<&str>,
-    uid_override: Option<&str>,
-    folder_uid_override: Option<&str>,
-) -> Result<Value>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    let payload = fetch_dashboard_with_request(&mut request_json, uid)?;
-    build_live_dashboard_authoring_document(
-        &payload,
-        title_override,
-        uid_override,
-        folder_uid_override,
-    )
-}
-
-pub(crate) fn get_live_dashboard_to_file_with_client(
-    client: &JsonHttpClient,
+pub(super) fn get_live_dashboard_to_file(
+    fetch: impl FnOnce(&str) -> Result<Value>,
     args: &GetArgs,
 ) -> Result<()> {
     let uid = args
@@ -618,7 +578,7 @@ pub(crate) fn get_live_dashboard_to_file_with_client(
             )));
         }
     }
-    let payload = fetch_dashboard(client, uid)?;
+    let payload = fetch(uid)?;
     if args.ownership {
         let ownership = super::list::live_dashboard_ownership(uid, &payload)?;
         let summary = serde_json::json!({"uid": uid, "ownership": ownership});
@@ -633,11 +593,11 @@ pub(crate) fn get_live_dashboard_to_file_with_client(
     Ok(())
 }
 
-pub(crate) fn clone_live_dashboard_to_file_with_client(
-    client: &JsonHttpClient,
+pub(super) fn clone_live_dashboard_to_file(
+    fetch: impl FnOnce(&str) -> Result<Value>,
     args: &CloneLiveArgs,
 ) -> Result<()> {
-    let payload = fetch_dashboard(client, &args.source_uid)?;
+    let payload = fetch(&args.source_uid)?;
     let document = build_live_dashboard_authoring_document(
         &payload,
         args.name.as_deref(),
@@ -645,42 +605,4 @@ pub(crate) fn clone_live_dashboard_to_file_with_client(
         args.folder_uid.as_deref(),
     )?;
     write_dashboard(&document, &args.output, false)
-}
-
-#[cfg(test)]
-pub(crate) fn get_live_dashboard_to_file_with_request<F>(
-    request_json: F,
-    uid: &str,
-    output: &Path,
-) -> Result<Value>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    let document =
-        build_live_dashboard_authoring_document_with_request(request_json, uid, None, None, None)?;
-    write_dashboard(&document, output, false)?;
-    Ok(document)
-}
-
-#[cfg(test)]
-pub(crate) fn clone_live_dashboard_to_file_with_request<F>(
-    request_json: F,
-    source_uid: &str,
-    output: &Path,
-    title_override: Option<&str>,
-    uid_override: Option<&str>,
-    folder_uid_override: Option<&str>,
-) -> Result<Value>
-where
-    F: FnMut(Method, &str, &[(String, String)], Option<&Value>) -> Result<Option<Value>>,
-{
-    let document = build_live_dashboard_authoring_document_with_request(
-        request_json,
-        source_uid,
-        title_override,
-        uid_override,
-        folder_uid_override,
-    )?;
-    write_dashboard(&document, output, false)?;
-    Ok(document)
 }

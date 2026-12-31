@@ -2,13 +2,13 @@ use std::path::Path;
 
 use crate::common::{render_json_value, Result};
 use crate::dashboard::cli_defs::InspectExportReportFormat;
-use crate::dashboard::files::{load_datasource_inventory, load_export_metadata};
-use crate::dashboard::inspect_dependency_render::render_export_inspection_dependency_table_report;
-use crate::dashboard::inspect_report::ExportInspectionQueryReport;
-use crate::dashboard_inspection_dependency_contract::{
+use crate::dashboard::dependency_contract::{
     build_offline_dependency_contract_document_from_report_rows,
     build_offline_dependency_contract_from_report_rows,
 };
+use crate::dashboard::files::{load_datasource_inventory, load_export_metadata};
+use crate::dashboard::inspect_dependency_render::render_export_inspection_dependency_table_report;
+use crate::dashboard::inspect_report::ExportInspectionQueryReport;
 
 use super::{render_lines_to_string, ExportInspectionRenderedOutput};
 

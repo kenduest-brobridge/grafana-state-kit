@@ -19,6 +19,8 @@ mod delete;
 mod delete_interactive;
 mod delete_render;
 mod delete_support;
+#[path = "inspection/dependency_contract.rs"]
+mod dependency_contract;
 mod edit;
 mod edit_external;
 mod edit_live;
@@ -31,6 +33,8 @@ mod files;
 mod governance_gate;
 mod governance_gate_rules;
 mod import_policy;
+#[path = "inspection/query_features.rs"]
+mod query_features;
 pub(crate) use import_policy::ImportPolicy;
 mod governance_policy;
 mod help;
@@ -127,8 +131,8 @@ mod tui_feature_fallback_tests {
 }
 
 // Shared dashboard defaults and export filenames used across export/import/live flows.
-pub const DEFAULT_URL: &str = "http://localhost:3000";
 pub use crate::connection::DEFAULT_TIMEOUT;
+pub use crate::connection::DEFAULT_URL;
 pub const DEFAULT_PAGE_SIZE: usize = 500;
 pub const DEFAULT_EXPORT_DIR: &str = "dashboards";
 pub const RAW_EXPORT_SUBDIR: &str = "raw";

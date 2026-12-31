@@ -262,7 +262,8 @@ where
 {
     let resolved_plans = resolve_plans(request_json, args)?;
     let mut imported_count = 0;
-    if args.dry_run && (args.json || args.missing_only || super::fingerprint::supported(args)) {
+    let preview_only = args.is_preview();
+    if preview_only && (args.json || args.missing_only || super::fingerprint::supported(args)) {
         let (json, checked) = preview(&resolved_plans, collect_preview_for_org, args)?;
         if !args.table {
             print!("{json}");
@@ -271,7 +272,7 @@ where
     }
     // Dry-run table output uses the same resolved plan but intentionally stops
     // short of any destination org write.
-    if args.dry_run && args.table {
+    if preview_only && args.table {
         let org_rows: Vec<_> = resolved_plans
             .iter()
             .map(|(plan, count)| build_routed_import_org_row(plan, *count))
@@ -282,7 +283,7 @@ where
         return Ok(0);
     }
     let mut tokens = BTreeMap::new();
-    if !args.dry_run && (args.backup_dir.is_some() || args.if_match.is_some()) {
+    if !preview_only && (args.backup_dir.is_some() || args.if_match.is_some()) {
         let mut staged = None;
         let mut count = 0;
         let mut orgs = Vec::new();
@@ -355,7 +356,7 @@ where
         let mut scoped_args = scoped_args(args, &target_plan, target_org_id);
         if args.backup_dir.is_some() || args.if_match.is_some() {
             scoped_args.backup_dir = None;
-            if !args.dry_run {
+            if !preview_only {
                 scoped_args.if_match = Some(
                     tokens
                         .remove(&target_org_id)

@@ -1,8 +1,6 @@
 //! Shared internal Grafana connection and client layer.
 //!
-//! This module centralizes profile/auth/header resolution and exposes one
-//! root client that domain runtimes can share without each rebuilding the
-//! same `JsonHttpClient` wiring.
+//! Domain runtimes share one client built from resolved connection settings.
 
 mod access;
 pub(crate) mod alerting;
@@ -21,7 +19,7 @@ pub(crate) use app_platform::{
     AppPlatformResourceClient,
 };
 pub(crate) use client::GrafanaApiClient;
-pub(crate) use connection::{AuthInputs, GrafanaConnection};
+pub(crate) use connection::GrafanaConnection;
 pub(crate) use dashboard::{
     dashboard_resource_item_path, dashboard_resource_path,
     validate_dashboard_resource_v2_list_response, validate_dashboard_resource_v2_response,

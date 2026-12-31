@@ -438,6 +438,135 @@ fn task_first_workspace_test_fetch_live_checks_returned_availability() {
 }
 
 #[test]
+fn task_first_preview_explicit_sources_override_discovered_bundle_and_desired() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let desired = root.join("selected.json");
+    let live = root.join("live.json");
+    let output = root.join("output.json");
+    fs::write(
+        root.join("bundle.json"),
+        super::build_sync_source_bundle_document(
+            &[json!({"kind":"dashboard","uid":"stale","title":"Stale","body":{"title":"Stale"}})],
+            &[],
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .unwrap()
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(root.join("target-inventory.json"), "{}").unwrap();
+    fs::write(root.join("desired.json"), "invalid unselected input").unwrap();
+    fs::write(&live, "[]").unwrap();
+    let preview = |flag: &str| {
+        run_sync_cli(
+            SyncCliArgs::parse_from([
+                "grafana-util",
+                "preview",
+                root.to_str().unwrap(),
+                flag,
+                desired.to_str().unwrap(),
+                "--live-file",
+                live.to_str().unwrap(),
+                "--output-format",
+                "json",
+                "--output-file",
+                output.to_str().unwrap(),
+            ])
+            .command,
+        )
+    };
+    for flag in [
+        "--desired-file",
+        "--datasource-export-file",
+        "--dashboard-export-dir",
+    ] {
+        assert!(preview(flag).is_err(), "missing {flag} was ignored");
+        assert!(!output.exists());
+    }
+    fs::write(&desired, "[]").unwrap();
+    preview("--desired-file").unwrap();
+    let document: serde_json::Value = serde_json::from_slice(&fs::read(output).unwrap()).unwrap();
+    assert_eq!(document["kind"], "grafana-utils-sync-plan");
+    assert_eq!(document["actions"], json!([]));
+
+    let dashboards = root.join("selected-dashboards");
+    let alerts = root.join("selected-alerts");
+    write_dashboard_raw_fixture(&dashboards);
+    write_alert_export_fixture(&alerts);
+    let plan = root.join("selected-plan.json");
+    let mut argv = vec![
+        "grafana-util",
+        "preview",
+        root.to_str().unwrap(),
+        "--dashboard-export-dir",
+        dashboards.to_str().unwrap(),
+        "--alert-export-dir",
+        alerts.to_str().unwrap(),
+        "--live-file",
+        live.to_str().unwrap(),
+        "--save-plan",
+        plan.to_str().unwrap(),
+    ];
+    argv.extend(["--desired-file", desired.to_str().unwrap()]);
+    let error = run_sync_cli(SyncCliArgs::parse_from(&argv).command).unwrap_err();
+    assert!(error.to_string().contains("accepts one source"));
+    assert!(!plan.exists());
+    argv.truncate(argv.len() - 2);
+    run_sync_cli(SyncCliArgs::parse_from(argv).command).unwrap();
+    let plan: serde_json::Value = serde_json::from_slice(&fs::read(plan).unwrap()).unwrap();
+    let operations = plan["operations"].as_array().unwrap();
+    assert!(operations.iter().any(|op| op["identity"] == "cpu-main"));
+    assert!(operations.iter().any(|op| op["identity"] == "cpu-high"));
+    assert!(!operations.iter().any(|op| op["identity"] == "stale"));
+}
+
+#[test]
+fn task_first_scan_and_test_skip_stale_discovered_plan_inputs_for_explicit_sources() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    for name in [
+        "desired.json",
+        "bundle.json",
+        "target-inventory.json",
+        "mapping.json",
+    ] {
+        fs::write(root.join(name), "invalid unselected input").unwrap();
+    }
+    let selected = root.join("selected.json");
+    fs::write(&selected, "[]").unwrap();
+    for command in ["scan", "test"] {
+        for flag in ["--desired-file", "--datasource-export-file"] {
+            let output = root.join(format!("{command}-{flag}.json"));
+            let args = SyncCliArgs::parse_from([
+                "grafana-util",
+                command,
+                root.to_str().unwrap(),
+                flag,
+                selected.to_str().unwrap(),
+                "--output-format",
+                "json",
+                "--output-file",
+                output.to_str().unwrap(),
+            ]);
+            run_sync_cli(args.command).unwrap();
+            let document: serde_json::Value =
+                serde_json::from_slice(&fs::read(output).unwrap()).unwrap();
+            if command == "scan" {
+                assert_eq!(document["summary"]["artifactCount"], 1);
+                assert_eq!(
+                    document["artifacts"][0]["inputs"][0]["value"],
+                    selected.to_str().unwrap()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn task_first_workspace_uses_explicit_bundle_before_discovered_inputs() {
     let temp = tempdir().unwrap();
     let workspace = temp.path().join("workspace");

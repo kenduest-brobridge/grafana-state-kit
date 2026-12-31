@@ -123,12 +123,15 @@ fn build_team_target_evidence(team: &Map<String, Value>) -> Map<String, Value> {
 
 fn team_plan_blockers(live: &Map<String, Value>, changed_fields: &[String]) -> Vec<String> {
     let mut blockers = Vec::new();
-    let is_provisioned = value_bool(live.get("isProvisioned")).unwrap_or(false);
+    if changed_fields.iter().any(|field| field == "name") {
+        blockers.push("team name must match the exact live spelling".to_string());
+    }
     let membership_changed = changed_fields
         .iter()
         .any(|field| matches!(field.as_str(), "members" | "admins"));
-    if is_provisioned && membership_changed {
-        blockers.push("provisioned team memberships cannot be changed".to_string());
+    if let Some(reason) = crate::access::team_runtime::membership_blocker(live, membership_changed)
+    {
+        blockers.push(reason.to_string());
     }
     blockers
 }

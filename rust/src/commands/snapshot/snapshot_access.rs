@@ -9,7 +9,7 @@ use crate::access::{
     UserExportArgs,
 };
 use crate::common::Result;
-use crate::dashboard::CommonCliArgs;
+use crate::connection::CommonCliArgs;
 
 use super::snapshot_artifacts::build_snapshot_paths;
 use super::snapshot_metadata::load_snapshot_lane_metadata_summary;

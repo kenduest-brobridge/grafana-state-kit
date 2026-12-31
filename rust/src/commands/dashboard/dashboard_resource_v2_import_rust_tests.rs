@@ -692,6 +692,7 @@ fn v2_migration_checks_fixed_queries_and_library_panels_without_rebinding_variab
     args.input_dir = temp.path().to_owned();
     for dry in [true, false] {
         args.dry_run = dry;
+        args.yes = !dry;
         for (spec, reason) in [
             (
                 json!({"elements":{"cpu":{"kind":"Panel","spec":{"data":{"spec":{"queries":[
@@ -896,6 +897,7 @@ fn resource_v2_rejects_malformed_metadata_before_preview_or_write() {
         fs::write(temp.path().join("cpu.json"), resource.to_string()).unwrap();
         for dry_run in [true, false] {
             args.dry_run = dry_run;
+            args.yes = !dry_run;
             let error = import_dashboards_with_request(
                 |method, path, _, _| {
                     assert_eq!(method, reqwest::Method::GET);
@@ -1056,6 +1058,7 @@ fn auto_unindexed_v2_limits_preview_and_apply_to_inventoried_objects() {
     let mut writes = Vec::new();
     for preview in [true, false] {
         args.dry_run = preview;
+        args.yes = !preview;
         import_dashboards_with_request(
             |method, path, _, payload| match (method.as_str(), path) {
                 ("GET", path) if path == collection => Ok(Some(json!({
@@ -1114,6 +1117,7 @@ fn resource_v2_plugin_inventory_is_advisory_and_loaded_once_per_batch() {
             let mut args = parse_resource_v2_import(&[]);
             args.input_dir = temp.path().into();
             args.dry_run = dry_run;
+            args.yes = !dry_run;
             let mut reads = 0;
             let mut writes = 0;
             import_dashboards_with_request(
@@ -1156,6 +1160,7 @@ fn resource_v2_live_create_uses_v2_collection_only() {
     let args = match DashboardCliArgs::try_parse_from([
         "grafana-util",
         "import",
+        "--yes",
         "--input-dir",
         temp.path().to_str().unwrap(),
         "--input-format",
@@ -1357,6 +1362,7 @@ fn resource_v2_partial_apply_preserves_status_and_reports_truthful_partition() {
     let args = match DashboardCliArgs::try_parse_from([
         "grafana-util",
         "import",
+        "--yes",
         "--input-dir",
         temp.path().to_str().unwrap(),
         "--input-format",
@@ -1475,6 +1481,7 @@ fn resource_v2_validates_write_response_identity_and_redacts_failure_secrets() {
     let args = match DashboardCliArgs::try_parse_from([
         "grafana-util",
         "import",
+        "--yes",
         "--input-dir",
         temp.path().to_str().unwrap(),
         "--input-format",

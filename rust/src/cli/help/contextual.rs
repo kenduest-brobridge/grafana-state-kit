@@ -1,8 +1,8 @@
 use clap::error::ErrorKind;
 use clap::{ColorChoice, Command, CommandFactory};
 
+use crate::cli::help_examples::{colorize_dashboard_subcommand_help, colorize_help_examples};
 use crate::cli::CliArgs;
-use crate::cli_help_examples::{colorize_dashboard_subcommand_help, colorize_help_examples};
 
 pub(crate) fn ensure_trailing_blank_line(mut text: String) -> String {
     if text.ends_with("\n\n") {

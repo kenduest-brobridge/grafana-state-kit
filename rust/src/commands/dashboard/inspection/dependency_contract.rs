@@ -4,11 +4,11 @@
 //! inspection artifacts and intentionally keeps runtime behavior local to staged
 //! document shapes.
 
+#[cfg(test)]
+use crate::dashboard::query_features::build_query_features;
+use crate::dashboard::query_features::parse_query_text_families;
 use crate::dashboard::DatasourceInventoryItem;
 use crate::dashboard::ExportInspectionQueryRow;
-#[cfg(test)]
-use crate::dashboard_inspection_query_features::build_query_features;
-use crate::dashboard_inspection_query_features::parse_query_text_families;
 #[cfg(test)]
 use crate::dashboard_reference_models::build_query_reference_payload;
 use crate::dashboard_reference_models::{

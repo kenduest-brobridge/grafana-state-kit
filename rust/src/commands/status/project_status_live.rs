@@ -9,19 +9,19 @@ use crate::dashboard::LiveDashboardProjectStatusInputs;
 use crate::grafana_api::DatasourceResourceClient;
 use crate::grafana_api::{AccessResourceClient, AlertingResourceClient, DashboardResourceClient};
 use crate::http::JsonHttpClient;
-use crate::project_status_freshness::ProjectStatusFreshnessSample;
+use crate::project_status::freshness::ProjectStatusFreshnessSample;
 use reqwest::Method;
 use serde_json::{Map, Value};
 
 #[cfg(test)]
 use crate::dashboard::build_live_dashboard_domain_status_from_inputs;
 #[cfg(test)]
-use crate::project_status::{ProjectDomainStatus, PROJECT_STATUS_PARTIAL};
-#[cfg(test)]
-use crate::project_status_freshness::{
+use crate::project_status::freshness::{
     build_live_project_status_freshness_from_samples,
     build_live_project_status_freshness_from_source_count,
 };
+#[cfg(test)]
+use crate::project_status::{ProjectDomainStatus, PROJECT_STATUS_PARTIAL};
 #[cfg(test)]
 use crate::project_status_model::{StatusReading, StatusRecordCount};
 

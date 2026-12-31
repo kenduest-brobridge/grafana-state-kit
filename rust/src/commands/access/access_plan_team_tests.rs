@@ -144,6 +144,48 @@ fn team_plan_builds_create_same_update_rows() {
 }
 
 #[test]
+fn team_plan_rejects_normalized_duplicates_before_indexing_rows() {
+    let single = json!([{"id":1,"name":"Ops"}]);
+    let duplicates = json!([{"id":1,"name":"Ops"},{"id":2,"name":"ops"}]);
+    for (local, live) in [(&duplicates, &single), (&single, &duplicates)] {
+        let temp_dir = tempdir().unwrap();
+        write_team_bundle(temp_dir.path(), local.clone());
+        let error = build_team_access_plan_document(
+            |method, path, _, _| match (method, path) {
+                (Method::GET, "/api/teams/search") => Ok(Some(json!({"teams":live}))),
+                _ => panic!("unexpected request {path}"),
+            },
+            &make_args(temp_dir.path(), true),
+            "grafana-util-access-plan",
+            1,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("Duplicate team name"));
+    }
+}
+
+#[test]
+fn team_plan_blocks_case_only_rename_even_with_prune() {
+    let temp_dir = tempdir().unwrap();
+    write_team_bundle(temp_dir.path(), json!([{"name": "ops"}]));
+    let document = build_team_access_plan_document(
+        |method, path, _, _| match (method, path) {
+            (Method::GET, "/api/teams/search") => {
+                Ok(Some(json!({"teams":[{"id":1,"name":"Ops"}]})))
+            }
+            _ => panic!("unexpected request {path}"),
+        },
+        &make_args(temp_dir.path(), true),
+        "grafana-util-access-plan",
+        1,
+    )
+    .unwrap();
+    assert_eq!(document.summary.blocked, 1);
+    assert_eq!(document.actions.len(), 1);
+    assert_eq!(document.actions[0].action, "blocked");
+}
+
+#[test]
 fn team_plan_prune_marks_extra_remote_delete_candidate() {
     let temp_dir = tempdir().unwrap();
     write_team_bundle(

@@ -13,14 +13,14 @@ pub(super) struct ImportRow<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ImportMode {
+pub(super) enum AlertImportPolicy {
     Create,
     Replace,
     Restore,
     MissingOnly,
 }
 
-impl ImportMode {
+impl AlertImportPolicy {
     pub(super) fn from_args(args: &AlertCliArgs) -> Self {
         if args.command_kind == Some(crate::alert::AlertCommandKind::Restore) {
             Self::Restore
@@ -64,6 +64,13 @@ pub(super) fn require_create_only_route(kind: &str, key: &str) -> Result<()> {
 }
 
 pub(super) fn validate_options(args: &AlertCliArgs, source: &Path) -> Result<()> {
+    // Restore sets replace_existing even for a preview.
+    let authorized = match args.command_kind {
+        Some(crate::alert::AlertCommandKind::Import) => args.yes || args.replace_existing,
+        Some(crate::alert::AlertCommandKind::Restore) => args.yes && args.replace_existing,
+        _ => false,
+    };
+    crate::common::ImportMode::require_intent(args.dry_run, authorized)?;
     if !args.dry_run && (args.json || args.command_output.is_some()) {
         return Err(message(
             "Preview output requires --dry-run with --overwrite. Omit --json and --output-format to write.",
@@ -126,20 +133,44 @@ pub(super) fn validate_payload<'a>(kind: &str, body: &'a Payload) -> Result<&'a 
     Ok(key)
 }
 
-fn matching(rows: Vec<Payload>, field: &str, key: &str) -> Result<Option<Payload>> {
+pub(super) struct PlanningIndex {
+    rules: Option<crate::alert::live::RulePreviewIndex>,
+    contacts: Option<Vec<Payload>>,
+}
+
+impl PlanningIndex {
+    pub(super) fn new(dry_run: bool) -> Self {
+        Self {
+            rules: dry_run.then(crate::alert::live::RulePreviewIndex::default),
+            contacts: None,
+        }
+    }
+
+    pub(super) fn contact_inventory(
+        &mut self,
+        load: impl FnOnce() -> Result<Vec<Payload>>,
+    ) -> Result<&[Payload]> {
+        Ok(match &mut self.contacts {
+            Some(rows) => rows,
+            slot @ None => slot.insert(load()?),
+        })
+    }
+}
+
+fn matching(rows: &[Payload], field: &str, key: &str) -> Result<Option<Payload>> {
     let mut found = None;
     for row in rows {
         // Grafana 12.0 can include the built-in email receiver without a UID.
         if field == "uid" && row.get(field).and_then(Value::as_str) == Some("") {
-            required(&row, "name")?;
-            required(&row, "type")?;
+            required(row, "name")?;
+            required(row, "type")?;
             continue;
         }
-        if required(&row, field)? == key && found.replace(row).is_some() {
+        if required(row, field)? == key && found.replace(row).is_some() {
             return Err(message("Ambiguous live alert identity."));
         }
     }
-    Ok(found)
+    Ok(found.cloned())
 }
 
 pub(super) fn check_unaddressable_contact<'a>(
@@ -166,17 +197,24 @@ pub(super) fn read_live(
     client: &GrafanaAlertClient,
     kind: &str,
     key: &str,
-    preview: Option<&mut crate::alert::live::RulePreviewIndex>,
+    planning: Option<&mut PlanningIndex>,
 ) -> Result<Option<Payload>> {
     if key.is_empty() {
         return Ok(None);
     }
     let live = match kind {
-        RULE_KIND => client.find_rule(key, preview)?,
-        CONTACT_POINT_KIND => matching(client.list_contact_points()?, "uid", key)?,
-        MUTE_TIMING_KIND => matching(client.list_mute_timings()?, "name", key)?,
+        RULE_KIND => client.find_rule(key, planning.and_then(|index| index.rules.as_mut()))?,
+        CONTACT_POINT_KIND => match planning {
+            Some(index) => matching(
+                index.contact_inventory(|| client.list_contact_points())?,
+                "uid",
+                key,
+            )?,
+            None => matching(&client.list_contact_points()?, "uid", key)?,
+        },
+        MUTE_TIMING_KIND => matching(&client.list_mute_timings()?, "name", key)?,
         POLICIES_KIND => Some(client.get_notification_policies()?),
-        TEMPLATE_KIND => matching(client.list_templates()?, "name", key)?
+        TEMPLATE_KIND => matching(&client.list_templates()?, "name", key)?
             .map(|_| client.get_template(key))
             .transpose()?,
         _ => unreachable!(),
@@ -338,9 +376,9 @@ mod tests {
     #[test]
     fn planned_alert_counts_exclude_skipped_resources() {
         for (mode, expected) in [
-            (ImportMode::Restore, (0, 1)),
-            (ImportMode::MissingOnly, (1, 0)),
-            (ImportMode::Replace, (1, 1)),
+            (AlertImportPolicy::Restore, (0, 1)),
+            (AlertImportPolicy::MissingOnly, (1, 0)),
+            (AlertImportPolicy::Replace, (1, 1)),
         ] {
             let mut rows = vec![policy(), policy()];
             rows[1].live = None;
@@ -352,15 +390,21 @@ mod tests {
 
     #[test]
     fn restore_skips_missing_resources_that_import_would_create() {
-        assert_eq!(ImportMode::Restore.action(true), "would-update");
-        assert_eq!(ImportMode::Create.action(true), "would-fail-existing");
-        assert_eq!(ImportMode::Restore.action(false), "would-skip-missing");
-        assert_eq!(ImportMode::Replace.action(false), "would-create");
+        assert_eq!(AlertImportPolicy::Restore.action(true), "would-update");
+        assert_eq!(
+            AlertImportPolicy::Create.action(true),
+            "would-fail-existing"
+        );
+        assert_eq!(
+            AlertImportPolicy::Restore.action(false),
+            "would-skip-missing"
+        );
+        assert_eq!(AlertImportPolicy::Replace.action(false), "would-create");
     }
 
     #[test]
     fn missing_only_skips_existing_and_refuses_upserts_and_unstable_identities() {
-        let mode = ImportMode::MissingOnly;
+        let mode = AlertImportPolicy::MissingOnly;
         assert!(mode.skip(true));
         assert!(!mode.skip(false));
         assert_eq!(mode.action(true), "would-skip-existing");
@@ -491,6 +535,37 @@ mod tests {
     }
 
     #[test]
+    fn contact_planning_shares_empty_and_regular_uids_and_retries_failed_reads() {
+        let builtin = json!({"uid":"","name":"default","type":"email","settings":{}});
+        let regular = json!({"uid":"ops","name":"ops","type":"email","settings":{}});
+        for dry_run in [false, true] {
+            let mut planning = PlanningIndex::new(dry_run);
+            assert_eq!(planning.rules.is_some(), dry_run);
+            let denied = planning
+                .contact_inventory(|| Err(crate::common::api_response(403, "contacts", "denied")))
+                .unwrap_err();
+            assert_eq!(denied.status_code(), Some(403));
+            let mut reads = 0;
+            let mut load = || {
+                reads += 1;
+                Ok(vec![
+                    builtin.as_object().unwrap().clone(),
+                    regular.as_object().unwrap().clone(),
+                ])
+            };
+            let contacts = planning.contact_inventory(&mut load).unwrap();
+            check_unaddressable_contact(contacts, builtin.as_object().unwrap()).unwrap();
+            let contacts = planning.contact_inventory(load).unwrap();
+            let expected = matching(contacts, "uid", "ops").unwrap().unwrap();
+            assert_eq!(reads, 1);
+            let mut changed = expected.clone();
+            changed.insert("settings".into(), json!({"url":"private"}));
+            let error = crate::alert::recheck_contact("ops", &expected, &[changed]).unwrap_err();
+            assert!(!error.to_string().contains("private"));
+        }
+    }
+
+    #[test]
     fn empty_uid_contact_requires_a_unique_unchanged_match() {
         let row = json!({"uid":"","name":"email receiver","type":"email","settings":{}})
             .as_object()
@@ -502,7 +577,7 @@ mod tests {
         assert!(check_unaddressable_contact(&[changed], &row).is_err());
         assert!(check_unaddressable_contact(&[], &row).is_err());
         assert!(check_unaddressable_contact(&[row.clone(), row.clone()], &row).is_err());
-        assert!(matching(vec![row], "uid", "webhook").unwrap().is_none());
+        assert!(matching(&[row], "uid", "webhook").unwrap().is_none());
     }
 
     #[test]
@@ -529,9 +604,32 @@ mod tests {
     #[test]
     fn refuses_missing_or_duplicate_live_identities() {
         let row = json!({"uid":"demo"}).as_object().unwrap().clone();
-        assert!(matching(vec![row.clone(), row], "uid", "demo").is_err());
-        assert!(matching(vec![Payload::new()], "uid", "demo").is_err());
+        assert!(matching(&[row.clone(), row], "uid", "demo").is_err());
+        assert!(matching(&[Payload::new()], "uid", "demo").is_err());
         assert!(validate_payload(POLICIES_KIND, &Payload::new()).is_err());
+    }
+
+    #[test]
+    fn programmatic_import_requires_write_intent_before_io() {
+        for command in ["import", "restore"] {
+            let mut args = crate::alert::parse_cli_from(["alert", command, "source"]);
+            args.dry_run = false;
+            let error = validate_options(&args, Path::new("source")).unwrap_err();
+            assert!(error.to_string().contains("explicit write intent"));
+            let confirmed = if command == "restore" {
+                crate::alert::parse_cli_from([
+                    "alert",
+                    command,
+                    "source",
+                    "--yes",
+                    "--if-match",
+                    &"a".repeat(64),
+                ])
+            } else {
+                crate::alert::parse_cli_from(["alert", command, "source", "--yes"])
+            };
+            validate_options(&confirmed, Path::new("source")).unwrap();
+        }
     }
 
     #[test]

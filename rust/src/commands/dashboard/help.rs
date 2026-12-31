@@ -3,9 +3,9 @@
 use clap::{ColorChoice, CommandFactory};
 
 use super::DashboardCliArgs;
+use crate::cli::help::canonicalize_inferred_subcommands;
+use crate::cli::help_examples::colorize_dashboard_subcommand_help;
 use crate::cli::CliArgs;
-use crate::cli_help::canonicalize_inferred_subcommands;
-use crate::cli_help_examples::colorize_dashboard_subcommand_help;
 
 fn ensure_trailing_blank_line(mut text: String) -> String {
     if text.ends_with("\n\n") {
@@ -160,7 +160,7 @@ fn render_dashboard_subcommand_help_text(
                 ) => arg,
                 _ => arg.hide(true),
             })
-            .help_template(crate::cli_help::DAILY_HELP_TEMPLATE)
+            .help_template(crate::cli::help::DAILY_HELP_TEMPLATE)
             .before_help(examples)
             .after_help(format!(
                 "All options and examples:\n  grafana-util dashboard {canonical_name} --help-full"

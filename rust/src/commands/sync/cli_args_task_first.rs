@@ -42,7 +42,7 @@ pub struct ChangeCheckArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active.",
@@ -97,7 +97,7 @@ pub struct ChangePreviewArgs {
     )]
     pub fetch_live: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --fetch-live is active.",
@@ -205,7 +205,7 @@ pub struct SyncApplyArgs {
     )]
     pub approve: bool,
     #[command(flatten)]
-    pub common: crate::dashboard::CommonCliArgs,
+    pub common: crate::connection::CommonCliArgs,
     #[arg(
         long,
         help = "Optional Grafana org id used when --execute-live is active.",
