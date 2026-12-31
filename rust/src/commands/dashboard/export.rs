@@ -18,6 +18,9 @@ use super::{
     build_api_client, build_http_client, build_http_client_for_org,
     build_http_client_for_org_from_api, ExportArgs,
 };
+#[path = "export_batch.rs"]
+mod export_batch;
+use export_batch::ExportBatch;
 #[path = "export_paths.rs"]
 mod export_paths;
 #[path = "export_provisioning.rs"]
@@ -102,9 +105,9 @@ where
         let mut root_folders = Vec::new();
         let mut org_summaries = Vec::new();
         let orgs = list_orgs_with_request(&mut request_json)?;
-        if !args.dry_run {
-            check_all_orgs_output_dir(&args.output_dir, &orgs)?;
-        }
+        check_all_orgs_output_dir(&args.output_dir, &orgs)?;
+        export_scope::check_index_paths(&args.output_dir)?;
+        let mut batch = ExportBatch::new(&args.output_dir, args.dry_run);
         for org in orgs {
             let org_id = org_id_value(&org)?;
             let scope_result = export_dashboards_in_scope_with_request(
@@ -113,6 +116,7 @@ where
                 Some(&org),
                 Some(org_id),
             )?;
+            batch.append(scope_result.batch);
             total += scope_result.exported_count;
             if let Some(root_index) = scope_result.root_index {
                 root_items.extend(root_index.items);
@@ -122,16 +126,16 @@ where
                 org_summaries.push(org_summary);
             }
         }
-        if !args.dry_run {
-            write_all_orgs_root_export_bundle(
-                &args.output_dir,
-                &root_items,
-                &root_folders,
-                org_summaries,
-                &args.common.url,
-                args.common.profile.as_deref(),
-            )?;
-        }
+        write_all_orgs_root_export_bundle(
+            &mut batch,
+            &args.output_dir,
+            &root_items,
+            &root_folders,
+            org_summaries,
+            &args.common.url,
+            args.common.profile.as_deref(),
+        )?;
+        batch.publish()?;
         Ok(total)
     } else {
         Ok(
@@ -177,9 +181,9 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
         let mut root_folders = Vec::new();
         let mut org_summaries = Vec::new();
         let orgs = admin_dashboard.list_orgs()?;
-        if !args.dry_run {
-            check_all_orgs_output_dir(&args.output_dir, &orgs)?;
-        }
+        check_all_orgs_output_dir(&args.output_dir, &orgs)?;
+        export_scope::check_index_paths(&args.output_dir)?;
+        let mut batch = ExportBatch::new(&args.output_dir, args.dry_run);
         for org in orgs {
             let org_id = org_id_value(&org)?;
             let org_client = build_http_client_for_org_from_api(&admin_api, org_id)?;
@@ -200,6 +204,7 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
                 &history_version_fetcher,
                 HISTORY_VERSION_FETCH_CONCURRENCY,
             )?;
+            batch.append(scope_result.batch);
             total += scope_result.exported_count;
             if let Some(root_index) = scope_result.root_index {
                 root_items.extend(root_index.items);
@@ -209,16 +214,16 @@ pub(crate) fn export_dashboards_with_org_clients(args: &ExportArgs) -> Result<us
                 org_summaries.push(org_summary);
             }
         }
-        if !args.dry_run {
-            write_all_orgs_root_export_bundle(
-                &args.output_dir,
-                &root_items,
-                &root_folders,
-                org_summaries,
-                &args.common.url,
-                args.common.profile.as_deref(),
-            )?;
-        }
+        write_all_orgs_root_export_bundle(
+            &mut batch,
+            &args.output_dir,
+            &root_items,
+            &root_folders,
+            org_summaries,
+            &args.common.url,
+            args.common.profile.as_deref(),
+        )?;
+        batch.publish()?;
         Ok(total)
     } else if let Some(org_id) = args.org_id {
         let org_client = build_http_client_for_org(&args.common, org_id)?;
@@ -346,7 +351,7 @@ fn fetch_permission_target_with_client(
 #[cfg(test)]
 mod export_tests {
     use super::*;
-    use crate::dashboard::CommonCliArgs;
+    use crate::connection::CommonCliArgs;
     use crate::dashboard::{build_root_export_index, build_variant_index};
     use serde_json::json;
     use serde_json::Map;
@@ -474,6 +479,37 @@ mod export_tests {
                 .join("prompt/General/expected.json")
                 .exists());
         }
+    }
+
+    #[test]
+    fn interrupted_batch_preserves_previous_dashboard_and_index() {
+        let temp = tempdir().unwrap();
+        let mut args = validation_export_args(temp.path().to_owned());
+        args.flat = true;
+        let dashboard = temp.path().join("prompt/a.json");
+        let index = temp.path().join("index.json");
+        fs::create_dir(temp.path().join("prompt")).unwrap();
+        fs::write(&dashboard, "old dashboard").unwrap();
+        fs::write(&index, "old index").unwrap();
+        let result = export_dashboards_with_request(
+            |_, path, _, _| match path {
+                "/api/org" => Ok(Some(json!({"id":1,"name":"Main Org"}))),
+                "/api/datasources" => Ok(Some(json!([]))),
+                "/api/search" => Ok(Some(
+                    json!([{"uid":"a","title":"A"},{"uid":"b","title":"B"}]),
+                )),
+                "/api/dashboards/uid/a" => Ok(Some(json!({"dashboard":{"uid":"a","title":"A"}}))),
+                "/api/dashboards/uid/b" => Err(message("interrupted second read")),
+                _ => panic!("unexpected request {path}"),
+            },
+            &args,
+        );
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("interrupted second read"));
+        assert_eq!(fs::read_to_string(dashboard).unwrap(), "old dashboard");
+        assert_eq!(fs::read_to_string(index).unwrap(), "old index");
     }
 
     #[test]

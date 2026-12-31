@@ -6,6 +6,8 @@ use reqwest::Method;
 use serde_json::{Map, Value};
 
 use crate::common::{message, string_field, Result};
+use crate::dashboard::files::check_dashboard_artifact;
+use crate::dashboard::{DashboardIndexItem, DatasourceInventoryItem, FolderInventoryItem};
 
 use super::super::export_prompt::build_external_export_document_with_library_panels;
 use super::super::history::{
@@ -22,12 +24,11 @@ use super::super::{
     build_export_metadata, build_preserved_web_import_document,
     build_root_export_index_with_resources, build_variant_index,
     collect_folder_inventory_with_request, fetch_dashboard_with_request,
-    list_dashboard_summaries_with_request, list_datasources_with_request, write_dashboard,
-    write_json_document, ExportArgs, ExportOrgSummary, RootExportIndex, CLASSIC_EXPORT_SUBDIR,
-    DASHBOARD_PERMISSION_BUNDLE_FILENAME, DATASOURCE_INVENTORY_FILENAME, DEFAULT_UNKNOWN_UID,
-    EXPORT_METADATA_FILENAME, FOLDER_INVENTORY_FILENAME, PROMPT_EXPORT_SUBDIR,
-    PROVISIONING_EXPORT_SUBDIR, RAW_EXPORT_SUBDIR, RESOURCE_OBJECTS_SUBDIR,
-    RESOURCE_V1_EXPORT_SUBDIR, RESOURCE_V2_EXPORT_SUBDIR,
+    list_dashboard_summaries_with_request, list_datasources_with_request, ExportArgs,
+    ExportOrgSummary, RootExportIndex, CLASSIC_EXPORT_SUBDIR, DASHBOARD_PERMISSION_BUNDLE_FILENAME,
+    DATASOURCE_INVENTORY_FILENAME, DEFAULT_UNKNOWN_UID, EXPORT_METADATA_FILENAME,
+    FOLDER_INVENTORY_FILENAME, PROMPT_EXPORT_SUBDIR, PROVISIONING_EXPORT_SUBDIR, RAW_EXPORT_SUBDIR,
+    RESOURCE_OBJECTS_SUBDIR, RESOURCE_V1_EXPORT_SUBDIR, RESOURCE_V2_EXPORT_SUBDIR,
 };
 use super::export_paths::{
     build_export_variant_dirs, build_folder_paths_by_inventory_key,
@@ -42,13 +43,13 @@ use super::{
     write_yaml_document, PermissionExportTarget,
 };
 
-#[path = "export_scope/document_write.rs"]
-mod document_write;
+use super::ExportBatch;
+#[path = "export_scope/native.rs"]
+mod native;
+use native::{NativeExport, NativeLane};
 #[cfg(test)]
 #[path = "export_scope/resource_empty_tests.rs"]
 mod resource_empty_tests;
-
-use document_write::write_history_document;
 
 use super::export_resource::{
     build_resource_export_metadata, build_resource_index_entry, build_resource_output_path,
@@ -59,6 +60,7 @@ use super::export_resource::{
 };
 
 pub(crate) struct ScopeExportResult {
+    pub(super) batch: ExportBatch,
     pub(crate) exported_count: usize,
     pub(crate) root_index: Option<RootExportIndex>,
     pub(crate) org_summary: Option<ExportOrgSummary>,
@@ -80,16 +82,20 @@ fn single_version_history_document(
     }
 }
 
+fn export_path_key(path: &Path) -> PathBuf {
+    if cfg!(any(target_os = "macos", windows)) {
+        PathBuf::from(path.to_string_lossy().to_ascii_lowercase())
+    } else {
+        path.to_owned()
+    }
+}
+
 fn reserve_export_path(
     paths: &mut BTreeMap<PathBuf, String>,
     path: &Path,
     uid: &str,
 ) -> Result<()> {
-    let key = if cfg!(any(target_os = "macos", windows)) {
-        PathBuf::from(path.to_string_lossy().to_ascii_lowercase())
-    } else {
-        path.to_owned()
-    };
+    let key = export_path_key(path);
     if let Some(previous) = paths.insert(key, uid.to_owned()) {
         return Err(message(format!(
             "Dashboards {previous:?} and {uid:?} use the same export path: {}. Export them separately.",
@@ -100,6 +106,7 @@ fn reserve_export_path(
 }
 
 fn clean_stale_history_version_files(
+    batch: &mut ExportBatch,
     version_dir: &std::path::Path,
     retained: &[DashboardHistoryExportVersion],
 ) -> Result<()> {
@@ -126,7 +133,7 @@ fn clean_stale_history_version_files(
             && name == format!("v{version}.history.json")
             && !retained.iter().any(|v| v.version == version)
         {
-            fs::remove_file(path)?;
+            batch.remove_history(path)?;
         }
     }
     Ok(())
@@ -272,19 +279,6 @@ where
     let resource_v2_objects_dir = resource_v2_dir.join(RESOURCE_OBJECTS_SUBDIR);
     let provisioning_dashboards_dir = provisioning_dir.join("dashboards");
     let provisioning_config_dir = provisioning_dir.join("provisioning");
-    if !args.dry_run && !args.without_dashboard_raw {
-        fs::create_dir_all(&raw_dir)?;
-    }
-    if !args.dry_run && !args.without_dashboard_prompt {
-        fs::create_dir_all(&prompt_dir)?;
-    }
-    if !args.dry_run && !args.without_dashboard_provisioning {
-        fs::create_dir_all(&provisioning_dashboards_dir)?;
-        fs::create_dir_all(&provisioning_config_dir)?;
-    }
-    if !args.dry_run && args.include_history {
-        fs::create_dir_all(&history_dir)?;
-    }
     let namespace = args
         .resource_namespace
         .clone()
@@ -322,20 +316,7 @@ where
         &namespace,
     )?;
     validate_portable_v2_served_lanes(args.portable_v2, &resource_lanes)?;
-    if !has_classic_export && resource_lanes.is_empty() {
-        return Err(message(
-            "None of the requested dashboard resource API versions are served by this Grafana instance.",
-        ));
-    }
-    if !args.dry_run {
-        for lane in &resource_lanes {
-            fs::create_dir_all(
-                scope_output_dir
-                    .join(lane.dir_name)
-                    .join(RESOURCE_OBJECTS_SUBDIR),
-            )?;
-        }
-    }
+    let mut lanes: Vec<_> = resource_lanes.into_iter().map(NativeLane::new).collect();
     let datasource_list = list_datasources_with_request(&mut scoped_request)?;
     let datasource_inventory = datasource_list
         .iter()
@@ -344,7 +325,7 @@ where
     let datasource_catalog = build_datasource_catalog(&datasource_list);
 
     let summaries = list_dashboard_summaries_with_request(&mut scoped_request, args.page_size)?;
-    if summaries.is_empty() && !args.dry_run {
+    if summaries.is_empty() {
         for directory in [
             &raw_dir,
             &prompt_dir,
@@ -367,35 +348,30 @@ where
     let summaries = attach_dashboard_org_metadata(&summaries, &current_org);
     let folder_inventory = collect_folder_inventory_with_request(&mut scoped_request, &summaries)?;
     let folder_paths_by_key = build_folder_paths_by_inventory_key(&folder_inventory);
-    // Check known destinations before --overwrite can replace an earlier dashboard.
-    let mut paths = BTreeMap::new();
-    for summary in &summaries {
-        let uid = string_field(summary, "uid", "");
-        if uid.is_empty() {
-            continue;
-        }
-        if !args.without_dashboard_raw || !args.without_dashboard_prompt {
-            let folder = export_folder_inventory_key(summary)
-                .and_then(|key| folder_paths_by_key.get(&key))
-                .map(String::as_str);
-            let base = if args.without_dashboard_raw {
-                &prompt_dir
-            } else {
-                &raw_dir
-            };
-            let path = build_output_path_with_folder_path(base, summary, folder, args.flat);
-            reserve_export_path(&mut paths, &path, &uid)?;
-        }
-        if !args.without_dashboard_provisioning {
-            let path = build_output_path(&provisioning_dashboards_dir, summary, false);
-            reserve_export_path(&mut paths, &path, &uid)?;
-        }
-        if args.include_history {
-            let path = history_dir.join(crate::common::sanitize_path_component(&uid));
-            reserve_export_path(&mut paths, &path, &uid)?;
-        }
+    preflight_classic(args, &classic_output_dir, &summaries, &folder_paths_by_key)?;
+    let mut batch = ExportBatch::new(&args.output_dir, args.dry_run);
+    let native = NativeExport {
+        args,
+        output: &scope_output_dir,
+        org: &current_org_name,
+        org_id: &current_org_id,
+        namespace: &namespace,
+        folders: &folder_paths_by_key,
+    };
+    native.preflight_mixed(&mut scoped_request, &summaries, &mut lanes)?;
+    if !args.without_dashboard_raw {
+        batch.directory(&raw_dir)?;
     }
-    paths.clear();
+    if !args.without_dashboard_prompt {
+        batch.directory(&prompt_dir)?;
+    }
+    if !args.without_dashboard_provisioning {
+        batch.directory(&provisioning_dashboards_dir)?;
+        batch.directory(&provisioning_config_dir)?;
+    }
+    if args.include_history {
+        batch.directory(&history_dir)?;
+    }
     let permission_documents = if args.without_dashboard_raw || args.dry_run {
         Vec::new()
     } else if let Some(permission_fetcher) = permission_fetcher {
@@ -410,8 +386,6 @@ where
 
     let mut exported_count = 0;
     let mut index_items = Vec::new();
-    let mut resource_v1_index_items = Vec::new();
-    let mut resource_v2_index_items = Vec::new();
     let mut used_source_names = BTreeSet::new();
     let mut used_source_uids = BTreeSet::new();
     let total = summaries.len();
@@ -420,11 +394,7 @@ where
         if uid.is_empty() {
             continue;
         }
-        if args.verbose {
-            // Verbose mode prints per-variant details after each write, which already
-            // includes status for this iteration; suppressing progress lines avoids
-            // duplicated/noisy output and keeps verbose logs ordered.
-        } else if args.progress {
+        if !args.verbose && args.progress {
             println!(
                 "{}",
                 format_export_progress_line(index + 1, total, &uid, args.dry_run)
@@ -461,7 +431,7 @@ where
                 )?,
             };
             let version_dir = history_dir.join(crate::common::sanitize_path_component(&uid));
-            if !args.dry_run && (history_dir.is_symlink() || version_dir.is_symlink()) {
+            if history_dir.is_symlink() || version_dir.is_symlink() {
                 return Err(message(format!(
                     "Refusing symbolic link in dashboard history path for {uid:?}."
                 )));
@@ -469,24 +439,26 @@ where
             for version in &history_document.versions {
                 let history_path =
                     build_history_version_output_path(&history_dir, &uid, version.version);
-                let single_version_document =
-                    single_version_history_document(&history_document, version);
-                if !args.dry_run {
-                    write_history_document(
-                        &single_version_document,
-                        &history_path,
-                        args.overwrite,
-                    )?;
-                }
+                batch.json(
+                    &single_version_history_document(&history_document, version),
+                    &history_path,
+                    args.overwrite,
+                )?;
                 if args.verbose {
-                    println!(
-                        "{}",
-                        format_export_verbose_line("history", &uid, &history_path, args.dry_run)
-                    );
+                    batch.confirm_on_success(format_export_verbose_line(
+                        "history",
+                        &uid,
+                        &history_path,
+                        args.dry_run,
+                    ));
                 }
             }
-            if !args.dry_run && args.overwrite && !history_document.versions.is_empty() {
-                clean_stale_history_version_files(&version_dir, &history_document.versions)?;
+            if args.overwrite && !history_document.versions.is_empty() {
+                clean_stale_history_version_files(
+                    &mut batch,
+                    &version_dir,
+                    &history_document.versions,
+                )?;
             }
         }
         let mut item = build_dashboard_index_item(&summary, &uid);
@@ -500,14 +472,14 @@ where
             let raw_document = build_preserved_web_import_document(&payload)?;
             let raw_path =
                 build_output_path_with_folder_path(&raw_dir, &summary, folder_path, args.flat);
-            if !args.dry_run {
-                write_dashboard(&raw_document, &raw_path, args.overwrite)?;
-            }
+            batch.json(&raw_document, &raw_path, args.overwrite)?;
             if args.verbose {
-                println!(
-                    "{}",
-                    format_export_verbose_line("raw", &uid, &raw_path, args.dry_run)
-                );
+                batch.confirm_on_success(format_export_verbose_line(
+                    "raw",
+                    &uid,
+                    &raw_path,
+                    args.dry_run,
+                ));
             }
             item.raw_path = Some(raw_path.display().to_string());
         }
@@ -524,14 +496,14 @@ where
             )?;
             let prompt_path =
                 build_output_path_with_folder_path(&prompt_dir, &summary, folder_path, args.flat);
-            if !args.dry_run {
-                write_dashboard(&prompt_document, &prompt_path, args.overwrite)?;
-            }
+            batch.json(&prompt_document, &prompt_path, args.overwrite)?;
             if args.verbose {
-                println!(
-                    "{}",
-                    format_export_verbose_line("prompt", &uid, &prompt_path, args.dry_run)
-                );
+                batch.confirm_on_success(format_export_verbose_line(
+                    "prompt",
+                    &uid,
+                    &prompt_path,
+                    args.dry_run,
+                ));
             }
             item.prompt_path = Some(prompt_path.display().to_string());
         }
@@ -539,296 +511,42 @@ where
             let provisioning_document = build_preserved_web_import_document(&payload)?;
             let provisioning_path =
                 build_output_path(&provisioning_dashboards_dir, &summary, false);
-            if !args.dry_run {
-                write_dashboard(&provisioning_document, &provisioning_path, args.overwrite)?;
-            }
+            batch.json(&provisioning_document, &provisioning_path, args.overwrite)?;
             if args.verbose {
-                println!(
-                    "{}",
-                    format_export_verbose_line(
-                        "provisioning",
-                        &uid,
-                        &provisioning_path,
-                        args.dry_run
-                    )
-                );
+                batch.confirm_on_success(format_export_verbose_line(
+                    "provisioning",
+                    &uid,
+                    &provisioning_path,
+                    args.dry_run,
+                ));
             }
             item.provisioning_path = Some(provisioning_path.display().to_string());
         }
-        if !resource_lanes.is_empty() {
-            for lane in resource_lanes.iter().copied() {
-                let resource = fetch_dashboard_resource_with_request(
-                    &mut scoped_request,
-                    lane,
-                    &namespace,
-                    &uid,
-                )?;
-                let resource = dashboard_resource_export_document(
-                    &resource,
-                    lane,
-                    &namespace,
-                    args.portable_v2,
-                )?;
-                let objects_dir = if lane.dir_name == RESOURCE_V2_EXPORT_SUBDIR {
-                    &resource_v2_objects_dir
-                } else {
-                    &resource_v1_objects_dir
-                };
-                let (resource_path, resource_name, resource_title, resource_folder_path) =
-                    build_resource_output_path(
-                        objects_dir,
-                        &resource,
-                        &uid,
-                        &folder_paths_by_key,
-                        &current_org_id,
-                    );
-                reserve_export_path(&mut paths, &resource_path, &resource_name)?;
-                if !args.dry_run {
-                    write_dashboard(&resource, &resource_path, args.overwrite)?;
-                }
-                if args.verbose {
-                    println!(
-                        "{}",
-                        format_export_verbose_line(
-                            lane.dir_name,
-                            &uid,
-                            &resource_path,
-                            args.dry_run
-                        )
-                    );
-                }
-                if lane.dir_name == RESOURCE_V1_EXPORT_SUBDIR {
-                    item.resource_v1_path = Some(resource_path.display().to_string());
-                    resource_v1_index_items.push(build_resource_index_entry(
-                        lane,
-                        resource_name,
-                        resource_title,
-                        &resource_path,
-                        resource_folder_path,
-                        &current_org_name,
-                        &current_org_id,
-                    ));
-                } else if lane.dir_name == RESOURCE_V2_EXPORT_SUBDIR {
-                    item.resource_v2_path = Some(resource_path.display().to_string());
-                    resource_v2_index_items.push(build_resource_index_entry(
-                        lane,
-                        resource_name,
-                        resource_title,
-                        &resource_path,
-                        resource_folder_path,
-                        &current_org_name,
-                        &current_org_id,
-                    ));
-                }
-            }
+        for lane in &mut lanes {
+            let document = lane.fetch(&native, &mut scoped_request, &uid)?;
+            lane.write(&mut batch, args, document, &mut item)?;
         }
         exported_count += 1;
         index_items.push(item);
     }
 
-    let mut raw_index_path = None;
-    if !args.without_dashboard_raw {
-        let index_path = raw_dir.join("index.json");
-        let metadata_path = raw_dir.join(EXPORT_METADATA_FILENAME);
-        let folder_inventory_path = raw_dir.join(FOLDER_INVENTORY_FILENAME);
-        let datasource_inventory_path = raw_dir.join(DATASOURCE_INVENTORY_FILENAME);
-        let permission_bundle_path = raw_dir.join(DASHBOARD_PERMISSION_BUNDLE_FILENAME);
-        if !args.dry_run {
-            write_json_document(
-                &build_variant_index(
-                    &index_items,
-                    |item| item.raw_path.as_deref(),
-                    "grafana-web-import-preserve-uid",
-                ),
-                &index_path,
-            )?;
-            write_json_document(
-                &build_export_metadata(
-                    RAW_EXPORT_SUBDIR,
-                    index_items
-                        .iter()
-                        .filter(|item| item.raw_path.is_some())
-                        .count(),
-                    Some("grafana-web-import-preserve-uid"),
-                    Some(FOLDER_INVENTORY_FILENAME),
-                    Some(DATASOURCE_INVENTORY_FILENAME),
-                    Some(DASHBOARD_PERMISSION_BUNDLE_FILENAME),
-                    Some(&current_org_name),
-                    Some(&current_org_id),
-                    None,
-                    "live",
-                    Some(&args.common.url),
-                    None,
-                    args.common.profile.as_deref(),
-                    raw_dir.as_path(),
-                    &metadata_path,
-                ),
-                &metadata_path,
-            )?;
-            write_json_document(&folder_inventory, &folder_inventory_path)?;
-            write_json_document(&datasource_inventory, &datasource_inventory_path)?;
-            write_json_document(
-                &build_permission_bundle_document(&permission_documents),
-                &permission_bundle_path,
-            )?;
-        }
-        raw_index_path = Some(index_path);
-    }
-    let mut prompt_index_path = None;
-    if !args.without_dashboard_prompt {
-        let index_path = prompt_dir.join("index.json");
-        let metadata_path = prompt_dir.join(EXPORT_METADATA_FILENAME);
-        if !args.dry_run {
-            write_json_document(
-                &build_variant_index(
-                    &index_items,
-                    |item| item.prompt_path.as_deref(),
-                    "grafana-web-import-with-datasource-inputs",
-                ),
-                &index_path,
-            )?;
-            write_json_document(
-                &build_export_metadata(
-                    PROMPT_EXPORT_SUBDIR,
-                    index_items
-                        .iter()
-                        .filter(|item| item.prompt_path.is_some())
-                        .count(),
-                    Some("grafana-web-import-with-datasource-inputs"),
-                    None,
-                    None,
-                    None,
-                    Some(&current_org_name),
-                    Some(&current_org_id),
-                    None,
-                    "live",
-                    Some(&args.common.url),
-                    None,
-                    args.common.profile.as_deref(),
-                    prompt_dir.as_path(),
-                    &metadata_path,
-                ),
-                &metadata_path,
-            )?;
-        }
-        prompt_index_path = Some(index_path);
-    }
-    let mut provisioning_index_path = None;
-    if !args.without_dashboard_provisioning {
-        let index_path = provisioning_dir.join("index.json");
-        let metadata_path = provisioning_dir.join(EXPORT_METADATA_FILENAME);
-        let config_path = provisioning_config_dir.join("dashboards.yaml");
-        let provisioning_provider_org_id = args
-            .provisioning_provider_org_id
-            .unwrap_or_else(|| current_org_id.parse::<i64>().unwrap_or(1));
-        let provisioning_provider_path = args
-            .provisioning_provider_path
-            .as_deref()
-            .unwrap_or(&provisioning_dashboards_dir);
-        if !args.dry_run {
-            write_json_document(
-                &build_variant_index(
-                    &index_items,
-                    |item| item.provisioning_path.as_deref(),
-                    "grafana-file-provisioning-dashboard",
-                ),
-                &index_path,
-            )?;
-            write_json_document(
-                &build_export_metadata(
-                    PROVISIONING_EXPORT_SUBDIR,
-                    index_items
-                        .iter()
-                        .filter(|item| item.provisioning_path.is_some())
-                        .count(),
-                    Some("grafana-file-provisioning-dashboard"),
-                    None,
-                    None,
-                    None,
-                    Some(&current_org_name),
-                    Some(&current_org_id),
-                    None,
-                    "live",
-                    Some(&args.common.url),
-                    None,
-                    args.common.profile.as_deref(),
-                    provisioning_dir.as_path(),
-                    &metadata_path,
-                ),
-                &metadata_path,
-            )?;
-            write_yaml_document(
-                &build_provisioning_config(
-                    provisioning_provider_org_id,
-                    &args.provisioning_provider_name,
-                    provisioning_provider_path,
-                    args.provisioning_provider_disable_deletion,
-                    args.provisioning_provider_allow_ui_updates,
-                    args.provisioning_provider_update_interval_seconds,
-                ),
-                &config_path,
-                args.overwrite,
-            )?;
-        }
-        provisioning_index_path = Some(index_path);
-    }
-    let mut resource_v1_index_path = None;
-    if let Some(lane) = resource_lanes
-        .iter()
-        .copied()
-        .find(|lane| lane.dir_name == RESOURCE_V1_EXPORT_SUBDIR)
-    {
-        let index_path = resource_v1_dir.join("index.json");
-        let metadata_path = resource_v1_dir.join(EXPORT_METADATA_FILENAME);
-        if !args.dry_run {
-            write_json_document(&resource_v1_index_items, &index_path)?;
-            write_json_document(
-                &build_resource_export_metadata(
-                    lane,
-                    resource_v1_index_items.len(),
-                    &current_org_name,
-                    &current_org_id,
-                    &args.common.url,
-                    args.common.profile.as_deref(),
-                    resource_v1_dir.as_path(),
-                    &metadata_path,
-                ),
-                &metadata_path,
-            )?;
-        }
-        resource_v1_index_path = Some(index_path);
-    }
-    let mut resource_v2_index_path = None;
-    if let Some(lane) = resource_lanes
-        .iter()
-        .copied()
-        .find(|lane| lane.dir_name == RESOURCE_V2_EXPORT_SUBDIR)
-    {
-        let index_path = resource_v2_dir.join("index.json");
-        let metadata_path = resource_v2_dir.join(EXPORT_METADATA_FILENAME);
-        if !args.dry_run {
-            write_json_document(&resource_v2_index_items, &index_path)?;
-            write_json_document(
-                &build_resource_export_metadata(
-                    lane,
-                    resource_v2_index_items.len(),
-                    &current_org_name,
-                    &current_org_id,
-                    &args.common.url,
-                    args.common.profile.as_deref(),
-                    resource_v2_dir.as_path(),
-                    &metadata_path,
-                ),
-                &metadata_path,
-            )?;
-        }
-        resource_v2_index_path = Some(index_path);
-    }
+    let classic = write_classic_indexes(
+        &mut batch,
+        args,
+        &classic_output_dir,
+        (&current_org_name, &current_org_id),
+        &index_items,
+        &folder_inventory,
+        &datasource_inventory,
+        &permission_documents,
+    )?;
+    let (resource_v1_index_path, resource_v2_index_path) =
+        native.write_indexes(&mut batch, &lanes)?;
     let root_index = build_root_export_index_with_resources(
         &index_items,
-        raw_index_path.as_deref(),
-        prompt_index_path.as_deref(),
-        provisioning_index_path.as_deref(),
+        classic.raw.as_deref(),
+        classic.prompt.as_deref(),
+        classic.provisioning.as_deref(),
         resource_v1_index_path.as_deref(),
         resource_v2_index_path.as_deref(),
         &folder_inventory,
@@ -851,205 +569,280 @@ where
             None
         },
     };
-    if !args.dry_run {
-        write_json_document(&root_index, &scope_output_dir.join("index.json"))?;
-        write_json_document(
-            &build_export_metadata(
-                "root",
-                index_items.len(),
-                None,
-                None,
-                None,
-                None,
-                Some(&current_org_name),
-                Some(&current_org_id),
-                None,
-                "live",
-                Some(&args.common.url),
-                None,
-                args.common.profile.as_deref(),
-                scope_output_dir.as_path(),
-                &scope_output_dir.join(EXPORT_METADATA_FILENAME),
-            ),
-            &scope_output_dir.join(EXPORT_METADATA_FILENAME),
-        )?;
+    write_root_index(
+        &mut batch,
+        args,
+        &scope_output_dir,
+        &current_org_name,
+        &current_org_id,
+        &root_index,
+    )?;
+    if !args.all_orgs {
+        std::mem::take(&mut batch).publish()?;
     }
     Ok(ScopeExportResult {
+        batch,
         exported_count,
         root_index: Some(root_index),
         org_summary: Some(org_summary),
     })
 }
 
+pub(super) fn check_index_paths(dir: &Path) -> Result<()> {
+    check_dashboard_artifact(&dir.join("index.json"), true)?;
+    check_dashboard_artifact(&dir.join(EXPORT_METADATA_FILENAME), true)?;
+    Ok(())
+}
+
+struct ClassicIndexes {
+    raw: Option<PathBuf>,
+    prompt: Option<PathBuf>,
+    provisioning: Option<PathBuf>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_classic_indexes(
+    batch: &mut ExportBatch,
+    args: &ExportArgs,
+    output: &Path,
+    (org, org_id): (&str, &str),
+    items: &[DashboardIndexItem],
+    folders: &[FolderInventoryItem],
+    datasources: &[DatasourceInventoryItem],
+    permissions: &[Value],
+) -> Result<ClassicIndexes> {
+    let (raw_dir, prompt_dir, provisioning_dir) = build_export_variant_dirs(output);
+    let write_variant = |batch: &mut ExportBatch,
+                         disabled: bool,
+                         dir: &Path,
+                         variant: &str,
+                         format: &str,
+                         select: fn(&DashboardIndexItem) -> Option<&str>|
+     -> Result<Option<PathBuf>> {
+        if disabled {
+            return Ok(None);
+        }
+        let index_path = dir.join("index.json");
+        let entries = build_variant_index(items, select, format);
+        let metadata_path = dir.join(EXPORT_METADATA_FILENAME);
+        let raw = variant == RAW_EXPORT_SUBDIR;
+        batch.index(&entries, &index_path)?;
+        batch.index(
+            &build_export_metadata(
+                variant,
+                entries.len(),
+                Some(format),
+                raw.then_some(FOLDER_INVENTORY_FILENAME),
+                raw.then_some(DATASOURCE_INVENTORY_FILENAME),
+                raw.then_some(DASHBOARD_PERMISSION_BUNDLE_FILENAME),
+                Some(org),
+                Some(org_id),
+                None,
+                "live",
+                Some(&args.common.url),
+                None,
+                args.common.profile.as_deref(),
+                dir,
+                &metadata_path,
+            ),
+            &metadata_path,
+        )?;
+        Ok(Some(index_path))
+    };
+    let raw = write_variant(
+        batch,
+        args.without_dashboard_raw,
+        &raw_dir,
+        RAW_EXPORT_SUBDIR,
+        "grafana-web-import-preserve-uid",
+        |item| item.raw_path.as_deref(),
+    )?;
+    if raw.is_some() {
+        batch.index(&folders, &raw_dir.join(FOLDER_INVENTORY_FILENAME))?;
+        batch.index(&datasources, &raw_dir.join(DATASOURCE_INVENTORY_FILENAME))?;
+        batch.index(
+            &build_permission_bundle_document(permissions),
+            &raw_dir.join(DASHBOARD_PERMISSION_BUNDLE_FILENAME),
+        )?;
+    }
+    let prompt = write_variant(
+        batch,
+        args.without_dashboard_prompt,
+        &prompt_dir,
+        PROMPT_EXPORT_SUBDIR,
+        "grafana-web-import-with-datasource-inputs",
+        |item| item.prompt_path.as_deref(),
+    )?;
+    let provisioning = write_variant(
+        batch,
+        args.without_dashboard_provisioning,
+        &provisioning_dir,
+        PROVISIONING_EXPORT_SUBDIR,
+        "grafana-file-provisioning-dashboard",
+        |item| item.provisioning_path.as_deref(),
+    )?;
+    if provisioning.is_some() {
+        let config_path = provisioning_dir.join("provisioning/dashboards.yaml");
+        // The default provider path must be absolute even before publication.
+        let dashboards = match &args.provisioning_provider_path {
+            Some(path) => path.clone(),
+            None => {
+                let path = std::path::absolute(provisioning_dir.join("dashboards"))?;
+                let parent = path
+                    .ancestors()
+                    .find(|ancestor| ancestor.exists())
+                    .ok_or_else(|| message("Cannot resolve dashboard provisioning path."))?;
+                parent
+                    .canonicalize()?
+                    .join(path.strip_prefix(parent).unwrap())
+            }
+        };
+        write_yaml_document(
+            batch,
+            &build_provisioning_config(
+                args.provisioning_provider_org_id
+                    .unwrap_or_else(|| org_id.parse::<i64>().unwrap_or(1)),
+                &args.provisioning_provider_name,
+                &dashboards,
+                args.provisioning_provider_disable_deletion,
+                args.provisioning_provider_allow_ui_updates,
+                args.provisioning_provider_update_interval_seconds,
+            ),
+            &config_path,
+            args.overwrite,
+        )?;
+    }
+    Ok(ClassicIndexes {
+        raw,
+        prompt,
+        provisioning,
+    })
+}
+
+fn write_root_index(
+    batch: &mut ExportBatch,
+    args: &ExportArgs,
+    scope_output_dir: &Path,
+    current_org_name: &str,
+    current_org_id: &str,
+    root_index: &RootExportIndex,
+) -> Result<()> {
+    batch.index(root_index, &scope_output_dir.join("index.json"))?;
+    batch.index(
+        &build_export_metadata(
+            "root",
+            root_index.items.len(),
+            None,
+            None,
+            None,
+            None,
+            Some(current_org_name),
+            Some(current_org_id),
+            None,
+            "live",
+            Some(&args.common.url),
+            None,
+            args.common.profile.as_deref(),
+            scope_output_dir,
+            &scope_output_dir.join(EXPORT_METADATA_FILENAME),
+        ),
+        &scope_output_dir.join(EXPORT_METADATA_FILENAME),
+    )?;
+    Ok(())
+}
+
+fn preflight_classic(
+    args: &ExportArgs,
+    output: &Path,
+    summaries: &[Map<String, Value>],
+    folder_paths_by_key: &BTreeMap<String, String>,
+) -> Result<()> {
+    let (raw_dir, prompt_dir, provisioning_dir) = build_export_variant_dirs(output);
+    let provisioning_dashboards_dir = provisioning_dir.join("dashboards");
+    let history_dir = output.join("history");
+    // Check known destinations before --overwrite can replace an earlier dashboard.
+    let mut paths = BTreeMap::new();
+    for summary in summaries {
+        let uid = string_field(summary, "uid", "");
+        if uid.is_empty() {
+            continue;
+        }
+        if !args.without_dashboard_raw || !args.without_dashboard_prompt {
+            let folder = export_folder_inventory_key(summary)
+                .and_then(|key| folder_paths_by_key.get(&key))
+                .map(String::as_str);
+            let base = if args.without_dashboard_raw {
+                &prompt_dir
+            } else {
+                &raw_dir
+            };
+            let path = build_output_path_with_folder_path(base, summary, folder, args.flat);
+            reserve_export_path(&mut paths, &path, &uid)?;
+        }
+        if !args.without_dashboard_provisioning {
+            let path = build_output_path(&provisioning_dashboards_dir, summary, false);
+            reserve_export_path(&mut paths, &path, &uid)?;
+        }
+        if args.include_history {
+            let path = history_dir.join(crate::common::sanitize_path_component(&uid));
+            ExportBatch::check_directory(&path)?;
+            reserve_export_path(&mut paths, &path, &uid)?;
+        }
+    }
+    Ok(())
+}
+
 fn export_resource_only_dashboards_in_scope(
     args: &ExportArgs,
     current_org_name: &str,
     current_org_id: &str,
-    scope_output_dir: &std::path::Path,
+    scope_output_dir: &Path,
     resource_exports: Vec<(ResourceExportLane, Vec<Value>)>,
 ) -> Result<ScopeExportResult> {
+    let mut batch = ExportBatch::new(&args.output_dir, args.dry_run);
+    let native = NativeExport {
+        args,
+        output: scope_output_dir,
+        org: current_org_name,
+        org_id: current_org_id,
+        namespace: args.resource_namespace.as_deref().unwrap_or_default(),
+        folders: &BTreeMap::new(),
+    };
+    let mut collections = Vec::new();
+    for (lane, resources) in resource_exports {
+        collections.push((lane, native.preflight_collection(lane, resources)?));
+    }
+
     let mut index_items = Vec::new();
-    let mut item_positions = std::collections::BTreeMap::new();
-    let mut resource_v1_index_items = Vec::new();
-    let mut resource_v2_index_items = Vec::new();
-    let folder_paths_by_key = std::collections::BTreeMap::new();
-
-    if !args.dry_run {
-        for (lane, resources) in &resource_exports {
-            let objects_dir = scope_output_dir
-                .join(lane.dir_name)
-                .join(RESOURCE_OBJECTS_SUBDIR);
-            if objects_dir.is_dir() {
-                let mut existing = Vec::new();
-                super::super::files::collect_dashboard_json_files(&objects_dir, &mut existing)?;
-                let mut expected = BTreeMap::new();
-                for (index, resource) in resources.iter().enumerate() {
-                    let resource = dashboard_resource_export_document(
-                        resource,
-                        *lane,
-                        args.resource_namespace.as_deref().unwrap_or_default(),
-                        args.portable_v2,
-                    )?;
-                    let (path, name, _, _) = build_resource_output_path(
-                        &objects_dir,
-                        &resource,
-                        &format!("dashboard-{}", index + 1),
-                        &folder_paths_by_key,
-                        current_org_id,
-                    );
-                    reserve_export_path(&mut expected, &path, &name)?;
-                }
-                if existing.iter().any(|path| {
-                    let key = if cfg!(any(target_os = "macos", windows)) {
-                        PathBuf::from(path.to_string_lossy().to_ascii_lowercase())
-                    } else {
-                        path.clone()
-                    };
-                    !expected.contains_key(&key)
-                }) {
-                    return Err(message(format!(
-                        "Cannot export over stale dashboard files in {}. Use an empty output directory.",
-                        objects_dir.display()
-                    )));
-                }
-            }
-        }
-    }
-
-    for (lane, resources) in &resource_exports {
-        let mut paths = BTreeMap::new();
-        let objects_dir = scope_output_dir
-            .join(lane.dir_name)
-            .join(RESOURCE_OBJECTS_SUBDIR);
-        if !args.dry_run {
-            fs::create_dir_all(&objects_dir)?;
-        }
-        for (resource_index, resource) in resources.iter().enumerate() {
-            let resource = dashboard_resource_export_document(
-                resource,
-                *lane,
-                args.resource_namespace.as_deref().unwrap_or_default(),
-                args.portable_v2,
-            )?;
-            let fallback_name = format!("dashboard-{}", resource_index + 1);
-            let (resource_path, resource_name, resource_title, resource_folder_path) =
-                build_resource_output_path(
-                    &objects_dir,
-                    &resource,
-                    &fallback_name,
-                    &folder_paths_by_key,
-                    current_org_id,
+    let mut item_positions = BTreeMap::new();
+    let mut lanes = Vec::new();
+    for (lane, documents) in collections {
+        let mut output = NativeLane::new(lane);
+        for document in documents {
+            let entry = &document.entry;
+            let position = *item_positions.entry(entry.name.clone()).or_insert_with(|| {
+                let mut summary = Map::new();
+                summary.insert("uid".to_string(), Value::String(entry.name.clone()));
+                summary.insert("title".to_string(), Value::String(entry.title.clone()));
+                summary.insert(
+                    "orgName".to_string(),
+                    Value::String(current_org_name.to_string()),
                 );
-            reserve_export_path(&mut paths, &resource_path, &resource_name)?;
-            if !args.dry_run {
-                write_dashboard(&resource, &resource_path, args.overwrite)?;
-            }
-            if args.verbose {
-                println!(
-                    "{}",
-                    format_export_verbose_line(
-                        lane.dir_name,
-                        &resource_name,
-                        &resource_path,
-                        args.dry_run
-                    )
+                summary.insert(
+                    "orgId".to_string(),
+                    Value::String(current_org_id.to_string()),
                 );
-            }
-            let item_position = match item_positions.get(&resource_name) {
-                Some(position) => *position,
-                None => {
-                    let mut summary = Map::new();
-                    summary.insert("uid".to_string(), Value::String(resource_name.clone()));
-                    summary.insert("title".to_string(), Value::String(resource_title.clone()));
-                    summary.insert(
-                        "orgName".to_string(),
-                        Value::String(current_org_name.to_string()),
-                    );
-                    summary.insert(
-                        "orgId".to_string(),
-                        Value::String(current_org_id.to_string()),
-                    );
-                    index_items.push(build_dashboard_index_item(&summary, &resource_name));
-                    let position = index_items.len() - 1;
-                    item_positions.insert(resource_name.clone(), position);
-                    position
-                }
-            };
-            let item = &mut index_items[item_position];
-            item.folder_path = resource_folder_path.clone();
-            let resource_entry = build_resource_index_entry(
-                *lane,
-                resource_name,
-                resource_title,
-                &resource_path,
-                resource_folder_path,
-                current_org_name,
-                current_org_id,
-            );
-            if lane.dir_name == RESOURCE_V1_EXPORT_SUBDIR {
-                item.resource_v1_path = Some(resource_path.display().to_string());
-                resource_v1_index_items.push(resource_entry);
-            } else if lane.dir_name == RESOURCE_V2_EXPORT_SUBDIR {
-                item.resource_v2_path = Some(resource_path.display().to_string());
-                resource_v2_index_items.push(resource_entry);
-            }
+                index_items.push(build_dashboard_index_item(&summary, &entry.name));
+                index_items.len() - 1
+            });
+            let item = &mut index_items[position];
+            item.folder_path.clone_from(&entry.folder_path);
+            output.write(&mut batch, args, document, item)?;
         }
+        lanes.push(output);
     }
-
-    let mut resource_v1_index_path = None;
-    let mut resource_v2_index_path = None;
-    for (lane, _) in &resource_exports {
-        let resource_dir = scope_output_dir.join(lane.dir_name);
-        let index_path = resource_dir.join("index.json");
-        let metadata_path = resource_dir.join(EXPORT_METADATA_FILENAME);
-        let entries = if lane.dir_name == RESOURCE_V1_EXPORT_SUBDIR {
-            &resource_v1_index_items
-        } else {
-            &resource_v2_index_items
-        };
-        if !args.dry_run {
-            write_json_document(entries, &index_path)?;
-            write_json_document(
-                &build_resource_export_metadata(
-                    *lane,
-                    entries.len(),
-                    current_org_name,
-                    current_org_id,
-                    &args.common.url,
-                    args.common.profile.as_deref(),
-                    &resource_dir,
-                    &metadata_path,
-                ),
-                &metadata_path,
-            )?;
-        }
-        if lane.dir_name == RESOURCE_V1_EXPORT_SUBDIR {
-            resource_v1_index_path = Some(index_path);
-        } else if lane.dir_name == RESOURCE_V2_EXPORT_SUBDIR {
-            resource_v2_index_path = Some(index_path);
-        }
-    }
-
+    let (resource_v1_index_path, resource_v2_index_path) =
+        native.write_indexes(&mut batch, &lanes)?;
     let root_index = build_root_export_index_with_resources(
         &index_items,
         None,
@@ -1059,30 +852,19 @@ fn export_resource_only_dashboards_in_scope(
         resource_v2_index_path.as_deref(),
         &[],
     );
-    if !args.dry_run {
-        write_json_document(&root_index, &scope_output_dir.join("index.json"))?;
-        write_json_document(
-            &build_export_metadata(
-                "root",
-                index_items.len(),
-                None,
-                None,
-                None,
-                None,
-                Some(current_org_name),
-                Some(current_org_id),
-                None,
-                "live",
-                Some(&args.common.url),
-                None,
-                args.common.profile.as_deref(),
-                scope_output_dir,
-                &scope_output_dir.join(EXPORT_METADATA_FILENAME),
-            ),
-            &scope_output_dir.join(EXPORT_METADATA_FILENAME),
-        )?;
+    write_root_index(
+        &mut batch,
+        args,
+        scope_output_dir,
+        current_org_name,
+        current_org_id,
+        &root_index,
+    )?;
+    if !args.all_orgs {
+        std::mem::take(&mut batch).publish()?;
     }
     Ok(ScopeExportResult {
+        batch,
         exported_count: index_items.len(),
         root_index: Some(root_index),
         org_summary: Some(ExportOrgSummary {

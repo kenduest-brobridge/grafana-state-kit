@@ -68,9 +68,8 @@ write under an artifact workspace run when \-\-output\-dir is omitted. Use times
 .TP
 .B \-\-run\-id
 write under one explicit artifact workspace run id when \-\-output\-dir is omitted.
-.TP
-.B \-\-dry\-run
-preview what would be written.
+.IP \(bu 2
+\-\-dry\-run checks destination conflicts without writing. Available space and write permissions can still prevent an actual export.
 .SH SUCCESS CRITERIA
 .IP \(bu 2
 a raw/ tree exists for API replay and deeper inspection

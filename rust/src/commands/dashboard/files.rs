@@ -518,43 +518,44 @@ pub(crate) fn write_dashboard(payload: &Value, output_path: &Path, overwrite: bo
     })
 }
 
-pub(crate) fn write_dashboard_artifact(
+pub(crate) fn check_dashboard_artifact(
     output_path: &Path,
     overwrite: bool,
-    write: impl FnOnce(&mut fs::File) -> Result<()>,
-) -> Result<()> {
-    let existing = if overwrite {
-        match fs::symlink_metadata(output_path) {
-            Ok(metadata) => {
-                if !metadata.file_type().is_file() || metadata.permissions().readonly() {
+) -> Result<Option<fs::Metadata>> {
+    match fs::symlink_metadata(output_path) {
+        Ok(_) if !overwrite => Err(message(format!(
+            "Refusing to overwrite existing file: {}. Use --overwrite.",
+            output_path.display()
+        ))),
+        Ok(metadata) => {
+            if !metadata.file_type().is_file() || metadata.permissions().readonly() {
+                return Err(message(format!(
+                    "Refusing to replace non-regular or read-only file: {}",
+                    output_path.display()
+                )));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if metadata.nlink() > 1 {
                     return Err(message(format!(
-                        "Refusing to replace non-regular or read-only file: {}",
+                        "Refusing to replace hard-linked file: {}",
                         output_path.display()
                     )));
                 }
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::MetadataExt;
-                    if metadata.nlink() > 1 {
-                        return Err(message(format!(
-                            "Refusing to replace hard-linked file: {}",
-                            output_path.display()
-                        )));
-                    }
-                }
-                Some(metadata)
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error.into()),
+            Ok(Some(metadata))
         }
-    } else {
-        None
-    };
-    let parent = output_path
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    fs::create_dir_all(parent)?;
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn stage_dashboard_artifact(
+    parent: &Path,
+    existing: Option<&fs::Metadata>,
+    write: impl FnOnce(&mut fs::File) -> Result<()>,
+) -> Result<tempfile::TempPath> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
@@ -567,6 +568,21 @@ pub(crate) fn write_dashboard_artifact(
     }
     write(file.as_file_mut())?;
     file.as_file().sync_all()?;
+    Ok(file.into_temp_path())
+}
+
+pub(crate) fn write_dashboard_artifact(
+    output_path: &Path,
+    overwrite: bool,
+    write: impl FnOnce(&mut fs::File) -> Result<()>,
+) -> Result<()> {
+    let existing = check_dashboard_artifact(output_path, overwrite)?;
+    let parent = output_path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let file = stage_dashboard_artifact(parent, existing.as_ref(), write)?;
     let result = if overwrite {
         file.persist(output_path)
     } else {

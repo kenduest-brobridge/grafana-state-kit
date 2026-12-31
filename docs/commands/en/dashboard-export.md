@@ -7,7 +7,7 @@ An empty export records zero dashboards in the indexes and metadata. With `--all
 
 Native collections served with zero items have an empty `objects/` directory and index. A resource-only export fails if none of the requested stable APIs are available. Keep the metadata and indexes with the backup.
 
-Dashboard export writes each file to temporary storage in the same directory and syncs it before replacement. Overwrite refuses symbolic links, read-only files and Unix hard links. A failed export can still leave a mix of old and new files. Keep the previous backup and retry in a new directory.
+Dashboard export prepares the entire batch in temporary files beside their destinations before replacing files. Allow enough space for the new export alongside the previous one. Overwrite refuses symbolic links, read-only files and Unix hard links. If a replacement fails, the CLI attempts to restore earlier files and reports any originals requiring manual recovery.
 
 ## When to use
 Use this when you need a local export tree for later import, review, diff, Git review, or file-provisioning workflows. Add `--include-history` when you also need dashboard revision-history artifacts under each exported org scope. The `prompt/` lane is for Grafana UI import, not dashboard API import; use `dashboard convert raw-to-prompt` when you need to convert ordinary or raw dashboard JSON into prompt JSON.
@@ -53,10 +53,10 @@ These examples write `out/share/cpu.classic.json` and `out/share/cpu.v2.external
 - `--provider-disable-deletion`, `--provider-allow-ui-updates`, `--provider-update-interval-seconds`: tune provisioning behavior.
 - `--run`: write under an artifact workspace run when `--output-dir` is omitted. Use `timestamp` for a new timestamped run or `latest` to reuse the latest recorded run.
 - `--run-id`: write under one explicit artifact workspace run id when `--output-dir` is omitted.
-- `--dry-run`: preview what would be written.
+- `--dry-run` checks destination conflicts without writing. Available space and write permissions can still prevent an actual export.
 
 ## Notes
-- Use a fresh directory for a complete backup. With `--include-history --overwrite`, each revision file is replaced individually. Old revisions are removed only after all new revisions for that dashboard have been written. An interrupted export can leave files from different runs.
+- Use a fresh directory for a complete backup. History cleanup participates in the same batch. Power loss or forced termination during replacement can leave mixed revisions. Keep the last verified backup and retry in a new directory.
 - A dashboard with UID `index` is saved as `dashboard~index.json` to keep `index.json` available for the inventory. The UID inside the file stays unchanged.
 - If two UIDs produce the same export path, export those dashboards separately into different directories. `--overwrite` cannot resolve this conflict.
 - Writes `raw/`, `prompt/`, and `provisioning/` by default.

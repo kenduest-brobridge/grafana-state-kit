@@ -64,17 +64,18 @@ pub(super) fn build_provisioning_config(
 }
 
 pub(super) fn write_yaml_document<T: Serialize>(
+    batch: &mut super::ExportBatch,
     payload: &T,
     output_path: &Path,
     overwrite: bool,
 ) -> Result<()> {
-    let rendered = serde_yaml::to_string(payload).map_err(|error| {
-        message(format!(
-            "Failed to serialize YAML document for {}: {error}",
-            output_path.display()
-        ))
-    })?;
-    super::super::files::write_dashboard_artifact(output_path, overwrite, |file| {
+    batch.stage(output_path, overwrite, |file| {
+        let rendered = serde_yaml::to_string(payload).map_err(|error| {
+            message(format!(
+                "Failed to serialize YAML document for {}: {error}",
+                output_path.display()
+            ))
+        })?;
         std::io::Write::write_all(file, rendered.as_bytes())?;
         Ok(())
     })

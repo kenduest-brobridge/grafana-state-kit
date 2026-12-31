@@ -8,7 +8,7 @@ use super::{
     collect_library_panel_exports_with_request, export_resource::dashboard_resource_namespace,
     ScopeExportResult,
 };
-use crate::common::{message, write_json_file, Result};
+use crate::common::{message, Result};
 use crate::dashboard::{
     build_datasource_catalog, fetch_dashboard_with_request, list_datasources_with_request,
     DashboardExportModel, ExportArgs,
@@ -111,9 +111,9 @@ where
         .output_dir
         .join("share")
         .join(format!("{uid}.{model}{suffix}.json"));
-    if !args.dry_run {
-        write_json_file(&output, &document, args.overwrite)?;
-    }
+    let mut batch = super::ExportBatch::new(&args.output_dir, args.dry_run);
+    batch.json(&document, &output, args.overwrite)?;
+    batch.publish()?;
     println!(
         "{} {}",
         if args.dry_run {
@@ -124,6 +124,7 @@ where
         output.display()
     );
     Ok(ScopeExportResult {
+        batch: super::ExportBatch::new(&args.output_dir, args.dry_run),
         exported_count: 1,
         root_index: None,
         org_summary: None,

@@ -7,7 +7,7 @@
 
 原生 API 回傳零筆時會產生空的 `objects/` 目錄和索引。若只匯出原生格式，而 Grafana 未提供任何指定的穩定版 API，匯出會失敗。請連同索引和中繼資料一起保存。
 
-面板匯出會先在同一目錄寫入暫存檔，同步成功後再逐檔替換。覆寫會拒絕符號連結、唯讀檔及 Unix 硬連結。整批中斷時仍可能混有新舊檔案，請保留先前的備份，另開新目錄重試。
+面板匯出會先在各目標目錄準備整批暫存檔，再逐檔替換。請預留可同時容納新舊備份的磁碟空間。覆寫會拒絕符號連結、唯讀檔及 Unix 硬連結。如果替換失敗，CLI 會嘗試回復先前的檔案，並列出需要手動回復的原檔位置。
 
 ## 何時使用
 當您需要一個本地匯出樹，供後續匯入、檢視、比對、Git review 或檔案 provisioning 工作流程使用時，使用這個指令。若您也需要每個匯出 org 範圍各自的版本歷史成品，請加上 `--include-history`。`prompt/` 路徑是給 Grafana UI 匯入用，不是給 dashboard API 匯入用；如果您只有一般或 raw 的 dashboard JSON，需要先轉成 prompt JSON，請使用 `dashboard convert raw-to-prompt`。
@@ -53,10 +53,10 @@ grafana-util dashboard export --profile lab --dashboard-uid cpu --model v2 --sha
 - `--provider-disable-deletion`、`--provider-allow-ui-updates`、`--provider-update-interval-seconds`：調整 provisioning 行為。
 - `--run`：未指定 `--output-dir` 時，寫入 artifact workspace run。`timestamp` 會建立新的時間戳 run，`latest` 會重用最新紀錄的 run。
 - `--run-id`：未指定 `--output-dir` 時，寫入指定名稱的 artifact workspace run。
-- `--dry-run`：預覽會寫出哪些內容。
+- `--dry-run` 會檢查目標路徑衝突，不寫入檔案。實際匯出仍可能受可用空間或寫入權限限制。
 
 ## 說明
-- 完整備份建議使用新目錄。`--include-history --overwrite` 會逐檔替換歷史版本，等該面板的新版本檔全部寫入成功才清理過期版本。整批匯出中斷時，目錄可能混有不同批次的檔案。
+- 完整備份建議使用新目錄。歷史版本清理也納入同一批次。若替換期間斷電或強制終止程式，目錄仍可能混有新舊版本。請保留最近一次驗證過的備份，另開新目錄重試。
 - UID 為 `index` 的面板會存成 `dashboard~index.json`，保留 `index.json` 給清單使用。檔案內的 UID 不變。
 - 若兩個 UID 產生相同路徑，請將這兩張面板分別匯出到不同目錄。`--overwrite` 無法解決這類衝突。
 - 預設會寫出 `raw/`、`prompt/`、`provisioning/`。

@@ -1,7 +1,7 @@
 use serde::Serialize;
 #[cfg(test)]
 use std::fs;
-use std::io::{BufWriter, Write};
+
 use std::path::Path;
 
 use crate::common::Result;
@@ -36,17 +36,8 @@ struct RootExportVariantsView<'a> {
     resource_v2: Option<&'a str>,
 }
 
-fn write_json_document_streaming<T: Serialize>(payload: &T, output_path: &Path) -> Result<()> {
-    super::super::files::write_dashboard_artifact(output_path, true, |file| {
-        let mut writer = BufWriter::new(file);
-        serde_json::to_writer_pretty(&mut writer, payload)?;
-        writer.write_all(b"\n")?;
-        writer.flush()?;
-        Ok(())
-    })
-}
-
 pub(super) fn write_all_orgs_root_export_bundle(
+    batch: &mut super::ExportBatch,
     output_dir: &Path,
     root_items: &[DashboardIndexItem],
     root_folders: &[FolderInventoryItem],
@@ -68,8 +59,8 @@ pub(super) fn write_all_orgs_root_export_bundle(
         },
         folders: root_folders,
     };
-    write_json_document_streaming(&root_index, &output_dir.join("index.json"))?;
-    write_json_document_streaming(
+    batch.index(&root_index, &output_dir.join("index.json"))?;
+    batch.index(
         &build_export_metadata(
             "root",
             root_items.len(),
@@ -113,7 +104,8 @@ mod tests {
         let temp = tempdir().unwrap();
         let path = temp.path().join("index.json");
         fs::write(&path, b"previous index\n").unwrap();
-        assert!(write_json_document_streaming(&FailingDocument, &path).is_err());
+        let mut batch = super::super::ExportBatch::new(temp.path(), false);
+        assert!(batch.index(&FailingDocument, &path).is_err());
         assert_eq!(fs::read(&path).unwrap(), b"previous index\n");
         assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
     }
@@ -147,7 +139,9 @@ mod tests {
             org_id: "1".to_string(),
         }];
 
+        let mut batch = super::super::ExportBatch::new(temp.path(), false);
         write_all_orgs_root_export_bundle(
+            &mut batch,
             output_dir,
             &root_items,
             &root_folders,
@@ -165,6 +159,7 @@ mod tests {
         )
         .unwrap();
 
+        batch.publish().unwrap();
         let index: Value =
             serde_json::from_str(&fs::read_to_string(output_dir.join("index.json")).unwrap())
                 .unwrap();
