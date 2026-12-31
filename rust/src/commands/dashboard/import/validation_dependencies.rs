@@ -12,7 +12,7 @@ use crate::dashboard::{
     is_builtin_datasource_ref, DEFAULT_DASHBOARD_TITLE,
 };
 use crate::grafana_api::DashboardResourceClient;
-use crate::sync::preflight::build_sync_preflight_document;
+use crate::sync::preflight::{build_sync_preflight_document, require_sync_preflight_summary};
 
 #[cfg(test)]
 #[path = "validation_datasource_scope_tests.rs"]
@@ -30,11 +30,6 @@ mod dependency_schema {
         pub(crate) const TITLE: &str = "title";
         pub(crate) const BODY: &str = "body";
         pub(crate) const SOURCE_PATH: &str = "sourcePath";
-    }
-
-    pub(super) mod summary {
-        pub(crate) const ROOT: &str = "summary";
-        pub(crate) const BLOCKING_COUNT: &str = "blockingCount";
     }
 }
 
@@ -484,13 +479,14 @@ fn build_dashboard_import_dependency_specs(
     Ok(desired_specs)
 }
 
-fn preflight_blocking_count(document: &Value) -> i64 {
-    document
-        .get(dependency_schema::summary::ROOT)
-        .and_then(Value::as_object)
-        .and_then(|summary| summary.get(dependency_schema::summary::BLOCKING_COUNT))
-        .and_then(Value::as_i64)
-        .unwrap_or(0)
+fn validate_dashboard_import_preflight(document: &Value) -> Result<()> {
+    let blocking = require_sync_preflight_summary(document)?.blocking_count;
+    if blocking > 0 {
+        return Err(message(format!(
+            "Refusing dashboard import because preflight reports {blocking} blocking checks."
+        )));
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_dashboard_import_dependencies_with_request<F>(
@@ -526,13 +522,7 @@ where
     let availability = build_dashboard_import_availability_from_datasources(&datasources);
     let document =
         build_sync_preflight_document(&desired_specs, Some(&Value::Object(availability)))?;
-    let blocking = preflight_blocking_count(&document);
-    if blocking > 0 {
-        return Err(message(format!(
-            "Refusing dashboard import because preflight reports {blocking} blocking checks."
-        )));
-    }
-    Ok(())
+    validate_dashboard_import_preflight(&document)
 }
 
 pub(crate) fn validate_dashboard_import_dependencies_with_client(
@@ -565,11 +555,30 @@ pub(crate) fn validate_dashboard_import_dependencies_with_client(
     let availability = build_dashboard_import_availability_from_datasources(&datasources);
     let document =
         build_sync_preflight_document(&desired_specs, Some(&Value::Object(availability)))?;
-    let blocking = preflight_blocking_count(&document);
-    if blocking > 0 {
-        return Err(message(format!(
-            "Refusing dashboard import because preflight reports {blocking} blocking checks."
-        )));
+    validate_dashboard_import_preflight(&document)
+}
+
+#[cfg(test)]
+mod preflight_summary_tests {
+    use super::validate_dashboard_import_preflight;
+    use serde_json::json;
+
+    #[test]
+    fn rejects_malformed_preflight_summary() {
+        for document in [
+            json!({}),
+            json!({"summary": {"checkCount": 1, "okCount": 1}}),
+            json!({"summary": {"checkCount": 1, "okCount": 1, "blockingCount": "0"}}),
+        ] {
+            assert!(validate_dashboard_import_preflight(&document).is_err());
+        }
+        assert!(validate_dashboard_import_preflight(
+            &json!({"summary": {"checkCount": 1, "okCount": 1, "blockingCount": 0}})
+        )
+        .is_ok());
+        assert!(validate_dashboard_import_preflight(
+            &json!({"summary": {"checkCount": 1, "okCount": 0, "blockingCount": 1}})
+        )
+        .is_err());
     }
-    Ok(())
 }
