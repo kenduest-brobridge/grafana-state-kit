@@ -57,7 +57,7 @@ pub(crate) use datasource_import_export_routed::{
     build_routed_datasource_import_dry_run_json, format_routed_datasource_import_summary_line,
     format_routed_datasource_scope_summary_fields, format_routed_datasource_source_org_label,
     format_routed_datasource_target_org_label, render_routed_datasource_import_org_table,
-    resolve_export_org_target_plan,
+    resolve_export_org_target_plan, resolve_export_org_target_plan_with_orgs,
 };
 #[allow(unused_imports)]
 pub(crate) use datasource_import_export_support::{
@@ -120,31 +120,6 @@ fn prepare(args: &DatasourceImportArgs, reviewed: &Review) -> Result<PreparedDat
     )
 }
 
-fn created_datasource_id(
-    response: &serde_json::Value,
-    payload: &serde_json::Value,
-) -> Option<String> {
-    let datasource = &response["datasource"];
-    [&datasource["uid"], &response["uid"], &payload["uid"]]
-        .into_iter()
-        .filter_map(serde_json::Value::as_str)
-        .find(|uid| {
-            !uid.is_empty()
-                && uid.len() <= 40
-                && uid
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
-        })
-        .map(str::to_owned)
-        .or_else(|| {
-            datasource["id"]
-                .as_u64()
-                .or_else(|| response["id"].as_u64())
-                .filter(|id| *id > 0)
-                .map(|id| format!("id:{id}"))
-        })
-}
-
 fn execute(
     client: &JsonHttpClient,
     reviewed: &Review,
@@ -176,9 +151,13 @@ fn execute(
                 })?;
         }
         if request.method == reqwest::Method::POST {
-            let key = created_datasource_id(&serde_json::Value::Null, &request.payload)
+            let key = crate::grafana_api::datasource_uid(&request.payload["uid"])
+                .map(str::to_owned)
                 .unwrap_or_else(|| format!("row:{}", index + 1));
-            crate::common::begin_creation("datasource", &reviewed.report.target_org_id, &key)?;
+            crate::common::begin_creation("datasource", &reviewed.report.target_org_id, &key)
+                .inspect_err(|_| {
+                    progress.report("Datasource");
+                })?;
         }
         let response = client
             .request_json(
@@ -190,19 +169,24 @@ fn execute(
             .inspect_err(|_| {
                 progress.report("Datasource");
             })?;
-        progress.acknowledge();
         if request.method == reqwest::Method::POST {
-            if let Some(created) =
-                created_datasource_id(&response.unwrap_or_default(), &request.payload)
-            {
-                crate::common::record_created(
-                    "datasource",
-                    &reviewed.report.target_org_id,
-                    &created,
-                )?;
-            } else {
-                eprintln!("Created datasource without a usable UID or ID. Check the destination before recovery.");
-            }
+            let created = crate::grafana_api::created_datasource_id(
+                &response.unwrap_or_default(),
+                request
+                    .payload
+                    .as_object()
+                    .ok_or_else(|| message("Datasource import payload must be an object."))?,
+            )
+            .inspect_err(|_| {
+                progress.report("Datasource");
+            })?;
+            progress.acknowledge();
+            crate::common::record_created("datasource", &reviewed.report.target_org_id, &created)
+                .inspect_err(|_| {
+                progress.report("Datasource");
+            })?;
+        } else {
+            progress.acknowledge();
         }
     }
     println!(
@@ -221,18 +205,13 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
     let admin_client = admin_api.http_client();
     let scopes = discover_export_org_import_scopes(args)?;
 
-    if args.dry_run && args.json {
-        println!("{}", build_routed_datasource_import_dry_run_json(args)?);
-        return Ok(0);
-    }
-
-    let mut org_rows = Vec::new();
+    let orgs = list_orgs(admin_client)?;
     let mut plans = Vec::new();
     let mut routing = args.clone();
     routing.dry_run = true;
     let mut pending = Vec::new();
     for scope in scopes {
-        let plan = resolve_export_org_target_plan(admin_client, &routing, &scope)?;
+        let plan = resolve_export_org_target_plan_with_orgs(admin_client, &routing, &scope, &orgs)?;
         if !args.dry_run && plan.target_org_id.is_none() {
             if !args.create_missing_orgs || scope.source_org_name.trim().is_empty() {
                 return Err(message(format!(
@@ -264,47 +243,54 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
         let datasource_count = load_import_records(&plan.input_dir, args.input_format)?
             .1
             .len();
-        org_rows.push(vec![
-            plan.source_org_id.to_string(),
-            if plan.source_org_name.is_empty() {
-                "-".to_string()
-            } else {
-                plan.source_org_name.clone()
-            },
-            plan.org_action.to_string(),
-            format_routed_datasource_target_org_label(plan.target_org_id),
-            datasource_count.to_string(),
-            plan.input_dir.display().to_string(),
-        ]);
-        plans.push(plan);
+        plans.push((plan, datasource_count));
     }
-    let source_org_labels = plans
-        .iter()
-        .map(|plan| {
-            format_routed_datasource_source_org_label(plan.source_org_id, &plan.source_org_name)
-        })
-        .collect::<Vec<String>>();
+    if args.dry_run && args.json {
+        println!(
+            "{}",
+            build_routed_datasource_import_dry_run_json(args, &admin_api, &plans)?
+        );
+        return Ok(0);
+    }
     if args.dry_run && args.table {
+        let org_rows = plans
+            .iter()
+            .map(|(plan, count)| {
+                vec![
+                    plan.source_org_id.to_string(),
+                    if plan.source_org_name.is_empty() {
+                        "-".to_string()
+                    } else {
+                        plan.source_org_name.clone()
+                    },
+                    plan.org_action.to_string(),
+                    format_routed_datasource_target_org_label(plan.target_org_id),
+                    count.to_string(),
+                    plan.input_dir.display().to_string(),
+                ]
+            })
+            .collect::<Vec<_>>();
+        let source_org_labels = plans
+            .iter()
+            .map(|(plan, _)| {
+                format_routed_datasource_source_org_label(plan.source_org_id, &plan.source_org_name)
+            })
+            .collect::<Vec<_>>();
         for line in render_routed_datasource_import_org_table(&org_rows, !args.no_header) {
             println!("{line}");
         }
         let existing_org_count = plans
             .iter()
-            .filter(|plan| plan.org_action == "exists")
+            .filter(|(plan, _)| plan.org_action == "exists")
             .count();
         let missing_org_count = plans
             .iter()
-            .filter(|plan| plan.org_action == "missing")
+            .filter(|(plan, _)| plan.org_action == "missing")
             .count();
         let would_create_org_count = plans
             .iter()
-            .filter(|plan| plan.org_action == "would-create")
+            .filter(|(plan, _)| plan.org_action == "would-create")
             .count();
-        let datasource_count = org_rows
-            .iter()
-            .filter_map(|row| row.get(4))
-            .filter_map(|value| value.parse::<usize>().ok())
-            .sum();
         println!(
             "{}",
             format_routed_datasource_import_summary_line(
@@ -313,7 +299,7 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
                 existing_org_count,
                 missing_org_count,
                 would_create_org_count,
-                datasource_count,
+                plans.iter().map(|(_, count)| count).sum(),
                 args.input_dir
                     .as_ref()
                     .ok_or_else(|| message("Datasource import requires --input-dir or --local."))?,
@@ -323,7 +309,7 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
     let mut prepared = Vec::new();
     let mut tokens = Vec::new();
     let scope_count = plans.len() + pending.len();
-    for plan in plans {
+    for (plan, _) in plans {
         if args.dry_run && !args.table {
             println!(
                 "{}",
@@ -365,14 +351,15 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
         crate::common::report_import_target(
             "Datasource",
             admin_client.base_url(),
-            &scope.source_org_id.to_string(),
-            "create organization",
+            "new",
+            &format!("create organization for source org {}", scope.source_org_id),
         );
         let plan = resolve_export_org_target_plan(admin_client, args, &scope)?;
         if plan.org_action != "created" {
-            return Err(message(
-                "Datasource destination organization appeared during import. Preview again.",
-            ));
+            return Err(message(format!(
+                "Destination org ID {} now exists and may have been assigned to an earlier creation in this import. No datasources were written. Check the creation journal and verify the source and destination IDs before retrying, even for a single org.",
+                scope.source_org_id
+            )));
         }
         let id = plan
             .target_org_id
@@ -427,22 +414,40 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn datasource_creation_records_only_stable_identifiers() {
-        let payload = json!({"name":"private", "secureJsonData":{"password":"private"}});
-        assert_eq!(created_datasource_id(&Value::Null, &payload), None);
-        for (response, expected) in [
-            (json!({"datasource":{"uid":"new-1"},"id":3}), "new-1"),
-            (json!({"datasource":{"uid":"https://bad/"},"id":3}), "id:3"),
-        ] {
-            assert_eq!(
-                created_datasource_id(&response, &payload).as_deref(),
-                Some(expected)
-            );
-        }
+    fn datasource_creation_records_only_verified_identifiers() {
+        let payload = json!({"name":"private", "uid":"new-1"});
+        let payload = payload.as_object().unwrap();
+        let validate = crate::grafana_api::created_datasource_id;
+        let generated = json!({"name":"requested"});
+        let generated = generated.as_object().unwrap();
+        assert!(validate(&json!({"datasource":{"uid":"unrelated"}}), generated).is_err());
         assert_eq!(
-            created_datasource_id(&Value::Null, &json!({"uid":"explicit"})).as_deref(),
-            Some("explicit")
+            validate(
+                &json!({"datasource":{"uid":"assigned","name":"requested"}}),
+                generated
+            )
+            .unwrap(),
+            "assigned"
         );
+        assert_eq!(
+            validate(
+                &json!({"datasource":{"uid":"new-1", "id":3},"id":3,"name":"private"}),
+                payload
+            )
+            .unwrap(),
+            "new-1"
+        );
+        for response in [
+            Value::Null,
+            json!({"message":"ok"}),
+            json!({"uid":"new-1"}),
+            json!({"datasource":{"uid":"other"}}),
+            json!({"datasource":{"uid":"new-1"},"name":"other"}),
+            json!({"datasource":{"uid":"new-1","id":3},"id":4}),
+            json!({"datasource":{"uid":"https://bad/"}}),
+        ] {
+            assert!(validate(&response, payload).is_err(), "{response}");
+        }
     }
 
     #[test]

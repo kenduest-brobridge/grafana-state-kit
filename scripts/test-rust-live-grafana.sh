@@ -2008,7 +2008,20 @@ run_alert_restore_smoke() {
   check_restore_pair alert "${source}" /api/v1/provisioning/alert-rules/cpu-high /api/v1/provisioning/alert-rules/cpu-companion rules
 }
 
+check_generated_datasource_uid() {
+  local result uid
+  result="$("$(datasource_bin)" datasource add \
+    --url "${GRAFANA_URL}" --token "${GRAFANA_API_TOKEN}" \
+    --name "Generated UID" --type prometheus --access proxy \
+    --datasource-url "http://generated.invalid")"
+  uid="$(api GET /api/datasources | jq -er '.[] | select(.name == "Generated UID") | .uid | select(length > 0)')"
+  [[ "$result" == "Created datasource uid=$uid name=Generated UID" ]] \
+    || fail "datasource add did not report the UID assigned by Grafana"
+  api DELETE "/api/datasources/uid/$uid" >/dev/null
+}
+
 run_datasource_smoke() {
+  check_generated_datasource_uid
   local add_dry_run_log="${WORK_DIR}/datasource-add-dry-run.json"
   local delete_dry_run_log="${WORK_DIR}/datasource-delete-dry-run.json"
   local dry_run_log="${WORK_DIR}/datasource-import-dry-run.json"

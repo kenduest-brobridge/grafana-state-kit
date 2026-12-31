@@ -8,6 +8,61 @@ pub(crate) struct DatasourceResourceClient<'a> {
     http: &'a JsonHttpClient,
 }
 
+pub(crate) fn datasource_uid(value: &Value) -> Option<&str> {
+    value.as_str().filter(|uid| {
+        !uid.is_empty()
+            && uid.len() <= 40
+            && uid
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    })
+}
+
+// A successful HTTP status alone does not establish which resource was created.
+pub(crate) fn created_datasource_id(
+    response: &Value,
+    payload: &Map<String, Value>,
+) -> Result<String> {
+    let invalid = || {
+        message("Unexpected datasource create response from Grafana; creation outcome is unknown. Check the destination before retrying.")
+    };
+    let datasource = response
+        .get("datasource")
+        .and_then(Value::as_object)
+        .ok_or_else(invalid)?;
+    let uid = datasource
+        .get("uid")
+        .and_then(datasource_uid)
+        .ok_or_else(invalid)?;
+    let requested_uid = payload
+        .get("uid")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    if requested_uid.is_some_and(|expected| expected != uid)
+        || response
+            .get("uid")
+            .is_some_and(|value| value.as_str() != Some(uid))
+    {
+        return Err(invalid());
+    }
+    // When Grafana assigns the UID, the name ties the response to this request.
+    let names = [response.get("name"), datasource.get("name")];
+    if requested_uid.is_none() && names.iter().all(Option::is_none) {
+        return Err(invalid());
+    }
+    for name in names.into_iter().flatten() {
+        if !name.is_string() || Some(name) != payload.get("name") {
+            return Err(invalid());
+        }
+    }
+    if let (Some(outer), Some(inner)) = (response.get("id"), datasource.get("id")) {
+        if outer != inner {
+            return Err(invalid());
+        }
+    }
+    Ok(uid.to_owned())
+}
+
 impl<'a> DatasourceResourceClient<'a> {
     pub(crate) fn new(http: &'a JsonHttpClient) -> Self {
         Self { http }
@@ -62,17 +117,18 @@ impl<'a> DatasourceResourceClient<'a> {
         &self,
         payload: &Map<String, Value>,
     ) -> Result<Map<String, Value>> {
-        match self.request_json(
+        let response = self.request_json(
             Method::POST,
             "/api/datasources",
             &[],
             Some(&Value::Object(payload.clone())),
-        )? {
-            Some(Value::Object(object)) => Ok(object),
-            _ => Err(message(
-                "Unexpected datasource create response from Grafana.",
-            )),
-        }
+        )?;
+        let response = response.unwrap_or_default();
+        created_datasource_id(&response, payload)?;
+        let Value::Object(object) = response else {
+            unreachable!("validated datasource response is an object")
+        };
+        Ok(object)
     }
 
     pub(crate) fn update_datasource_by_uid(

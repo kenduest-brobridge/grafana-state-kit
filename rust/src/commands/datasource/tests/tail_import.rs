@@ -19,18 +19,27 @@ fn routed_datasource_import_text_dry_run_never_writes() {
 
     for (org_exists, create_missing_orgs) in [(true, false), (false, false), (false, true)] {
         let temp = tempdir().unwrap();
-        let input_dir = write_multi_org_import_fixture(
-            temp.path(),
-            &[(
-                3,
-                "Ops",
+        let mut scopes = vec![(
+            3,
+            "Ops",
+            vec![json!({
+                "uid": "prom-main", "name": "Prometheus", "type": "prometheus",
+                "access": "proxy", "url": "http://prometheus:9090", "isDefault": false,
+                "org": "Ops", "orgId": "3"
+            })],
+        )];
+        if !create_missing_orgs {
+            scopes.push((
+                4,
+                "Other",
                 vec![json!({
-                    "uid": "prom-main", "name": "Prometheus", "type": "prometheus",
+                    "uid": "other", "name": "Other", "type": "prometheus",
                     "access": "proxy", "url": "http://prometheus:9090", "isDefault": false,
-                    "org": "Ops", "orgId": "3"
+                    "org": "Other", "orgId": "4"
                 })],
-            )],
-        );
+            ));
+        }
+        let input_dir = write_multi_org_import_fixture(temp.path(), &scopes);
         let listener = match TcpListener::bind("127.0.0.1:0") {
             Ok(listener) => listener,
             Err(error) if error.kind() == ErrorKind::PermissionDenied => return,
@@ -135,6 +144,14 @@ fn routed_datasource_import_text_dry_run_never_writes() {
         );
         assert_eq!(result.unwrap(), 0);
         assert!(!requests.is_empty());
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|request| request.starts_with("GET /api/orgs "))
+                .count(),
+            if create_missing_orgs { 1 } else { 4 },
+            "each planning pass should fetch orgs once: {requests:?}"
+        );
     }
 }
 

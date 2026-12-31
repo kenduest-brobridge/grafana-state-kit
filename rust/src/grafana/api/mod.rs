@@ -39,7 +39,7 @@ pub(crate) use dashboard::{
     validate_dashboard_resource_v2_list_response, validate_dashboard_resource_v2_response,
     DashboardResourceApiVersion, DashboardResourceClient,
 };
-pub(crate) use datasource::DatasourceResourceClient;
+pub(crate) use datasource::{created_datasource_id, datasource_uid, DatasourceResourceClient};
 
 #[cfg(test)]
 #[path = "tests.rs"]

@@ -63,14 +63,16 @@ pub(super) fn run_datasource_add(args: super::DatasourceAddArgs) -> Result<()> {
             matching.action
         )));
     }
-    datasource_client.create_datasource(
+    let created = datasource_client.create_datasource(
         payload
             .as_object()
             .ok_or_else(|| message("Datasource add payload must be an object."))?,
     )?;
     println!(
         "Created datasource uid={} name={}",
-        args.uid.unwrap_or_default(),
+        created["datasource"]["uid"]
+            .as_str()
+            .expect("validated datasource UID"),
         args.name
     );
     Ok(())

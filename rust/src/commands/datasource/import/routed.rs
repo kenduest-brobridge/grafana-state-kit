@@ -1,16 +1,17 @@
 //! Import orchestration for Core resources, including input normalization and apply contract handling.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::path::Path;
 
 use crate::common::{message, render_json_value, tool_version, Result};
+use crate::grafana_api::GrafanaApiClient;
 use crate::http::JsonHttpClient;
 
 use super::{
-    build_api_client, build_datasource_import_dry_run_json_value,
-    build_http_client_for_org_from_api, collect_datasource_import_dry_run_report, create_org,
-    describe_datasource_import_mode, list_orgs, load_import_records, org_id_string_from_value,
-    DatasourceExportOrgScope, DatasourceExportOrgTargetPlan, DatasourceImportArgs,
+    build_datasource_import_dry_run_json_value, build_http_client_for_org_from_api,
+    collect_datasource_import_dry_run_report, create_org, describe_datasource_import_mode,
+    list_orgs, org_id_string_from_value, DatasourceExportOrgScope, DatasourceExportOrgTargetPlan,
+    DatasourceImportArgs,
 };
 
 pub(crate) fn resolve_export_org_target_plan(
@@ -19,6 +20,15 @@ pub(crate) fn resolve_export_org_target_plan(
     scope: &DatasourceExportOrgScope,
 ) -> Result<DatasourceExportOrgTargetPlan> {
     let orgs = list_orgs(admin_client)?;
+    resolve_export_org_target_plan_with_orgs(admin_client, args, scope, &orgs)
+}
+
+pub(crate) fn resolve_export_org_target_plan_with_orgs(
+    admin_client: &JsonHttpClient,
+    args: &DatasourceImportArgs,
+    scope: &DatasourceExportOrgScope,
+    orgs: &[Map<String, Value>],
+) -> Result<DatasourceExportOrgTargetPlan> {
     for org in orgs {
         let org_id_text = org_id_string_from_value(org.get("id"));
         if org_id_text == scope.source_org_id.to_string() {
@@ -198,29 +208,24 @@ pub(crate) fn format_routed_datasource_import_summary_line(
 
 pub(crate) fn build_routed_datasource_import_dry_run_json(
     args: &DatasourceImportArgs,
+    admin_api: &GrafanaApiClient,
+    plans: &[(DatasourceExportOrgTargetPlan, usize)],
 ) -> Result<String> {
-    let admin_api = build_api_client(&args.common)?;
-    let admin_client = admin_api.http_client();
-    let scopes = super::discover_export_org_import_scopes(args)?;
     let mut orgs = Vec::new();
     let mut imports = Vec::new();
     let mut tokens = Vec::new();
-    for scope in scopes {
-        let plan = resolve_export_org_target_plan(admin_client, args, &scope)?;
-        let datasource_count = load_import_records(&plan.input_dir, args.input_format)?
-            .1
-            .len();
+    for (plan, datasource_count) in plans {
         orgs.push(json!({
             "sourceOrgId": plan.source_org_id,
             "sourceOrgName": plan.source_org_name,
             "orgAction": plan.org_action,
             "targetOrgId": plan.target_org_id,
-            "datasourceCount": datasource_count,
+            "datasourceCount": *datasource_count,
             "importDir": plan.input_dir.display().to_string(),
         }));
         let preview = if let Some(target_org_id) = plan.target_org_id {
             let scoped_args = super::scoped_args(args, target_org_id, plan.input_dir.clone());
-            let scoped_client = build_http_client_for_org_from_api(&admin_api, target_org_id)?;
+            let scoped_client = build_http_client_for_org_from_api(admin_api, target_org_id)?;
             let report = collect_datasource_import_dry_run_report(&scoped_client, &scoped_args)?;
             if let Some(token) = &report.if_match {
                 tokens.push(token.clone());
@@ -233,7 +238,7 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
                 "targetOrgId": Value::Null,
                 "datasources": [],
                 "summary": {
-                    "datasourceCount": datasource_count,
+                    "datasourceCount": *datasource_count,
                     "wouldCreate": 0,
                     "wouldUpdate": 0,
                     "wouldSkip": 0,
@@ -261,16 +266,11 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
     }
     let summary = json!({
         "orgCount": orgs.len(),
-        "sourceOrgLabels": orgs.iter().map(|entry| {
-            format_routed_datasource_source_org_label(
-                entry.get("sourceOrgId").and_then(Value::as_i64).unwrap_or_default(),
-                entry.get("sourceOrgName").and_then(Value::as_str).unwrap_or_default(),
-            )
-        }).collect::<Vec<String>>(),
-        "existingOrgCount": orgs.iter().filter(|entry| entry.get("orgAction") == Some(&Value::String("exists".to_string()))).count(),
-        "missingOrgCount": orgs.iter().filter(|entry| entry.get("orgAction") == Some(&Value::String("missing".to_string()))).count(),
-        "wouldCreateOrgCount": orgs.iter().filter(|entry| entry.get("orgAction") == Some(&Value::String("would-create".to_string()))).count(),
-        "datasourceCount": imports.iter().filter_map(|entry| entry.get("summary").and_then(|summary| summary.get("datasourceCount")).and_then(Value::as_i64)).sum::<i64>(),
+        "sourceOrgLabels": plans.iter().map(|(plan, _)| format_routed_datasource_source_org_label(plan.source_org_id, &plan.source_org_name)).collect::<Vec<_>>(),
+        "existingOrgCount": plans.iter().filter(|(plan, _)| plan.org_action == "exists").count(),
+        "missingOrgCount": plans.iter().filter(|(plan, _)| plan.org_action == "missing").count(),
+        "wouldCreateOrgCount": plans.iter().filter(|(plan, _)| plan.org_action == "would-create").count(),
+        "datasourceCount": plans.iter().map(|(_, count)| count).sum::<usize>(),
     });
     let token = super::recovery::routed_digest(args, &tokens, imports.len())?;
     render_json_value(&json!({

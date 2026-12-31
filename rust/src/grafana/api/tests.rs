@@ -1092,7 +1092,10 @@ fn dashboard_resource_client_lists_and_updates_folders() {
 #[test]
 fn datasource_resource_client_crud_requests() {
     let responses = vec![
-        http_response("200 OK", r#"{"uid":"prom-main","name":"Prometheus"}"#),
+        http_response(
+            "200 OK",
+            r#"{"datasource":{"uid":"prom-main","name":"Prometheus"},"id":1,"name":"Prometheus"}"#,
+        ),
         http_response(
             "200 OK",
             r#"{"uid":"prom-main","name":"Prometheus Updated"}"#,
@@ -1124,7 +1127,7 @@ fn datasource_resource_client_crud_requests() {
 
     handle.join().unwrap();
 
-    assert_eq!(created["uid"], "prom-main");
+    assert_eq!(created["datasource"]["uid"], "prom-main");
     assert_eq!(updated["name"], "Prometheus Updated");
     assert_eq!(deleted["status"], "deleted");
 
