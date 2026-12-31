@@ -138,6 +138,45 @@ macro_rules! sequence_server_or_skip {
     };
 }
 
+#[test]
+fn current_org_clients_preserve_payload_and_http_errors() {
+    for client_kind in 0..3 {
+        let responses = vec![
+            http_response("200 OK", r#"{"id":7}"#),
+            http_response("200 OK", "[]"),
+            http_response("204 No Content", ""),
+            http_response("401 Unauthorized", "denied"),
+            http_response("403 Forbidden", "denied"),
+            http_response("500 Internal Server Error", "failed"),
+        ];
+        let (base_url, requests, handle) = sequence_server_or_skip!(responses);
+        let api = build_test_api(base_url);
+        let read = || match client_kind {
+            0 => api.access().fetch_current_org(),
+            1 => api.dashboard().fetch_current_org(),
+            _ => DatasourceResourceClient::new(api.http_client()).fetch_current_org(),
+        };
+        assert_eq!(read().unwrap()["id"], 7);
+        assert!(read()
+            .unwrap_err()
+            .to_string()
+            .contains("Unexpected current-org payload"));
+        assert!(read()
+            .unwrap_err()
+            .to_string()
+            .contains("did not return current-org metadata"));
+        for status in [401, 403, 500] {
+            assert_eq!(read().unwrap_err().status_code(), Some(status));
+        }
+        handle.join().unwrap();
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 6);
+        assert!(requests
+            .iter()
+            .all(|request| request.starts_with("GET /api/org ")));
+    }
+}
+
 fn build_test_api(base_url: String) -> GrafanaApiClient {
     GrafanaApiClient::from_connection(GrafanaConnection::new(
         base_url,

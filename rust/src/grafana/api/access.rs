@@ -96,16 +96,7 @@ impl<'a> AccessResourceClient<'a> {
 
     #[allow(dead_code)]
     pub(crate) fn fetch_current_org(&self) -> Result<Map<String, Value>> {
-        match self.request_json(Method::GET, "/api/org", &[], None)? {
-            Some(value) => {
-                let object = value
-                    .as_object()
-                    .cloned()
-                    .ok_or_else(|| message("Unexpected current-org payload from Grafana."))?;
-                Ok(object)
-            }
-            None => Err(message("Grafana did not return current-org metadata.")),
-        }
+        super::fetch_current_org(self.http)
     }
 
     pub(crate) fn list_orgs(&self) -> Result<Vec<Map<String, Value>>> {

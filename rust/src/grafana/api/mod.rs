@@ -10,6 +10,20 @@ mod connection;
 mod dashboard;
 mod datasource;
 
+fn fetch_current_org(
+    http: &crate::http::JsonHttpClient,
+) -> crate::common::Result<serde_json::Map<String, serde_json::Value>> {
+    match http.request_json(reqwest::Method::GET, "/api/org", &[], None)? {
+        Some(serde_json::Value::Object(object)) => Ok(object),
+        Some(_) => Err(crate::common::message(
+            "Unexpected current-org payload from Grafana.",
+        )),
+        None => Err(crate::common::message(
+            "Grafana did not return current-org metadata.",
+        )),
+    }
+}
+
 pub(crate) use access::{collect_access_pages, list_org_pages, AccessResourceClient};
 #[cfg(test)]
 pub(crate) use alerting::expect_object_list;

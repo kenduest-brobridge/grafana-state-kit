@@ -360,11 +360,7 @@ impl<'a> DashboardResourceClient<'a> {
     }
 
     pub(crate) fn fetch_current_org(&self) -> Result<Map<String, Value>> {
-        match self.request_json(Method::GET, "/api/org", &[], None)? {
-            Some(Value::Object(object)) => Ok(object),
-            Some(_) => Err(message("Unexpected current-org payload from Grafana.")),
-            None => Err(message("Grafana did not return current-org metadata.")),
-        }
+        super::fetch_current_org(self.http)
     }
 
     pub(crate) fn list_orgs(&self) -> Result<Vec<Map<String, Value>>> {
