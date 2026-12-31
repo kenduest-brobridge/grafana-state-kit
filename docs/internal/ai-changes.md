@@ -1,6 +1,15 @@
 # ai-changes.md
 
 Current AI change log only.
+- Added Team recovery context and admin demotion previews, indexed multi-row team matches and routed staged checks through Sync exports. Dashboard live adapters now supply authoring requests.
+- Separated team import phases, shared membership safeguards and checked write intent at import entry points. Moved staged artifacts under Status and guarded command HTTP dependencies.
+- Shared import preview rules, isolated profile resolution and separated Access user batch planning, execution and reporting. Rejected ambiguous team identities and deferred missing dashboard directory creation until publication.
+- Planned complete user imports before backup and narrowed live user rechecks. Dashboard export now checks paths through the same batch in preview and write modes.
+- Introduced shared staged input paths independent of CLI arguments and checked direct relative paths against module ownership.
+- Staged dashboard export files before publication with rollback on handled errors. Shared destination checks with preview, reused contact reads during live planning and unified workspace input selection.
+- Separated configured artifact lookup from path resolution and grouped private status and datasource modules under their owners.
+- Moved private CLI and inspection modules under their owners, shared artifact resolution and separated workspace input selection from status dispatch.
+- Preflighted mixed native file collisions, made dashboard write intent independent of CLI normalization, reused alert preview reads and separated access user planning from execution.
 - Added a validated dashboard import context and write gate, extracted Classic progress rendering, typed optional alert reads and corrected wrapped detail scroll limits.
 - Shared connection resolution, dashboard import orchestration and viewport paging. Moved live status, sync and alert workflows out of the Grafana client layer.
 - Updated terminal browsers and status overview with adaptive panes, read-only controls, cell-aware truncation and centered search.

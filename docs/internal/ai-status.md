@@ -1,6 +1,12 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Keep Team lookup indexes local to one inventory. Verify live state after interrupted writes before using a backup or creation journal. Dashboard authoring receives fetch and publish callbacks from live adapters.
+- Keep staged loading independent of Overview presentation. Only transport code should construct HTTP clients. Validate write intent before reading Access and Alert import bundles, including calls that skip CLI parsing.
+- Resolve profiles in commands/connection.rs. Keep Grafana clients independent of profile configuration. Access team writes require exact spelling and reject case collisions. Keep removal approval separate from overwrite.
+- Build all user plans before backup. Keep fresh identity checks for each write, including independent login and email matches. Preserve full checks for missing targets.
+- Explicit workspace sources take precedence over competing discoveries. Share contact inventory only during one planning pass and recheck each write. Access user writes must recheck the planned target and report unconfirmed permission changes after creation.
+- ExportBatch prepares dashboard files before replacing them and rolls back handled publication failures. Forced termination during publication can still leave a mixed directory.
 - Dashboard Classic and V2 writes require LiveImport. Keep the original input path for single-file output and recovery. Recheck wrapped detail scrolling when upgrading Ratatui.
 - Keep command workflows outside Grafana API clients. Run `cargo test --test architecture` in `rust/` to check direct imports.
 - Browser layouts use the shared TUI shell. Check narrow and wide frames, focus, local read-only and modal key labels when changing browser actions.

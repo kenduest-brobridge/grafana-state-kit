@@ -33,7 +33,7 @@ parallel analysis pipeline. Its job is to:
 
 The maintained mental model is:
 
-`OverviewArgs -> artifacts -> overview document -> text/json/tui`
+`OverviewArgs -> StagedInputs -> artifacts -> overview document -> text/json/tui`
 
 That single path should stay easy to trace in code.
 
@@ -44,7 +44,7 @@ That single path should stay easy to trace in code.
   - This is the entrypoint and orchestration layer.
   - It should stay readable from top to bottom.
 
-- `rust/src/commands/status/overview/artifacts.rs`
+- `rust/src/commands/status/staged_artifacts.rs`
   - Owns staged input loading, validation, and `OverviewArtifact` construction.
   - This is where new artifact kinds or new input sources should be added first.
 
@@ -56,7 +56,7 @@ That single path should stay easy to trace in code.
   - Owns section, view, and item projection for JSON/TUI consumers.
   - This is a presentation-model layer, not an input-loading layer.
 
-- `rust/src/commands/status/overview/support.rs`
+- `rust/src/commands/status/staged_support.rs`
   - Owns shared JSON/file helpers and common normalization helpers used by sibling modules.
   - Keep this low-level and boring.
 
@@ -69,7 +69,7 @@ That single path should stay easy to trace in code.
 The intended flow is linear:
 
 1. `OverviewArgs`
-2. `build_overview_artifacts`
+2. `build_overview_artifacts` converts paths to `StagedInputs` and calls `build_staged_artifacts`. Status and workspace can supply the same paths without constructing overview CLI arguments.
 3. `build_overview_document`
 4. `render_overview_text` or JSON serialization or TUI
 

@@ -19,14 +19,25 @@
 
 ### 修改共用行為時的入口
 
-- Dashboard、Datasource、Resource 和 Workspace 共用 `commands/connection.rs`。明確的 URL 優先於環境變數，其次是 Profile。三者都沒有時拒絕連線。各命令仍須明確選擇是否帶入組織標頭。
-- Dashboard 匯入從 `commands/dashboard/import_policy.rs` 判斷執行模式與寫入範圍。`import/apply.rs` 的 `run_import` 共用輸入驗證、備份目的地檢查與格式選擇，後端處理讀取及互動選取。Classic 限制由自動選擇和明確指定格式共用。
+- CLI 說明、補全和分派由 `cli/mod.rs` 組合。Dashboard 的相依性分析和查詢特徵由 `commands/dashboard/mod.rs` 管理。
+- `commands/config/profile/artifacts.rs` 讀取設定並傳入根目錄，`common/artifact_workspace.rs` 只解析執行編號與路徑。各命令決定省略編號時的預設值與更新最新指標的時機。
+- Status 的即時彙整和終端介面由 `commands/status/mod.rs` 組合。共用時間判斷屬於 `project_status::freshness`。Datasource 的即時與離線狀態由 `datasource::project_status` 管理。Workspace 在 `commands/sync/input_normalization.rs` 共用來源選擇規則。
+- `commands/dashboard/export_batch.rs` 讓預覽和正式匯出共用目的地檢查。預覽只檢查路徑，正式匯出才建立目錄、暫存檔及回復資料。多組織的最外層索引與各組織資料一起發布。回復機制只處理程式能捕捉的錯誤。
+- `StagedInputs` 在 `commands/status/staged_inputs.rs` 定義，由 `project_status` 共用。Workspace、Status 和 Overview 各自在命令入口轉換輸入路徑，輸出格式不參與來源選擇。
+- Workspace 預覽先採用明確指定的來源。指定的檔案讀取失敗時，直接回報錯誤。Workspace 和 Status 共享狀態資料與文字輸出，Status 的資源彙整仍使用 Workspace 的預檢結果。
+- Dashboard 混合匯出先檢查檔名碰撞，僅在需要辨識同名檔案的資料夾時預讀原生資源。`export_scope/native.rs` 共用原生文件、寫檔和索引邏輯。
+- Access 使用者匯入先對整批執行 `plan_user`，確認可執行後才建立備份及逐筆寫入。`recheck_user` 會查詢最新資料並精確比對身分與權限。建立帳號、全域身分異動及純數字的組織查詢仍讀取完整清單。若執行中目標發生變動，後續寫入會停止，已完成的變更仍保留。
+
+- `commands/connection.rs` 整合各命令的 Profile、認證與組織標頭。`grafana/api` 只接收解析後的連線資料。明確的 URL 優先於環境變數，其次是 Profile。三者都沒有時拒絕連線。
+- Dashboard 和 Alert 匯入共用 `common/import_mode.rs`。Access 四種資源共用解析器預設值，測試對照同一套預覽規則。各資源分別檢查指紋、組織建立與成員移除權限。
+- Dashboard 匯入從 `commands/dashboard/import_policy.rs` 判斷寫入範圍。`import/apply.rs` 的 `run_import` 共用輸入驗證、備份目的地檢查與格式選擇，後端處理讀取及互動選取。Classic 限制由自動選擇和明確指定格式共用。
+- Access 使用者匯入先規劃整批，再準備備份、逐筆執行並彙整結果。團隊名稱用 ASCII 大小寫比對偵測衝突，寫入要求名稱完全相同。一般跨站搬移以名稱尋找目標，回復原站備份還會比對身分識別碼。
 - `ImportContext` 保存選定的格式、執行模式、寫入策略及原始輸入。Classic 與 V2 寫入入口都要求 `LiveImport`，預覽無法轉成這個型別。Classic 的進度與摘要由 `import/apply_live_render.rs` 輸出，單檔操作顯示原始檔名。
 - 原生 V2 在 `import/resource_v2.rs` 建立計畫、檢查相依性並產生指紋。`resource_v2_preview.rs` 只呈現計畫，`resource_v2_execute.rs` 負責備份、目標複查、寫入與中斷回報。
 - Alert 路徑由 `grafana/api/alerting.rs` 管理。比較與寫入規則位於 `commands/alert/live.rs`，跨資源狀態由 `commands/status/project_status_live.rs` 組合。API client 不依賴命令流程。
-- `OptionalAlertRead` 區分規則、範本與通知政策清單。規則或範本明細回傳 404 時要核對清單，規則索引僅供同一目標的一次預覽使用。
+- `OptionalAlertRead` 區分規則、範本與通知政策清單。規則或範本明細回傳 404 時要核對清單。規則索引只供預覽使用。聯絡點清單可在一次預覽或寫入規劃內共用，每筆寫入前仍重新查詢。
 - TUI 詳細內容由 `common/tui/shell.rs` 使用 Ratatui 的 `Paragraph::line_count` 計算換行後的列數。升級 Ratatui 時須檢查 `unstable-rendered-line-info`，並驗證有邊框與無邊框的視窗。
-- 在 `rust/` 執行 `cargo test --test architecture` 檢查直接依賴，另以資源測試驗證執行結果。
+- 在 `rust/` 執行 `cargo test --test architecture` 檢查直接依賴。測試依照模組宣告與 `#[path]` 解析 `crate`、`self` 和 `super` 路徑，未追蹤間接別名及巨集展開。
 
 `grafana-util status overview` 的資料流見 [Overview 架構](internal/overview-architecture.md)。
 
