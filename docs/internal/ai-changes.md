@@ -1,6 +1,7 @@
 # ai-changes.md
 
 Current AI change log only.
+- Shared organization creation ID checks and strict Dashboard preflight parsing. Datasource previews check missing-org recovery and report planned creates or skips. Extracted Alert and Datasource preview rendering.
 - Rejected redirected writes and unrelated datasource create responses. Kept import progress on receipt failures and resolved the Alert organization before creation. Routed datasource previews now share one organization inventory per plan.
 - Grouped Status modules under their owner and shared the current-org reader. Separated Alert import planning from preview and execution. Incomplete required package-test counts now produce partial status when no blocker is known.
 - Added Team recovery context and admin demotion previews, indexed multi-row team matches and routed staged checks through Sync exports. Dashboard live adapters now supply authoring requests.

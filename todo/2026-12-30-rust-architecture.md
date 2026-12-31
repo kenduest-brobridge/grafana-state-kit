@@ -1,5 +1,22 @@
 # Rust architecture maintenance
 
+## A66–A70 import review
+
+Baseline dev 7b18548a. Preserve CLI, preview defaults, overwrite and recovery guards. Check focused tests, isolated Grafana 12/13 CLI workflows and integrated diff.
+
+- [x] A66 Share missing-org datasource preflight across preview and apply. Preview still permits omitted secrets.
+- [x] A67 Validate created organization IDs and record confirmation consistently.
+- [x] A68 Compare datasource export identity with the same verified target used for review.
+- [x] A69 Require the shared preflight summary for dashboard dependencies.
+- [x] A70 Isolate Alert and Datasource preview rendering within their domains.
+
+### Verification
+
+- Review follow-up on isolated Grafana 13.4.1 verified per-datasource JSON rows for new organizations and rejection of malformed secret placeholders without a value map. Valid placeholders can still be previewed without secrets. Keep rejecting invalid or conflicting organization IDs before confirming creation.
+- 411 focused Rust tests passed. Rechecked both new unit tests after review. Build, rustfmt, Clippy all targets with warnings denied, shell syntax, quality-ai-workflow and diff checks passed.
+- Isolated CLI runs on Grafana 12.0.10, 12.4.18 and 13.4.1 passed Dashboard restore and multi-org import, Datasource matching and mismatching orgs, missing-org preview and recreation, Alert restore and replay. The recovery rejection used an export marked with a synthetic beforeUpdate value.
+- Grafana 12.0.0 passed Dashboard and Alert restore, Datasource matching and routed table/JSON preview plus creation using an edited source org ID. This avoided deleting an org on that version. No server-to-server migration matrix or full suite in this round.
+
 ## A61–A65 write safety and routed imports
 
 Baseline dev daf6d0fb. Keep the CLI and existing safeguards. No new options or general import framework.
