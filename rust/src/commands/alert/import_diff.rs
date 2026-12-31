@@ -536,6 +536,78 @@ fn plan_import<'a>(
     })
 }
 
+fn render_import_preview(
+    args: &AlertCliArgs,
+    input_dir: &std::path::Path,
+    mode: AlertImportPolicy,
+    plan: &ImportPlan<'_>,
+) -> Result<()> {
+    let ImportPlan {
+        rows,
+        fingerprint,
+        missing,
+        existing,
+        ..
+    } = plan;
+    let restore = mode == AlertImportPolicy::Restore;
+    let mut preview = Vec::new();
+    for row in rows {
+        let identity = display_identity(&row.kind, &row.payload);
+        let action = mode.action(row.live.is_some());
+        if args.json {
+            preview.push(json!({"path": row.path.to_string_lossy(), "kind": row.kind, "identity": identity, "action": action}));
+        } else {
+            println!(
+                "Dry-run {} -> kind={} id={} action={action}",
+                row.path.display(),
+                row.kind,
+                identity
+            );
+        }
+    }
+    if args.json {
+        let mut report = build_alert_import_dry_run_document(&preview);
+        if restore {
+            report["mode"] = json!("restore");
+            report["summary"]["wouldSkipMissing"] = json!(missing);
+        } else if args.missing_only {
+            report["mode"] = json!("missing-only");
+            report["summary"]["wouldSkipExisting"] = json!(existing);
+        }
+        if let Some(token) = fingerprint {
+            report["ifMatch"] = json!(token);
+        }
+        print!("{}", render_json_value(&report)?);
+    } else {
+        println!(
+            "Dry-run checked {} alerting resource files from {}",
+            rows.len(),
+            input_dir.display()
+        );
+        println!(
+            "{}={missing} {}={existing}",
+            mode.action(false),
+            mode.action(true)
+        );
+        if mode == AlertImportPolicy::Create && *existing > 0 {
+            println!("Preview again with --missing-only to skip existing resources or --overwrite --dry-run to update them.");
+        } else if fingerprint.is_none() && *missing > 0 {
+            println!("To write, repeat with --yes.");
+        }
+    }
+    if let Some(token) = fingerprint
+        .as_ref()
+        .filter(|_| rows.iter().any(|row| !restore || row.live.is_some()))
+    {
+        if restore {
+            eprintln!("To write, keep the same inputs and target. Omit preview output flags and use --if-match {token} --yes");
+        } else {
+            eprintln!("To write, keep the same inputs and target. Omit --dry-run and preview output flags and use --overwrite --if-match {token}");
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let input_dir = args
         .input_dir
@@ -571,13 +643,7 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
     let client = GrafanaAlertClient::new(&context)?;
     let mode = AlertImportPolicy::from_args(args);
     let restore = mode == AlertImportPolicy::Restore;
-    let ImportPlan {
-        mut rows,
-        fingerprint,
-        org,
-        missing,
-        existing,
-    } = plan_import(
+    let plan = plan_import(
         args,
         input_dir,
         inputs,
@@ -586,7 +652,7 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         &context.url,
         mode,
     )?;
-    if restore && missing > 0 {
+    if restore && plan.missing > 0 {
         if let Some(command) = missing_import_preview(args, input_dir) {
             eprintln!("Restore skips missing resources. To preview creation, reuse the same target and credentials:\n  {command}");
         } else {
@@ -594,62 +660,15 @@ pub(crate) fn import_alerting_resources(args: &AlertCliArgs) -> Result<()> {
         }
     }
     if args.dry_run {
-        let mut preview = Vec::new();
-        for row in &rows {
-            let identity = display_identity(&row.kind, &row.payload);
-            let action = mode.action(row.live.is_some());
-            if args.json {
-                preview.push(json!({"path": row.path.to_string_lossy(), "kind": row.kind, "identity": identity, "action": action}));
-            } else {
-                println!(
-                    "Dry-run {} -> kind={} id={} action={action}",
-                    row.path.display(),
-                    row.kind,
-                    identity
-                );
-            }
-        }
-        if args.json {
-            let mut report = build_alert_import_dry_run_document(&preview);
-            if restore {
-                report["mode"] = json!("restore");
-                report["summary"]["wouldSkipMissing"] = json!(missing);
-            } else if args.missing_only {
-                report["mode"] = json!("missing-only");
-                report["summary"]["wouldSkipExisting"] = json!(existing);
-            }
-            if let Some(token) = &fingerprint {
-                report["ifMatch"] = json!(token);
-            }
-            print!("{}", render_json_value(&report)?);
-        } else {
-            println!(
-                "Dry-run checked {} alerting resource files from {}",
-                rows.len(),
-                input_dir.display()
-            );
-            println!(
-                "{}={missing} {}={existing}",
-                mode.action(false),
-                mode.action(true)
-            );
-            if mode == AlertImportPolicy::Create && existing > 0 {
-                println!("Preview again with --missing-only to skip existing resources or --overwrite --dry-run to update them.");
-            } else if fingerprint.is_none() && missing > 0 {
-                println!("To write, repeat with --yes.");
-            }
-        }
-        if let Some(token) =
-            fingerprint.filter(|_| rows.iter().any(|row| !restore || row.live.is_some()))
-        {
-            if restore {
-                eprintln!("To write, keep the same inputs and target. Omit preview output flags and use --if-match {token} --yes");
-            } else {
-                eprintln!("To write, keep the same inputs and target. Omit --dry-run and preview output flags and use --overwrite --if-match {token}");
-            }
-        }
-        return Ok(());
+        return render_import_preview(args, input_dir, mode, &plan);
     }
+    let ImportPlan {
+        mut rows,
+        org,
+        missing,
+        existing,
+        ..
+    } = plan;
     rows.retain(|row| {
         let skip = mode.skip(row.live.is_some());
         if skip {
