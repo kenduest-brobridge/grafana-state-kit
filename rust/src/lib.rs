@@ -87,12 +87,6 @@ pub(crate) mod interactive_browser;
 /// Shared browser/detail projection helpers used by interactive flows.
 #[path = "common/browser/detail.rs"]
 pub(crate) mod interactive_browser_detail;
-/// Artifact-driven project overview assembly for staged dashboard and sync inputs.
-#[path = "commands/status/overview/mod.rs"]
-pub mod overview;
-#[cfg(test)]
-#[path = "commands/status/overview/tests.rs"]
-mod overview_rust_tests;
 /// Repo-local profile namespace for listing, showing, and initializing config files.
 #[path = "commands/config/profile/mod.rs"]
 pub mod profile_cli;
@@ -102,23 +96,14 @@ pub mod profile_config;
 /// Secret storage backends for repo-local profile credentials.
 #[path = "commands/config/profile/secret_store.rs"]
 pub(crate) mod profile_secret_store;
-/// Shared status contract shapes reused across overview and future status producers.
-#[path = "commands/status/contract.rs"]
-pub(crate) mod project_status;
-#[cfg(test)]
-#[path = "commands/status/tests.rs"]
-mod project_status_cli_rust_tests;
 /// Top-level status command surface for staged/live project-wide status.
 #[path = "commands/status/mod.rs"]
 pub mod project_status_command;
-#[path = "commands/status/project_status_live.rs"]
-pub(crate) mod project_status_live;
-/// Shared internal status producer model used by multiple domain adapters.
-#[path = "commands/status/model.rs"]
-pub(crate) mod project_status_model;
-/// Shared staged status builder reused by overview and status staged entrypoints.
-#[path = "commands/status/staged.rs"]
-pub(crate) mod project_status_staged;
+pub use project_status_command::overview;
+pub(crate) use project_status_command::{
+    contract as project_status, model as project_status_model, project_status_live,
+    staged as project_status_staged,
+};
 /// Internal resource reference graph shared by preview/status/impact style consumers.
 #[path = "reference_graph.rs"]
 pub(crate) mod reference_graph;

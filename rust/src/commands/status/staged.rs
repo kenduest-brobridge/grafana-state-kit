@@ -8,7 +8,7 @@ pub(crate) mod staged_support;
 use crate::access::{build_access_domain_status, AccessDomainStatusInputs};
 use crate::alert::build_alert_project_status_domain as build_alert_domain_status;
 use crate::dashboard::build_dashboard_domain_status;
-use crate::datasource::project_status::staged::build_datasource_domain_status;
+use crate::datasource::build_datasource_domain_status;
 use crate::project_status::build_project_status as build_shared_project_status;
 use crate::project_status::freshness::{
     project_status_age_seconds_from_metadata, project_status_freshness_parts_from_ages,

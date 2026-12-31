@@ -16,10 +16,15 @@
 pub(crate) use crate::common::write_json_file;
 pub use crate::connection::CommonCliArgs;
 
-pub(crate) mod project_status {
+mod project_status {
     pub(crate) mod live;
     pub(crate) mod staged;
 }
+pub(crate) use project_status::live::{
+    build_datasource_live_project_status_from_inputs,
+    build_live_datasource_read_failed_domain_status, LiveDatasourceProjectStatusInputs,
+};
+pub(crate) use project_status::staged::build_datasource_domain_status;
 
 #[path = "browse/mod.rs"]
 mod datasource_browse;

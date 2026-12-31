@@ -11,7 +11,7 @@ use crate::dashboard::{
     build_live_dashboard_domain_status_from_inputs, build_live_dashboard_read_failed_domain_status,
     LiveDashboardProjectStatusInputs, DEFAULT_PAGE_SIZE,
 };
-use crate::datasource::project_status::live::{
+use crate::datasource::{
     build_datasource_live_project_status_from_inputs,
     build_live_datasource_read_failed_domain_status, LiveDatasourceProjectStatusInputs,
 };

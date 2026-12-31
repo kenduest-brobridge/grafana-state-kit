@@ -24,7 +24,7 @@ use crate::access::build_access_live_read_failed_domain_status;
 use crate::alert::build_alert_live_read_failed_domain_status;
 use crate::common::{load_json_object_file, message, Result};
 use crate::dashboard::build_live_dashboard_read_failed_domain_status;
-use crate::datasource::project_status::live::build_live_datasource_read_failed_domain_status;
+use crate::datasource::build_live_datasource_read_failed_domain_status;
 use crate::project_status::freshness::{
     build_live_project_status_freshness_from_parts, project_status_freshness_parts_from_ages,
     project_status_freshness_parts_from_samples, ProjectStatusFreshnessSample,

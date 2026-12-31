@@ -9,7 +9,18 @@
 
 mod capabilities;
 mod cli;
+pub(crate) mod contract;
 mod live;
+pub(crate) mod model;
+pub mod overview;
+#[cfg(test)]
+#[path = "overview/tests.rs"]
+mod overview_rust_tests;
+#[cfg(test)]
+#[path = "tests.rs"]
+mod project_status_cli_rust_tests;
+pub(crate) mod project_status_live;
+pub(crate) mod staged;
 mod support;
 #[cfg(feature = "tui")]
 mod tui;

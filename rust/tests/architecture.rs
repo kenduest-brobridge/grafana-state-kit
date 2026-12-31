@@ -133,7 +133,7 @@ fn relative_paths_must_reach_the_crate_root() {
 }
 
 // Use declarations for depth, and physical paths for policy. For example, the
-// status contract is a crate module, while render.rs is its #[path] child.
+// the status contract owns render.rs via #[path] despite sharing a directory.
 fn children(
     items: &[syn::Item],
     dir: &Path,
