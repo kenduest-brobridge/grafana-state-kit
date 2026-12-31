@@ -1,5 +1,156 @@
 use super::live_project_status_sync::{build_live_sync_domain_status, SyncLiveProjectStatusInputs};
+use super::project_status::{build_sync_domain_status, SyncDomainStatusInputs};
 use serde_json::json;
+
+#[test]
+fn staged_and_live_use_package_resources_and_plan_only_evidence() {
+    let summary = json!({"summary":{"resourceCount":5}});
+    for (reported, nested, count, source) in [
+        (1, 3, 3, "alertArtifactAssessment.summary.planOnlyCount"),
+        (0, 0, 2, "summary.planOnlyCount"),
+    ] {
+        let package = json!({
+            "summary": {"resourceCount":0, "providerBlockingCount":0, "syncBlockingCount":0,
+                        "alertArtifactPlanOnlyCount":reported, "planOnlyCount":2},
+            "alertArtifactAssessment":{"summary":{"planOnlyCount":nested}}
+        });
+        let staged = build_sync_domain_status(SyncDomainStatusInputs {
+            summary_document: Some(&summary),
+            bundle_preflight_document: Some(&package),
+        })
+        .unwrap();
+        let live = build_live_sync_domain_status(SyncLiveProjectStatusInputs {
+            summary_document: Some(&summary),
+            bundle_preflight_document: Some(&package),
+        })
+        .unwrap();
+        for status in [staged, live] {
+            assert_eq!(status.status, "partial");
+            assert_eq!(status.primary_count, 0);
+            assert_eq!(status.warnings.len(), 1);
+            assert_eq!(status.warnings[0].source, source);
+            assert_eq!(status.warning_count, count);
+        }
+    }
+}
+
+#[test]
+fn staged_and_live_sync_report_same_package_blocking_evidence() {
+    let cases = [
+        (
+            json!({"secretPlaceholderAssessment": {"summary": {"blockingCount": 2}}}),
+            "secret-placeholder-blocking",
+            2,
+            "secretPlaceholderAssessment.summary.blockingCount",
+        ),
+        (
+            json!({"alertArtifactAssessment": {"summary": {"blockedCount": 3}}}),
+            "alert-artifact-blocking",
+            3,
+            "alertArtifactAssessment.summary.blockedCount",
+        ),
+        (
+            json!({"summary": {"blockedCount": 4}}),
+            "bundle-blocking",
+            4,
+            "summary.blockedCount",
+        ),
+        (
+            json!({"summary": {"blockedCount": 5, "secretPlaceholderBlockingCount": 1}, "secretPlaceholderAssessment": {"summary": {"blockingCount": 2}}}),
+            "secret-placeholder-blocking",
+            2,
+            "secretPlaceholderAssessment.summary.blockingCount",
+        ),
+    ];
+    for (extra, kind, count, source) in cases {
+        let mut document = json!({"summary": {"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": 0}});
+        if let Some(summary) = extra.get("summary").and_then(|value| value.as_object()) {
+            document["summary"]
+                .as_object_mut()
+                .unwrap()
+                .extend(summary.clone());
+        }
+        for (key, value) in extra.as_object().unwrap() {
+            if key != "summary" {
+                document[key.as_str()] = value.clone();
+            }
+        }
+        let staged = build_sync_domain_status(SyncDomainStatusInputs {
+            summary_document: None,
+            bundle_preflight_document: Some(&document),
+        })
+        .unwrap();
+        let live = build_live_sync_domain_status(SyncLiveProjectStatusInputs {
+            summary_document: None,
+            bundle_preflight_document: Some(&document),
+        })
+        .unwrap();
+        for status in [staged, live] {
+            assert_eq!(status.status, "blocked");
+            assert_eq!(status.blocker_count, count);
+            assert_eq!(status.blockers.len(), 1);
+            assert_eq!(status.blockers[0].kind, kind);
+            assert_eq!(status.blockers[0].source, source);
+        }
+    }
+}
+
+#[test]
+fn live_sync_status_does_not_mark_invalid_counts_ready() {
+    for summary in [
+        json!({"resourceCount": 1, "providerBlockingCount": 0}),
+        json!({"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": "0"}),
+        json!({"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": 0, "secretPlaceholderBlockingCount": "2"}),
+    ] {
+        let document = json!({"summary": summary});
+        let status = build_live_sync_domain_status(SyncLiveProjectStatusInputs {
+            summary_document: None,
+            bundle_preflight_document: Some(&document),
+        })
+        .unwrap();
+        assert_eq!(status.status, "partial");
+    }
+}
+
+#[test]
+fn live_sync_status_accepts_nested_provider_count_and_surfaces_blockers() {
+    for (count, expected) in [(0, "ready"), (2, "blocked")] {
+        let document = json!({
+            "summary": {"resourceCount": 1, "syncBlockingCount": 0},
+            "providerAssessment": {"summary": {"blockingCount": count}}
+        });
+        let status = build_live_sync_domain_status(SyncLiveProjectStatusInputs {
+            summary_document: None,
+            bundle_preflight_document: Some(&document),
+        })
+        .unwrap();
+        assert_eq!(status.status, expected);
+        if count > 0 {
+            assert_eq!(
+                status.blockers[0].source,
+                "providerAssessment.summary.blockingCount"
+            );
+        }
+    }
+}
+
+#[test]
+fn live_sync_status_points_to_larger_nested_provider_count() {
+    let document = json!({
+        "summary": {"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": 1},
+        "providerAssessment": {"summary": {"blockingCount": 2}}
+    });
+    let status = build_live_sync_domain_status(SyncLiveProjectStatusInputs {
+        summary_document: None,
+        bundle_preflight_document: Some(&document),
+    })
+    .unwrap();
+    assert_eq!(status.blockers[0].count, 2);
+    assert_eq!(
+        status.blockers[0].source,
+        "providerAssessment.summary.blockingCount"
+    );
+}
 
 #[test]
 fn build_live_sync_domain_status_returns_none_without_any_surfaces() {

@@ -14,7 +14,9 @@ use crate::project_status::{
 use crate::project_status_model::{StatusProducer, StatusReading};
 
 use super::project_status_json::{
-    section_array_count, section_name, section_object, section_summary_number, summary_number,
+    alert_blocking_evidence, bundle_counts_valid, plan_only_warning, provider_blocking_evidence,
+    secret_blocking_evidence, section_array_count, section_name, section_object,
+    section_summary_number, summary_number,
 };
 
 const SYNC_DOMAIN_ID: &str = "sync";
@@ -22,15 +24,16 @@ const SYNC_SCOPE: &str = "staged";
 const SYNC_MODE: &str = "staged-documents";
 const SYNC_REASON_READY: &str = PROJECT_STATUS_READY;
 const SYNC_REASON_PARTIAL_NO_DATA: &str = "partial-no-data";
+const SYNC_REASON_PARTIAL_INVALID_COUNTS: &str = "partial-invalid-counts";
 const SYNC_REASON_BLOCKED_BY_BLOCKERS: &str = "blocked-by-blockers";
 
 const SYNC_BLOCKER_SYNC_BLOCKING: &str = "sync-blocking";
 const SYNC_BLOCKER_PROVIDER_BLOCKING: &str = "provider-blocking";
 const SYNC_BLOCKER_SECRET_PLACEHOLDER_BLOCKING: &str = "secret-placeholder-blocking";
 const SYNC_BLOCKER_ALERT_ARTIFACT_BLOCKING: &str = "alert-artifact-blocking";
+const SYNC_BLOCKER_BUNDLE_BLOCKING: &str = "bundle-blocking";
 const SYNC_WARNING_PROVIDER_REVIEW: &str = "provider-review";
 const SYNC_WARNING_SECRET_PLACEHOLDER_REVIEW: &str = "secret-placeholder-review";
-const SYNC_WARNING_ALERT_ARTIFACT_PLAN_ONLY: &str = "alert-artifact-plan-only";
 const SYNC_WARNING_ALERT_ARTIFACT_REVIEW: &str = "alert-artifact-review";
 const SYNC_PROVIDER_ASSESSMENT_SIGNAL_KEY: &str = "providerAssessment.summary.blockingCount";
 const SYNC_SECRET_PLACEHOLDER_ASSESSMENT_SIGNAL_KEY: &str =
@@ -55,6 +58,7 @@ const SYNC_STAGE_AT_LEAST_ONE_ACTIONS: &[&str] =
 const SYNC_REVIEW_NON_BLOCKING_ACTIONS: &[&str] =
     &["review non-blocking sync findings before promotion or apply"];
 const SYNC_REEXPORT_AFTER_CHANGES_ACTIONS: &[&str] = &["re-run sync summary after staged changes"];
+const SYNC_INVALID_COUNTS_ACTIONS: &[&str] = &["regenerate the staged package-test document"];
 
 #[derive(Debug, Clone, Default)]
 pub struct SyncDomainStatusInputs<'a> {
@@ -76,11 +80,9 @@ impl StatusProducer for SyncDomainStatusInputs<'_> {
             return None;
         }
 
-        let resources = summary_document
+        let resources = bundle_preflight_document
+            .or(summary_document)
             .map(|document| summary_number(document, "resourceCount"))
-            .or_else(|| {
-                bundle_preflight_document.map(|document| summary_number(document, "resourceCount"))
-            })
             .unwrap_or(0);
 
         let mut source_kinds = Vec::new();
@@ -102,44 +104,22 @@ impl StatusProducer for SyncDomainStatusInputs<'_> {
                     .map(|item| (*item).to_string()),
             );
             let sync_blocking = summary_number(document, "syncBlockingCount");
-            let provider_blocking =
-                summary_number(document, "providerBlockingCount").max(section_summary_number(
-                    document,
-                    section_name::PROVIDER_ASSESSMENT,
-                    "blockingCount",
-                ));
+            let (provider_blocking, provider_source) = provider_blocking_evidence(document);
             let provider_plan_count =
                 section_array_count(document, section_name::PROVIDER_ASSESSMENT, "plans");
-            let secret_blocking = summary_number(document, "secretPlaceholderBlockingCount").max(
-                section_summary_number(
-                    document,
-                    section_name::SECRET_PLACEHOLDER_ASSESSMENT,
-                    "blockingCount",
-                ),
-            );
+            let (secret_blocking, secret_source) = secret_blocking_evidence(document);
             let secret_placeholder_plan_count = section_array_count(
                 document,
                 section_name::SECRET_PLACEHOLDER_ASSESSMENT,
                 "plans",
             );
-            let alert_blocking =
-                summary_number(document, "alertArtifactBlockedCount").max(section_summary_number(
-                    document,
-                    section_name::ALERT_ARTIFACT_ASSESSMENT,
-                    "blockedCount",
-                ));
-            let alert_plan_only =
-                summary_number(document, "alertArtifactPlanOnlyCount").max(section_summary_number(
-                    document,
-                    section_name::ALERT_ARTIFACT_ASSESSMENT,
-                    "planOnlyCount",
-                ));
-            let alert_artifact_count =
-                summary_number(document, "alertArtifactCount").max(section_summary_number(
-                    document,
-                    section_name::ALERT_ARTIFACT_ASSESSMENT,
-                    "resourceCount",
-                ));
+            let (alert_blocking, alert_source) = alert_blocking_evidence(document);
+            let summary_alerts = summary_number(document, "alertArtifactCount");
+            let nested_alerts = section_summary_number(
+                document,
+                section_name::ALERT_ARTIFACT_ASSESSMENT,
+                "resourceCount",
+            );
             let provider_assessment_present =
                 section_object(Some(document), section_name::PROVIDER_ASSESSMENT).is_some();
             let secret_placeholder_assessment_present =
@@ -166,22 +146,14 @@ impl StatusProducer for SyncDomainStatusInputs<'_> {
                 blockers.push(status_finding(
                     SYNC_BLOCKER_PROVIDER_BLOCKING,
                     provider_blocking,
-                    if summary_number(document, "providerBlockingCount") > 0 {
-                        "summary.providerBlockingCount"
-                    } else {
-                        SYNC_PROVIDER_ASSESSMENT_SIGNAL_KEY
-                    },
+                    provider_source,
                 ));
             }
             if secret_blocking > 0 {
                 blockers.push(status_finding(
                     SYNC_BLOCKER_SECRET_PLACEHOLDER_BLOCKING,
                     secret_blocking,
-                    if summary_number(document, "secretPlaceholderBlockingCount") > 0 {
-                        "summary.secretPlaceholderBlockingCount"
-                    } else {
-                        SYNC_SECRET_PLACEHOLDER_ASSESSMENT_SIGNAL_KEY
-                    },
+                    secret_source,
                 ));
             }
             if provider_plan_count > 0 && provider_blocking == 0 {
@@ -202,29 +174,25 @@ impl StatusProducer for SyncDomainStatusInputs<'_> {
                 blockers.push(status_finding(
                     SYNC_BLOCKER_ALERT_ARTIFACT_BLOCKING,
                     alert_blocking,
-                    if summary_number(document, "alertArtifactBlockedCount") > 0 {
-                        "summary.alertArtifactBlockedCount"
-                    } else {
-                        "alertArtifactAssessment.summary.blockedCount"
-                    },
+                    alert_source,
                 ));
             }
-            if alert_plan_only > 0 {
-                warnings.push(status_finding(
-                    SYNC_WARNING_ALERT_ARTIFACT_PLAN_ONLY,
-                    alert_plan_only,
-                    if summary_number(document, "alertArtifactPlanOnlyCount") > 0 {
-                        "summary.alertArtifactPlanOnlyCount"
-                    } else {
-                        "alertArtifactAssessment.summary.planOnlyCount"
-                    },
+            let bundle_blocking = summary_number(document, "blockedCount");
+            if blockers.is_empty() && bundle_blocking > 0 {
+                signal_keys.push("summary.blockedCount".to_string());
+                blockers.push(status_finding(
+                    SYNC_BLOCKER_BUNDLE_BLOCKING,
+                    bundle_blocking,
+                    "summary.blockedCount",
                 ));
             }
-            if alert_artifact_count > 0 && alert_blocking == 0 && alert_plan_only == 0 {
+            if let Some(warning) = plan_only_warning(document) {
+                warnings.push(warning);
+            } else if summary_alerts.max(nested_alerts) > 0 && alert_blocking == 0 {
                 warnings.push(status_finding(
                     SYNC_WARNING_ALERT_ARTIFACT_REVIEW,
-                    alert_artifact_count,
-                    if summary_number(document, "alertArtifactCount") > 0 {
+                    summary_alerts.max(nested_alerts),
+                    if summary_alerts >= nested_alerts {
                         "summary.alertArtifactCount"
                     } else {
                         "alertArtifactAssessment.summary.resourceCount"
@@ -235,11 +203,19 @@ impl StatusProducer for SyncDomainStatusInputs<'_> {
 
         let has_blockers = !blockers.is_empty();
         let is_partial = resources == 0;
+        let invalid_counts =
+            bundle_preflight_document.is_some_and(|document| !bundle_counts_valid(document));
         let (status, reason_code, next_actions) = if has_blockers {
             (
                 PROJECT_STATUS_BLOCKED,
                 SYNC_REASON_BLOCKED_BY_BLOCKERS,
                 SYNC_RESOLVE_BLOCKERS_ACTIONS,
+            )
+        } else if invalid_counts {
+            (
+                PROJECT_STATUS_PARTIAL,
+                SYNC_REASON_PARTIAL_INVALID_COUNTS,
+                SYNC_INVALID_COUNTS_ACTIONS,
             )
         } else if is_partial {
             (

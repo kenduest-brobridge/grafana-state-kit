@@ -3,6 +3,40 @@ use crate::project_status::status_finding;
 use serde_json::json;
 
 #[test]
+fn sync_status_does_not_mark_invalid_required_counts_ready() {
+    for summary in [
+        json!({"resourceCount": 1, "providerBlockingCount": 0}),
+        json!({"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": "0"}),
+    ] {
+        let document = json!({"summary": summary});
+        let status = build_sync_domain_status(SyncDomainStatusInputs {
+            summary_document: None,
+            bundle_preflight_document: Some(&document),
+        })
+        .unwrap();
+        assert_eq!(status.status, "partial");
+    }
+}
+
+#[test]
+fn sync_status_points_to_larger_nested_provider_count() {
+    let document = json!({
+        "summary": {"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": 1},
+        "providerAssessment": {"summary": {"blockingCount": 2}}
+    });
+    let status = build_sync_domain_status(SyncDomainStatusInputs {
+        summary_document: None,
+        bundle_preflight_document: Some(&document),
+    })
+    .unwrap();
+    assert_eq!(status.blockers[0].count, 2);
+    assert_eq!(
+        status.blockers[0].source,
+        "providerAssessment.summary.blockingCount"
+    );
+}
+
+#[test]
 fn build_sync_domain_status_reports_bundle_preflight_artifact_evidence() {
     let summary = json!({
         "kind": "grafana-utils-sync-summary",

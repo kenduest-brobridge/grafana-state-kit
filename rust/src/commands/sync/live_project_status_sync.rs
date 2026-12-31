@@ -17,7 +17,10 @@ use crate::project_status::{
 };
 use crate::project_status_model::{StatusProducer, StatusReading};
 
-use super::project_status_json::summary_number;
+use super::project_status_json::{
+    alert_blocking_evidence, bundle_counts_valid, plan_only_warning, provider_blocking_evidence,
+    secret_blocking_evidence, summary_number,
+};
 
 const SYNC_DOMAIN_ID: &str = "sync";
 const SYNC_SCOPE: &str = "live";
@@ -26,6 +29,7 @@ const SYNC_MODE: &str = "live-sync-surfaces";
 const SYNC_REASON_READY: &str = PROJECT_STATUS_READY;
 const SYNC_REASON_PARTIAL_NO_DATA: &str = "partial-no-data";
 const SYNC_REASON_PARTIAL_MISSING_SURFACES: &str = "partial-missing-surfaces";
+const SYNC_REASON_PARTIAL_INVALID_COUNTS: &str = "partial-invalid-counts";
 const SYNC_REASON_BLOCKED_BY_BLOCKERS: &str = "blocked-by-blockers";
 
 const SYNC_SOURCE_KIND_SUMMARY: &str = "sync-summary";
@@ -34,12 +38,7 @@ const SYNC_SOURCE_KIND_BUNDLE_PREFLIGHT: &str = "package-test";
 mod summary_key {
     pub(super) const RESOURCE_COUNT: &str = "resourceCount";
     pub(super) const SYNC_BLOCKING_COUNT: &str = "syncBlockingCount";
-    pub(super) const PROVIDER_BLOCKING_COUNT: &str = "providerBlockingCount";
-    pub(super) const SECRET_PLACEHOLDER_BLOCKING_COUNT: &str = "secretPlaceholderBlockingCount";
-    pub(super) const ALERT_ARTIFACT_BLOCKED_COUNT: &str = "alertArtifactBlockedCount";
-    pub(super) const ALERT_ARTIFACT_PLAN_ONLY_COUNT: &str = "alertArtifactPlanOnlyCount";
     pub(super) const BLOCKED_COUNT: &str = "blockedCount";
-    pub(super) const PLAN_ONLY_COUNT: &str = "planOnlyCount";
 }
 
 mod signal {
@@ -75,8 +74,6 @@ const SYNC_BLOCKER_PROVIDER_BLOCKING: &str = "provider-blocking";
 const SYNC_BLOCKER_SECRET_PLACEHOLDER_BLOCKING: &str = "secret-placeholder-blocking";
 const SYNC_BLOCKER_ALERT_ARTIFACT_BLOCKING: &str = "alert-artifact-blocking";
 const SYNC_BLOCKER_BUNDLE_BLOCKING: &str = "bundle-blocking";
-const SYNC_WARNING_ALERT_ARTIFACT_PLAN_ONLY: &str = "alert-artifact-plan-only";
-const SYNC_WARNING_BUNDLE_PLAN_ONLY: &str = "bundle-plan-only";
 
 const SYNC_RESOLVE_BLOCKERS_ACTIONS: &[&str] = &[
     "resolve sync workflow blockers in the fixed order: sync, provider, secret-placeholder, alert-artifact",
@@ -149,125 +146,112 @@ impl StatusProducer for SyncLiveProjectStatusInputs<'_> {
         let mut blockers = Vec::new();
         let mut warnings = Vec::new();
 
-        let (resources, status, reason_code, next_actions) = if let Some(document) =
-            self.bundle_preflight_document
-        {
-            source_kinds.push(SYNC_SOURCE_KIND_BUNDLE_PREFLIGHT.to_string());
-            signal_keys.extend(
-                SYNC_SIGNAL_KEYS_BUNDLE_PREFLIGHT
-                    .iter()
-                    .map(|item| (*item).to_string()),
-            );
+        let (resources, status, reason_code, next_actions) =
+            if let Some(document) = self.bundle_preflight_document {
+                source_kinds.push(SYNC_SOURCE_KIND_BUNDLE_PREFLIGHT.to_string());
+                signal_keys.extend(
+                    SYNC_SIGNAL_KEYS_BUNDLE_PREFLIGHT
+                        .iter()
+                        .map(|item| (*item).to_string()),
+                );
 
-            let resources = summary_number(document, summary_key::RESOURCE_COUNT);
-            let sync_blocking = summary_number(document, summary_key::SYNC_BLOCKING_COUNT);
-            let provider_blocking = summary_number(document, summary_key::PROVIDER_BLOCKING_COUNT);
-            let secret_blocking =
-                summary_number(document, summary_key::SECRET_PLACEHOLDER_BLOCKING_COUNT);
-            let alert_blocking =
-                summary_number(document, summary_key::ALERT_ARTIFACT_BLOCKED_COUNT);
-            let alert_plan_only =
-                summary_number(document, summary_key::ALERT_ARTIFACT_PLAN_ONLY_COUNT);
-            let bundle_blocking = summary_number(document, summary_key::BLOCKED_COUNT);
-            let bundle_plan_only = summary_number(document, summary_key::PLAN_ONLY_COUNT);
+                let resources = summary_number(document, summary_key::RESOURCE_COUNT);
+                let sync_blocking = summary_number(document, summary_key::SYNC_BLOCKING_COUNT);
+                let (provider_blocking, provider_source) = provider_blocking_evidence(document);
+                let (secret_blocking, secret_source) = secret_blocking_evidence(document);
+                let (alert_blocking, alert_source) = alert_blocking_evidence(document);
+                let bundle_blocking = summary_number(document, summary_key::BLOCKED_COUNT);
 
-            // Keep the bundle-preflight handoff signals visible even when a
-            // subset of them does not change the final status.
-            if sync_blocking > 0 {
-                blockers.push(status_finding(
-                    SYNC_BLOCKER_SYNC_BLOCKING,
-                    sync_blocking,
-                    signal::SUMMARY_SYNC_BLOCKING_COUNT,
-                ));
-            }
-            if provider_blocking > 0 {
-                blockers.push(status_finding(
-                    SYNC_BLOCKER_PROVIDER_BLOCKING,
-                    provider_blocking,
-                    signal::SUMMARY_PROVIDER_BLOCKING_COUNT,
-                ));
-            }
-            if secret_blocking > 0 {
-                blockers.push(status_finding(
-                    SYNC_BLOCKER_SECRET_PLACEHOLDER_BLOCKING,
-                    secret_blocking,
-                    signal::SUMMARY_SECRET_PLACEHOLDER_BLOCKING_COUNT,
-                ));
-            }
-            if alert_blocking > 0 {
-                blockers.push(status_finding(
-                    SYNC_BLOCKER_ALERT_ARTIFACT_BLOCKING,
-                    alert_blocking,
-                    signal::SUMMARY_ALERT_ARTIFACT_BLOCKED_COUNT,
-                ));
-            }
-            if blockers.is_empty() && bundle_blocking > 0 {
-                blockers.push(status_finding(
-                    SYNC_BLOCKER_BUNDLE_BLOCKING,
-                    bundle_blocking,
-                    signal::SUMMARY_BLOCKED_COUNT,
-                ));
-            }
-            if alert_plan_only > 0 {
-                warnings.push(status_finding(
-                    SYNC_WARNING_ALERT_ARTIFACT_PLAN_ONLY,
-                    alert_plan_only,
-                    signal::SUMMARY_ALERT_ARTIFACT_PLAN_ONLY_COUNT,
-                ));
-            } else if bundle_plan_only > 0 {
-                warnings.push(status_finding(
-                    SYNC_WARNING_BUNDLE_PLAN_ONLY,
-                    bundle_plan_only,
-                    signal::SUMMARY_PLAN_ONLY_COUNT,
-                ));
-            }
+                // Keep the bundle-preflight handoff signals visible even when a
+                // subset of them does not change the final status.
+                if sync_blocking > 0 {
+                    blockers.push(status_finding(
+                        SYNC_BLOCKER_SYNC_BLOCKING,
+                        sync_blocking,
+                        signal::SUMMARY_SYNC_BLOCKING_COUNT,
+                    ));
+                }
+                if provider_blocking > 0 {
+                    blockers.push(status_finding(
+                        SYNC_BLOCKER_PROVIDER_BLOCKING,
+                        provider_blocking,
+                        provider_source,
+                    ));
+                }
+                if secret_blocking > 0 {
+                    blockers.push(status_finding(
+                        SYNC_BLOCKER_SECRET_PLACEHOLDER_BLOCKING,
+                        secret_blocking,
+                        secret_source,
+                    ));
+                }
+                if alert_blocking > 0 {
+                    blockers.push(status_finding(
+                        SYNC_BLOCKER_ALERT_ARTIFACT_BLOCKING,
+                        alert_blocking,
+                        alert_source,
+                    ));
+                }
+                if blockers.is_empty() && bundle_blocking > 0 {
+                    blockers.push(status_finding(
+                        SYNC_BLOCKER_BUNDLE_BLOCKING,
+                        bundle_blocking,
+                        signal::SUMMARY_BLOCKED_COUNT,
+                    ));
+                }
+                warnings.extend(plan_only_warning(document));
 
-            let has_blockers = !blockers.is_empty();
-            let has_warnings = !warnings.is_empty();
-            let next_actions = if has_blockers {
-                SYNC_RESOLVE_BLOCKERS_ACTIONS
-                    .iter()
-                    .map(|item| (*item).to_string())
-                    .collect()
-            } else if resources == 0 {
-                next_actions_for_partial(resources, true)
+                let has_blockers = !blockers.is_empty();
+                let has_warnings = !warnings.is_empty();
+                let invalid_counts = !bundle_counts_valid(document);
+                let next_actions = if has_blockers {
+                    SYNC_RESOLVE_BLOCKERS_ACTIONS
+                        .iter()
+                        .map(|item| (*item).to_string())
+                        .collect()
+                } else if invalid_counts {
+                    vec!["regenerate the staged package-test document".to_string()]
+                } else if resources == 0 {
+                    next_actions_for_partial(resources, true)
+                } else {
+                    next_actions_for_ready(has_warnings)
+                };
+                let status = if has_blockers {
+                    PROJECT_STATUS_BLOCKED
+                } else if invalid_counts || resources == 0 {
+                    PROJECT_STATUS_PARTIAL
+                } else {
+                    PROJECT_STATUS_READY
+                };
+                let reason_code = if has_blockers {
+                    SYNC_REASON_BLOCKED_BY_BLOCKERS
+                } else if invalid_counts {
+                    SYNC_REASON_PARTIAL_INVALID_COUNTS
+                } else if resources == 0 {
+                    SYNC_REASON_PARTIAL_NO_DATA
+                } else {
+                    SYNC_REASON_READY
+                };
+                (resources, status, reason_code, next_actions)
             } else {
-                next_actions_for_ready(has_warnings)
-            };
-            let status = if has_blockers {
-                PROJECT_STATUS_BLOCKED
-            } else if resources == 0 {
-                PROJECT_STATUS_PARTIAL
-            } else {
-                PROJECT_STATUS_READY
-            };
-            let reason_code = if has_blockers {
-                SYNC_REASON_BLOCKED_BY_BLOCKERS
-            } else if resources == 0 {
-                SYNC_REASON_PARTIAL_NO_DATA
-            } else {
-                SYNC_REASON_READY
-            };
-            (resources, status, reason_code, next_actions)
-        } else {
-            let resources = self
-                .summary_document
-                .map(|document| summary_number(document, summary_key::RESOURCE_COUNT))
-                .unwrap_or(0);
-            signal_keys.extend(
-                SYNC_SIGNAL_KEYS_SUMMARY
-                    .iter()
-                    .map(|item| (*item).to_string()),
-            );
+                let resources = self
+                    .summary_document
+                    .map(|document| summary_number(document, summary_key::RESOURCE_COUNT))
+                    .unwrap_or(0);
+                signal_keys.extend(
+                    SYNC_SIGNAL_KEYS_SUMMARY
+                        .iter()
+                        .map(|item| (*item).to_string()),
+                );
 
-            let next_actions = next_actions_for_partial(resources, false);
-            let reason_code = if resources == 0 {
-                SYNC_REASON_PARTIAL_NO_DATA
-            } else {
-                SYNC_REASON_PARTIAL_MISSING_SURFACES
+                let next_actions = next_actions_for_partial(resources, false);
+                let reason_code = if resources == 0 {
+                    SYNC_REASON_PARTIAL_NO_DATA
+                } else {
+                    SYNC_REASON_PARTIAL_MISSING_SURFACES
+                };
+                (resources, PROJECT_STATUS_PARTIAL, reason_code, next_actions)
             };
-            (resources, PROJECT_STATUS_PARTIAL, reason_code, next_actions)
-        };
 
         Some(StatusReading {
             id: SYNC_DOMAIN_ID.to_string(),
