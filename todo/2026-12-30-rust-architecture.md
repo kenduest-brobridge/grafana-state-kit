@@ -1,5 +1,21 @@
 # Rust architecture maintenance
 
+## A71–A74 preflight and datasource imports
+
+Baseline dev 4e8292e7. Preserve preview defaults, overwrite, receipts, recovery and live target rechecks. No new CLI options or framework.
+
+- [x] A71 Reject negative preflight counts and overflow before apply intent. Offline CLI reproduced negative blockingCount and cancellation of package blockers.
+- [x] A72 Share strict summary readers across validation and rendering. Preserve explicitly optional fields.
+- [x] A73 Report datasource execution failure once per failed row while keeping acknowledgement and journal order.
+- [x] A74 Reuse routed datasource source records and review across output modes without caching live state across writes.
+
+### Verification
+
+- 529 focused Rust tests passed. Build, rustfmt, Clippy all targets with warnings denied and diff checks passed. Eleven local CLI cases covered valid intent, missing or invalid counts, cancellation, overflow and alert blockers. No live workspace apply.
+- Isolated Grafana 12.0.0, 12.0.10, 12.4.18 and 13.4.1 passed workspace package-test and live preview, duplicate source rejection, matching JSON/table/text fingerprints, guarded overwrite and stale fingerprint refusal. A rejected second POST returned HTTP 400 with one progress report. The first UID existed and the third was absent.
+- 12.0.10, 12.4.18 and 13.4.1 also passed the datasource smoke matrix including org recreation. Skipped the org deletion scenario on 12.0.0.
+- Claude diff review and local review found no outstanding regression. Discovery already rejects duplicate org IDs. Optional counts may be absent, but explicit null is invalid.
+
 ## A66–A70 import review
 
 Baseline dev 7b18548a. Preserve CLI, preview defaults, overwrite and recovery guards. Check focused tests, isolated Grafana 12/13 CLI workflows and integrated diff.
