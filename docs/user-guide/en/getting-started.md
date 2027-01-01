@@ -1,5 +1,11 @@
 # Getting started
 
+## Who It Is For
+
+Engineers installing the CLI for the first time or upgrading from v0.14.0.
+
+## Primary Goals
+
 Install `grafana-util`, check the server and list the dashboards your account can read. For repeat use, save the URL and token variable name in a [profile](../../commands/en/profile.md).
 
 ## Step 1: Installation
