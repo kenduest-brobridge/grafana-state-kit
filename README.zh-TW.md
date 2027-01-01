@@ -73,11 +73,12 @@ grafana-util dashboard import --input-dir ./dashboards/raw --profile dev --dry-r
 
 ## 版本差異
 
-**寫入前先看 `grafana-util dashboard import --help`。** 安裝程式下載已發布的版本，下表列出本分支和舊版的操作差異。
+**寫入前先看 `grafana-util dashboard import --help`。** 安裝程式下載已發布的版本。下表列出本分支（預計納入 v0.15.0，尚未發布）和 v0.14.0 的操作差異，升級注意事項請看[變更紀錄](CHANGELOG.md)。
 
 | 操作 | v0.14.0 | 本分支 |
 | --- | --- | --- |
 | 預覽匯入 | 必須加 `--dry-run` | 預設預覽 |
+| 新增面板 | 不加 `--dry-run` | 核對預覽後加 `--yes` |
 | 預覽覆寫 | `--replace-existing --dry-run` | `--overwrite --dry-run` |
 | 還原現有面板 | 使用備份目錄預覽匯入 | 用 `grafana-util dashboard restore ./before --profile dev` 預覽 |
 
@@ -85,6 +86,6 @@ grafana-util dashboard import --input-dir ./dashboards/raw --profile dev --dry-r
 
 ## 文件
 
-- [面板備份與搬移](docs/user-guide/zh-TW/dashboard.md) · [還原](docs/commands/zh-TW/dashboard-restore.md) · [疑難排解](docs/user-guide/zh-TW/troubleshooting.md)
+- [面板備份與搬移](docs/user-guide/zh-TW/dashboard.md) · [測試環境搬到正式環境](docs/user-guide/zh-TW/recipes.md#錦囊-1跨環境搬移面板) · [還原](docs/commands/zh-TW/dashboard-restore.md) · [疑難排解](docs/user-guide/zh-TW/troubleshooting.md)
 - [資料來源](docs/commands/zh-TW/datasource.md) · [告警](docs/commands/zh-TW/alert-import.md) · [存取權限](docs/commands/zh-TW/access.md) · [連線設定](docs/commands/zh-TW/profile.md)
 - [操作手冊](docs/user-guide/zh-TW/index.md) · [指令參考](docs/commands/zh-TW/index.md) · [線上文件](https://kenduest-brobridge.github.io/grafana-state-kit/) · [開發說明](docs/DEVELOPER.md)

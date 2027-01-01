@@ -73,11 +73,12 @@ grafana-util dashboard import --input-dir ./dashboards/raw --profile dev --dry-r
 
 ## Release differences
 
-**Check `grafana-util dashboard import --help` before writing.** The installer follows published releases. The commands below describe this checkout.
+**Check `grafana-util dashboard import --help` before writing.** The installer follows published releases. The commands below describe this checkout, planned for v0.15.0 and not yet released. See the [changelog](CHANGELOG.md) for migration notes.
 
 | Task | v0.14.0 | This branch |
 | --- | --- | --- |
 | Preview import | Always pass `--dry-run` | Preview by default |
+| Create new dashboards | Omit `--dry-run` | Add `--yes` after the preview |
 | Preview updates | `--replace-existing --dry-run` | `--overwrite --dry-run` |
 | Recover existing dashboards | Preview an import from the backup | Preview with `grafana-util dashboard restore ./before --profile dev` |
 
@@ -85,6 +86,6 @@ On this branch, **`dashboard import --overwrite` writes immediately**. Check the
 
 ## Documentation
 
-- [Dashboard backup and migration](docs/user-guide/en/dashboard.md) · [Restore](docs/commands/en/dashboard-restore.md) · [Troubleshooting](docs/user-guide/en/troubleshooting.md)
+- [Dashboard backup and migration](docs/user-guide/en/dashboard.md) · [Staging to production](docs/user-guide/en/recipes.md#recipe-1-moving-dashboards-between-environments) · [Restore](docs/commands/en/dashboard-restore.md) · [Troubleshooting](docs/user-guide/en/troubleshooting.md)
 - [Datasources](docs/commands/en/datasource.md) · [Alerts](docs/commands/en/alert-import.md) · [Access](docs/commands/en/access.md) · [Profiles](docs/commands/en/profile.md)
 - [Handbook](docs/user-guide/en/index.md) · [Command reference](docs/commands/en/index.md) · [Published docs](https://kenduest-brobridge.github.io/grafana-state-kit/) · [Development](docs/DEVELOPER.md)
