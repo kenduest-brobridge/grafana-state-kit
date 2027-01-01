@@ -1,5 +1,4 @@
 # grafana-state-kit
-### 用命令列管理 Grafana 儀表板、資料來源、告警與權限
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kenduest-brobridge/grafana-state-kit/ci.yml?branch=main)](https://github.com/kenduest-brobridge/grafana-state-kit/actions)
 [![License](https://img.shields.io/github/license/kenduest-brobridge/grafana-state-kit)](LICENSE)
@@ -7,9 +6,41 @@
 
 [English](./README.md) | 繁體中文
 
-**用 `grafana-util` 備份 Grafana 面板、比對差異、還原舊版本。** 這套 Rust 命令列工具支援 Grafana **12.0+**，也能管理資料來源、告警與存取權限。
+**把 Grafana 面板從測試環境搬到正式環境，不必逐張修改資料來源。**
 
-需要先審查再批次執行（review-first）時，可使用 [workspace 預覽](docs/commands/zh-TW/workspace-preview.md) 與 [workspace 套用](docs/commands/zh-TW/workspace-apply.md)。
+面板在測試環境跑得好好的，正式環境卻用另一組 Prometheus，還有人剛改過線上的圖表。用 **`grafana-util`** 指定一次資料來源對應，就能預覽整批面板會改到哪些內容，覆寫前也會自動備份原有面板。
+
+這套 Rust 命令列工具支援 Grafana **12.0+**。可以只處理一張面板，也可以跨組織備份。若團隊需要先審查再執行（review-first），可透過 [workspace 預覽](docs/commands/zh-TW/workspace-preview.md) 儲存計畫，再用 [workspace 套用](docs/commands/zh-TW/workspace-apply.md) 執行。
+
+[安裝](#安裝) · [第一次備份](#備份與比對面板) · [版本差異](#版本差異) · [操作手冊](docs/user-guide/zh-TW/index.md)
+
+## 採用前後對照
+
+| 工作情境 | 逐項處理時 | 使用 grafana-state-kit |
+| --- | --- | --- |
+| 備份整台 Grafana 的面板 | 逐張匯出，另外記錄資料夾位置。 | [依組織批次匯出](docs/commands/zh-TW/dashboard-export.md)，保留資料夾資訊，也能一起備份歷史版本。清單會列出沒有面板的組織。 |
+| 從測試環境搬到正式環境 | 找出面板引用的資料來源，再逐一修改 JSON。 | [指定來源與目標的對應](docs/commands/zh-TW/dashboard-import.md)，整批套用。保留面板 UID、查詢內容和原始備份檔。 |
+| 分享面板給其他團隊 | 先確認哪些環境設定需要抽換。 | [匯出分享檔](docs/commands/zh-TW/dashboard-export.md)，可選 Classic 或伺服器支援的 v2 格式，讓對方在 Grafana 匯入時自行選擇資料來源。 |
+| 準備停用資料來源 | 逐一檢查圖表與變數是否還在使用。 | 從線上環境或本機備份[查出受影響的面板](docs/commands/zh-TW/dashboard-dependencies.md)，也能匯出相依關係圖。 |
+| 追查線上面板被改了什麼 | 手動比對 JSON，再找可還原的舊檔。 | [比對備份與線上內容](docs/commands/zh-TW/dashboard-diff.md)，查看[歷史版本](docs/commands/zh-TW/dashboard-history.md)，只還原受影響的面板。 |
+
+## 覆寫時有哪些保護？
+
+以下介紹 **main 主線**的功能。寫入前請先[核對安裝版本](#版本差異)。
+
+1. **先看影響範圍。** 預覽哪些面板會新增、更新或略過，也能在終端機逐張勾選。
+2. **避免蓋掉剛完成的修改。** 選用 `--if-match` 後，若預覽過的來源或目標內容有變動，匯入就會停止。
+3. **需要時分開復原。** 覆寫前自動備份原有面板。[還原](docs/commands/zh-TW/dashboard-restore.md)只更新 UID 相符的現有面板，已刪除的面板可另外選擇只補回缺少的項目。
+
+## 除了面板，還能做什麼？
+
+| 功能 | 實際用途 |
+| --- | --- |
+| [終端機瀏覽](docs/commands/zh-TW/dashboard-browse.md) | 搜尋線上資料夾與面板、查看歷史版本，也能離線瀏覽本機備份。 |
+| [資料來源](docs/commands/zh-TW/datasource-import.md) | 跨組織比對設定，查出搬移時需要補哪些憑證。Grafana 不會回傳已儲存的密碼。 |
+| [告警](docs/user-guide/zh-TW/alert.md) | 搬移告警規則與聯絡點、預覽通知會送到哪裡，並重新對應告警連結的面板。 |
+| [存取權限](docs/commands/zh-TW/access.md) | 比對使用者、團隊和服務帳號，套用前先核對哪些成員會被移出團隊。 |
+| [自動化報表](docs/commands/zh-TW/dashboard-summary.md) | 將查詢、變數和資料來源使用情況輸出成 JSON，供 CI 檢查或定期盤點。 |
 
 ## 安裝
 
@@ -40,7 +71,7 @@ grafana-util dashboard diff --input-dir ./dashboards/raw --profile dev
 grafana-util dashboard import --input-dir ./dashboards/raw --profile dev --dry-run
 ```
 
-## 採用前後對照
+## 版本差異
 
 **寫入前先看 `grafana-util dashboard import --help`。** 安裝程式下載已發布的版本，下表列出本分支和舊版的操作差異。
 

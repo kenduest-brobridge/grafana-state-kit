@@ -1,5 +1,4 @@
 # grafana-state-kit
-### Manage Grafana dashboards, datasources, alerts and access from the terminal
 
 [![CI](https://img.shields.io/github/actions/workflow/status/kenduest-brobridge/grafana-state-kit/ci.yml?branch=main)](https://github.com/kenduest-brobridge/grafana-state-kit/actions)
 [![License](https://img.shields.io/github/license/kenduest-brobridge/grafana-state-kit)](LICENSE)
@@ -7,9 +6,41 @@
 
 English | [繁體中文](./README.zh-TW.md)
 
-**Back up Grafana dashboards, compare changes and recover earlier versions with `grafana-util`.** The Rust CLI also manages datasources, alerts and access on Grafana **12.0+**.
+**Move Grafana dashboards between environments without editing every panel.**
 
-For optional review-first batch operations, use [workspace preview](docs/commands/en/workspace-preview.md) and [workspace apply](docs/commands/en/workspace-apply.md).
+Your dashboard works in staging. Production uses a different Prometheus datasource, and someone just edited the live dashboard. **`grafana-util`** lets you map the datasource once, see what would change in production and save the current dashboards before replacing them.
+
+Use the Rust CLI for one dashboard or back up dashboards across organizations on Grafana **12.0+**. For a review-first batch, [workspace preview](docs/commands/en/workspace-preview.md) saves a plan for [workspace apply](docs/commands/en/workspace-apply.md).
+
+[Install](#install) · [First backup](#back-up-and-compare-dashboards) · [Release differences](#release-differences) · [Handbook](docs/user-guide/en/index.md)
+
+## Before / After
+
+| Task | Working one item at a time | With grafana-state-kit |
+| --- | --- | --- |
+| Back up dashboards | Export individual dashboards and keep track of their folders. | [Export by organization](docs/commands/en/dashboard-export.md) with folder information and optional revision history. Empty organizations appear in the inventory too. |
+| Move staging dashboards to production | Look up datasource references and edit dashboard JSON. | [Map the source datasource to the destination](docs/commands/en/dashboard-import.md) across the selected dashboards. Keep dashboard UIDs, query text and the original files intact. |
+| Share a dashboard with another team | Decide which environment-specific settings to remove. | [Export a shareable file](docs/commands/en/dashboard-export.md) in Classic or supported v2 format. Let the recipient choose datasources during Grafana import. |
+| Retire a datasource | Search panels and variables for references. | [Trace dependencies](docs/commands/en/dashboard-dependencies.md) across live dashboards or a local backup and export a diagram. |
+| Investigate an unexpected change | Compare JSON files and look for an older copy. | [Compare the backup with Grafana](docs/commands/en/dashboard-diff.md), inspect [revision history](docs/commands/en/dashboard-history.md) and restore the affected dashboard. |
+
+## What happens when you overwrite?
+
+The following features describe **main**. [Check your installed release](#release-differences) before writing.
+
+1. **Preview the destination.** See which dashboards would be created, updated or skipped. Pick individual dashboards in the terminal.
+2. **Protect edits made after preview.** With the optional `--if-match` check, a change to the reviewed input or target stops the import.
+3. **Recover selectively.** The CLI backs up existing dashboards before replacing them. [Restore](docs/commands/en/dashboard-restore.md) updates matching UIDs only. Use a separate missing-only import to recreate deleted dashboards.
+
+## Beyond dashboards
+
+| Area | What you can do |
+| --- | --- |
+| [Terminal browser](docs/commands/en/dashboard-browse.md) | Search the live folder tree, open revision history or inspect a local backup offline. |
+| [Datasources](docs/commands/en/datasource-import.md) | Compare settings across organizations and identify which credentials you need to supply. Grafana does not return stored secret values. |
+| [Alerting](docs/user-guide/en/alert.md) | Move rules and contact points, preview notification routing and remap dashboard links. |
+| [Access](docs/commands/en/access.md) | Compare users, teams and service accounts. Review membership removals before applying them. |
+| [Automation](docs/commands/en/dashboard-summary.md) | Generate JSON reports of queries, variables and datasource usage for CI or an inventory review. |
 
 ## Install
 
@@ -40,7 +71,7 @@ grafana-util dashboard diff --input-dir ./dashboards/raw --profile dev
 grafana-util dashboard import --input-dir ./dashboards/raw --profile dev --dry-run
 ```
 
-## Before / After
+## Release differences
 
 **Check `grafana-util dashboard import --help` before writing.** The installer follows published releases. The commands below describe this checkout.
 
