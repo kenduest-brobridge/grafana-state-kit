@@ -14,6 +14,39 @@ Format rule going forward:
 - keep older tagged releases below
 - use commit/tag history as the source of truth
 
+## [0.15.0] - 2027-01-02
+
+Planned release. v0.15.0 is not tagged yet.
+
+### Added
+
+- Recover existing dashboards from a pre-overwrite backup with `dashboard restore`, and existing alerting resources with `alert restore`. Both preview by default, update matching resources only and skip missing ones.
+- Create only missing dashboards or alert rules with `import --missing-only`. Existing UIDs are skipped.
+- Before overwriting dashboards or alerting resources, the CLI saves the existing versions in a private `before-*` backup beside the input, or in a new directory chosen with `--backup-dir`. Preview creates no backup.
+
+### Changed
+
+- Dashboard, alert, datasource and access imports preview by default. For dashboards, alerts and datasources, `--yes` creates missing items only.
+- `--overwrite` writes new and existing items without `--yes`. Use `--overwrite --dry-run` to preview the changes.
+- Dashboard and datasource imports with `--create-missing-orgs` need `--yes` to create organizations, even with `--overwrite`.
+- Alert overwrites and restores require `--if-match` with the top-level `ifMatch` from a fresh preview, or the raw SHA-256 fingerprint. For dashboards, `--if-match` is optional.
+- Access imports follow the same `--overwrite` rule. `--yes` alone creates missing teams with `access team import`, but is an error for `access user`, `access org` and `access service-account` imports. Approve team membership removals with `--overwrite --yes`.
+- `dashboard diff`, `alert diff` and `datasource diff` exit with `0` when items match, `1` when they differ (including missing items), and `2` when the comparison fails.
+- Grafana write redirects are rejected, and the CLI warns before storing plaintext tokens.
+
+### Migration Notes
+
+- v0.14.0 `dashboard import` writes unless you pass `--dry-run`. Scripts that relied on this must add `--yes` to create items, or `--overwrite` to update existing ones.
+- Replace `--replace-existing` with `--overwrite` for dashboard updates. `--overwrite` writes immediately, so add `--dry-run` to preview.
+- Alert overwrite scripts must save a JSON preview outside the input and pass it with `--if-match @preview.json`.
+
+### Recovery Limits
+
+- Restore does not delete newly created resources, recreate folders, restore permissions or recover secrets Grafana withheld.
+- Writes are sequential and are not rolled back. After a failure, earlier items may already be updated. An interrupted request may have succeeded without a confirmation.
+- `--if-match` checks for changes before writing but does not lock the batch.
+- Access recovery leaves new users, teams and organizations in place. Backups exclude passwords.
+
 ## [0.14.0] - 2026-11-12
 
 ### Added

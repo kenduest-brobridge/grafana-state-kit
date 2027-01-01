@@ -9,11 +9,14 @@
 
 ---
 
-This handbook is the reading path for `grafana-util`. Start here when you want the workflow first and the exact syntax later. If you already know the command family or flag you need, switch to the command reference instead of forcing the handbook to do that job.
-
-Read this handbook as an operator's field guide, not as an API index. It first answers where you are in the work: observing live Grafana, reviewing local input, preparing a controlled change, or handing artifacts to another workflow. Only after that should you jump into exact command syntax.
-
-If this is your first visit, do not try to memorize the command tree. Find your role, then find the task in front of you: proving Grafana is reachable, exporting dashboards for review, putting a workspace through CI, or managing orgs, teams, and service accounts. Each chapter should help you make that decision before it sends you to the reference pages.
+| Task | Start here |
+| :--- | :--- |
+| Install, connect, and check that Grafana is reachable | [Getting Started](getting-started.md) |
+| Take a dashboard backup | [Reliable Backups](scenarios.md) |
+| Follow proven command sequences | [Best Practices & Recipes](recipes.md) |
+| Restore existing dashboards from a backup | [dashboard restore](../../commands/en/dashboard-restore.md) |
+| Review a local workspace before applying it | [Workspace Review & Status](status-workspace.md) |
+| Diagnose a failed command | [Troubleshooting & Glossary](troubleshooting.md) |
 
 ## Before / After
 
@@ -79,7 +82,7 @@ If this is your first visit, do not try to memorize the command tree. Find your 
 - SRE / operator: start with [SRE / Ops Path](role-sre-ops.md), then [Workspace Review & Status](status-workspace.md), [Dashboard Management](dashboard.md), [Data source Management](datasource.md), and [Troubleshooting & Glossary](troubleshooting.md).
 - Identity / access administrator: start with [Access Management](access.md), then [Technical Reference](reference.md), then the [Command Reference](../../commands/en/index.md).
 - Automation / CI owner: start with [Automation / CI Path](role-automation-ci.md), then [Technical Reference](reference.md), then the [Command Reference](../../commands/en/index.md).
-- Maintainer / architect: start with [Architecture & Design Principles](architecture.md), then [Developer guide](../../DEVELOPER.md), then the internal docs under [docs/internal/README.md](../../internal/README.md).
+- Maintainer / architect: start with [Architecture & Design Principles](architecture.md), then [Developer guide](../../DEVELOPER.md), then the internal docs under [docs/internal/README.md](https://github.com/kenduest-brobridge/grafana-state-kit/blob/main/docs/internal/README.md).
 
 ## Reading notes
 

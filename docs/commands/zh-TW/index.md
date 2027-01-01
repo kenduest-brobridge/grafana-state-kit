@@ -4,13 +4,13 @@
 
 | 資源 | 查詢 | 匯出與比較 | 寫入 |
 | --- | --- | --- | --- |
-| [儀表板](./dashboard.md) | list、get | export、diff | import、publish |
+| [儀表板](./dashboard.md) | list、get | export、diff | import、publish、[restore](./dashboard-restore.md) |
 | [資料來源](./datasource.md) | list、types | export、diff | import、add、modify |
-| [告警](./alert.md) | list 查規則，其他類型用 list-contact-points 等 | export、diff | import 或 plan 後 apply |
+| [告警](./alert.md) | list 查規則，其他類型用 list-contact-points 等 | export、diff | import 或 plan 後 apply、[restore](./alert-restore.md) |
 | [權限](./access.md) | user、team、org 下的 list | 依子命令選 export、diff | 使用各子命令的 import 或管理操作 |
 | [新版資源](./resource.md) | kinds、list、get | summary 僅能比對摘要 | 完整原生檔案用 [workspace import-resource](./workspace-import-resource.md) |
 
-前三類可用 `diff PATH` 比對，或用 `import PATH` 預覽。匯入和還原預設只預覽，核對後可加 `--yes` 寫入。匯入時 `--overwrite` 會直接寫入，預覽覆寫請用 `--overwrite --dry-run`。覆寫告警還須提供 `--if-match`。多種資源一起處理時可用 [workspace](./workspace.md)。
+前三類可用 `diff PATH` 比對，或用 `import PATH` 預覽。匯入和還原預設只預覽。核對後，匯入加 `--yes` 只會建立缺少的項目，還原加 `--yes` 則會更新既有項目。匯入時 `--overwrite` 不需 `--yes` 就會直接寫入新項目和既有項目，預覽覆寫請用 `--overwrite --dry-run`。覆寫告警和寫入告警還原時，還須提供最新預覽的 `--if-match`。有兩種情況即使用了 `--overwrite` 仍需 `--yes`：在資料來源或儀表板匯入時用 `--create-missing-orgs` 建立組織，以及移除 access 團隊成員。多種資源一起處理時可用 [workspace](./workspace.md)。
 
 ## 語言
 
@@ -101,7 +101,7 @@ grafana-util --help-flat
 | :--- | :--- | :--- |
 | Dashboard | [dashboard](./dashboard.md) | [dashboard export](./dashboard-export.md)、[dashboard import](./dashboard-import.md)、[dashboard restore](./dashboard-restore.md)、[dashboard convert export-layout](./dashboard-convert-export-layout.md)、[dashboard summary](./dashboard-summary.md)、[dashboard impact](./dashboard-impact.md) |
 | Datasource | [datasource](./datasource.md) | [datasource export](./datasource-export.md)、[datasource import](./datasource-import.md)、[datasource diff](./datasource-diff.md) |
-| Alert | [alert](./alert.md) | [alert export](./alert-export.md)、[alert import](./alert-import.md)、[alert plan](./alert-plan.md)、[alert apply](./alert-apply.md) |
+| Alert | [alert](./alert.md) | [alert export](./alert-export.md)、[alert import](./alert-import.md)、[alert restore](./alert-restore.md)、[alert plan](./alert-plan.md)、[alert apply](./alert-apply.md) |
 | Access | [access](./access.md) | [access browse](./access-browse.md)、[access user](./access-user.md)、[access org](./access-org.md)、[access team](./access-team.md)、[access service-account](./access-service-account.md) |
 
 ## 常見工作流範例

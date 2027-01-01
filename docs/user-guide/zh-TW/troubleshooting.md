@@ -88,6 +88,7 @@ grafana-util dashboard list --profile dev
 | `status staged` 看起來健康，但 live apply 仍失敗 | staged 檔案結構正確，不代表 live state 或權限也正確 | 先跑 `status live`，再跑 `workspace test`、`workspace preview` 或 command-specific dry-run |
 | `status overview live` 看起來正常，就直接略過 workspace review | live 可讀性不等於 staged 套件正確 | apply 前仍要跑 staged gate 與 preview path |
 | import 或 apply 比預期改得更多 | staged 套件從來沒有先做 inspect 或 preview | 執行前先用 `workspace scan`、`workspace preview` 與 `--dry-run` |
+| `dashboard import --overwrite` 覆寫了原本要保留的面板 | 本分支的 `--overwrite` 不需 `--yes` 就會寫入 | 先用 `dashboard diff --ignore-version` 比對 `before-*` 或 `--backup-dir` 備份，再預覽 [dashboard restore](../../commands/zh-TW/dashboard-restore.md)，確認後才加 `--yes` |
 
 ### 5. profile 與 secret 問題
 

@@ -35,9 +35,9 @@ grafana-util access plan --profile prod --input-dir ./access-users --resource us
 ```bash
 # 使用同一個 review contract 規劃 org、team 或 service-account bundles。
 grafana-util access plan --profile prod --input-dir ./access-orgs --resource org --output-format table
-# 執行這個範例指令。
+# 規劃 team bundle。
 grafana-util access plan --profile prod --input-dir ./access-teams --resource team --output-format table
-# 執行這個範例指令。
+# 以 JSON 規劃 service-account bundle。
 grafana-util access plan --profile prod --input-dir ./access-service-accounts --resource service-account --output-format json
 ```
 
@@ -50,7 +50,7 @@ grafana-util access plan --profile prod --input-dir ./access --resource all --ou
 
 - **Before**: access export、import、diff 依 resource type 分散，review bundle 時仍可能需要人工推理才敢 mutation。
 - **After**: `access plan` 會輸出單一 review document，用穩定 action rows 表示 user、org、team 與 service-account reconcile 結果，也支援 `--resource all` aggregate review。
-- JSON 輸出保留穩定 `actionId`、status、changed fields、target details、blocked reason 與 review hints，可供 CI 或後續 TUI 使用。
+- JSON 輸出保留穩定 `actionId`、status、changed fields、target details、blocked reason 與 review hints，可供 CI review 使用。
 
 ## 成功狀態
 

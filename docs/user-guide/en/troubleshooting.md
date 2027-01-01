@@ -92,6 +92,7 @@ This is one of the most common operator mistakes.
 | `status staged` looks healthy but live apply still fails | staged files are structurally valid, but live state or permissions differ | run `status live`, then `workspace test`, `workspace preview`, or command-specific dry-run paths |
 | `status overview live` looks good so you skip workspace review | live readability is not the same as staged correctness | run the staged gate and preview path before apply |
 | import or apply changes more than expected | the staged package was never inspected or previewed first | use `workspace scan`, `workspace preview`, and `--dry-run` before execution |
+| `dashboard import --overwrite` replaced dashboards you meant to keep | on this checkout `--overwrite` writes without `--yes` | compare the `before-*` or `--backup-dir` backup with `dashboard diff --ignore-version`, then preview [dashboard restore](../../commands/en/dashboard-restore.md) before adding `--yes` |
 
 ### 5. Secret and profile problems
 

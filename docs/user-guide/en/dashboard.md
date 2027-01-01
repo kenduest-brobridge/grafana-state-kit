@@ -96,12 +96,12 @@ When you are trying to recover a known-good dashboard version, use the history l
 
 - [dashboard history](../../commands/en/dashboard-history.md)
 - `dashboard history list` shows the recent revisions for one dashboard UID.
-- `grafana-util dashboard restore ./before --profile dev` previews updates from a local backup. Check for later edits before adding `--yes`. Missing dashboards are skipped.
+- [dashboard restore](../../commands/en/dashboard-restore.md): `grafana-util dashboard restore ./before --profile dev` previews updates from a local backup. Check for later edits before adding `--yes`. Missing dashboards are skipped.
 - Import and restore automatically back up dashboards before overwriting them. Use `--backup-dir ./before` to choose a new location. Save previews outside the input. For import, review `--overwrite --dry-run --json > preview.json`, then replace those options with `--overwrite --if-match @preview.json` to write. For restore, preview with `--json > preview.json` and replace it with `--yes --if-match @preview.json` after review.
 - `dashboard history restore` copies one historical version forward as a new latest Grafana revision entry. Use `grafana-util dashboard history restore --help-full` for all connection options.
 - `dashboard history export` writes a reusable revision-history artifact for review or CI.
 
-Restore is not a destructive overwrite. The selected historical version stays in history, and the restored copy becomes the new current revision.
+History restore is not a destructive overwrite. The selected historical version stays in history, and the restored copy becomes the new current revision.
 
 > **Operator-First Design**: This tool treats dashboards as version-controlled assets. The goal is to move and govern dashboard state safely, with enough visibility to decide whether a file is ready to replay, patch, or promote.
 
@@ -120,10 +120,9 @@ Use the dashboard area for estate-level governance:
 
 If your goal is not export or import, but understanding what a dashboard currently looks like, which dependencies it carries, and how variables resolve, start here.
 
-- `dashboard summary`: review live dashboard structure, queries, and dependencies.
-- `dashboard dependencies`: review an exported dashboard tree offline.
+- `dashboard summary`: review dashboard structure, queries, and datasource usage from live Grafana or a local export.
 - `dashboard variables`: verify variables, datasource choices, and URL-scoped inputs.
-- `dashboard dependencies`: trace the dashboard's upstream relationships at a glance.
+- `dashboard dependencies`: trace relationships between dashboards, variables, datasources and alerts from live Grafana or a local export, and export a Mermaid or DOT graph.
 
 Common cases:
 
@@ -143,7 +142,7 @@ grafana-util dashboard export --profile dev --output-dir ./dashboards
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
 ```
 
-For a move to one organization, map fixed datasource UIDs explicitly. Add `--interactive` to review the mapped dashboards in the terminal. This Classic preview restores folder placement from the index. After review, keep `--overwrite` and remove `--dry-run` to write. Change the owning source for file-provisioned or Git Sync dashboards.
+When importing into one organization, map fixed datasource UIDs explicitly. Add `--interactive` to review the mapped dashboards in the terminal. This Classic preview restores folder placement from the index. After review, keep `--overwrite` and remove `--dry-run` to write. Change the owning source for file-provisioned or Git Sync dashboards.
 
 ```bash
 # Preview folder placement and UID mapping before replacing dashboards.

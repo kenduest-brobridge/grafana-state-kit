@@ -10,7 +10,7 @@ Install `grafana-util`, check the server and list the dashboards your account ca
 
 ## Step 1: Installation
 
-Choose one installation method. The [release page](https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest) lists available archives, the x86-64 RPM and SHA256SUMS.
+Choose one installation method. The [release page](https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest) lists the available archives. Tagged CI builds publish `tar.gz` archives only. The x86-64 RPM and SHA256SUMS are available only when a release publishes them together.
 
 ### Linux x86-64 / macOS Apple Silicon
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-ki
 
 ### Rocky Linux 9 x86-64 (RPM)
 
-Download the RPM and SHA256SUMS from the same release. Replace the example filename with the file you downloaded. The package owns `/usr/local/bin/grafana-util`. Removing it also removes any binary it replaced at that path.
+Use this method only if the release lists both the RPM and SHA256SUMS. Download both from the same release. Replace the example filename with the file you downloaded. The package owns `/usr/local/bin/grafana-util`. Removing it also removes any binary it replaced at that path.
 
 ```bash
 # Install only if the checksum matches.
@@ -54,7 +54,7 @@ grep -F " $rpm_file" SHA256SUMS | sha256sum -c - &&
 
 ## Before / After
 
-Run `grafana-util --version` and `grafana-util dashboard import --help` before following import examples. In v0.14.0, always use `--dry-run` for a preview. This checkout previews by default and supports `dashboard restore`. On this checkout, `dashboard import --overwrite` writes immediately.
+Run `grafana-util --version` and `grafana-util dashboard import --help` before following import examples. In v0.14.0, always use `--dry-run` for a preview. This checkout, planned for v0.15.0 and not yet released, previews by default, needs `--yes` to create dashboards and supports [`dashboard restore`](../../commands/en/dashboard-restore.md). On this checkout, `dashboard import --overwrite` writes immediately. Add `--dry-run` to preview overwrites.
 
 ## What success looks like
 
@@ -152,8 +152,10 @@ For a first run, the cleanest mental model is:
 ### 1. Pick how you want to create profiles
 ```bash
 # Create the profile config file in the current checkout.
-grafana-util config profile init --overwrite
+grafana-util config profile init
 ```
+
+Add `--overwrite` only when you intend to replace an existing `grafana-util.yaml`.
 
 ```bash
 # Create a local dev profile and enter the password interactively.

@@ -21,7 +21,7 @@ from docgen_common import REPO_ROOT, VERSION, check_outputs, print_written_outpu
 
 MAN_DIR = REPO_ROOT / "docs" / "man"
 MANPAGE_ROUTER_CONTRACT = REPO_ROOT / "scripts" / "contracts" / "manpage-router.json"
-DATE = "2026-04-03"
+DATE = "2027-01-02"
 LEGACY_ROOT_SOURCE_PAGES = {"overview.md"}
 
 
@@ -43,18 +43,20 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
     NamespaceSpec(
         stem="grafana-util-dashboard",
         cli_path="grafana-util dashboard",
-        title="dashboard browse, export, import, summary, dependencies, and policy workflows",
+        title="dashboard browse, export, import, restore, diff, summary, dependencies, and policy workflows",
         root_doc="dashboard.md",
         aliases=("grafana-util db",),
         sub_docs=(
             "dashboard-browse.md",
             "dashboard-get.md",
             "dashboard-clone.md",
+            "dashboard-clone-folder.md",
             "dashboard-list.md",
             "dashboard-history.md",
             "dashboard-export.md",
             "dashboard-import.md",
             "dashboard-restore.md",
+            "dashboard-plan.md",
             "dashboard-patch.md",
             "dashboard-review.md",
             "dashboard-serve.md",
@@ -68,6 +70,7 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
             "dashboard-policy.md",
             "dashboard-impact.md",
             "dashboard-convert-raw-to-prompt.md",
+            "dashboard-convert-export-layout.md",
         ),
         related_manpages=(
             "grafana-util",
@@ -78,13 +81,14 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
         workflow_notes=(
             "Dashboard export intentionally separates output lanes for different workflows. Treat the raw export tree as the canonical replay or import source unless a command explicitly asks for another lane.",
             "summary and dependencies are read-only analysis commands, not mutation paths.",
-            "browse operates against live Grafana state.",
+            "browse reads either live Grafana state or local exports. Local export browse stays read-only; live browse also offers metadata and JSON edits and delete previews for the selected dashboard or subtree.",
+            "restore previews updates to existing dashboards by default and writes only with --yes. Save the JSON preview outside the input, review it, and pass it with --if-match before writing.",
         ),
     ),
     NamespaceSpec(
         stem="grafana-util-alert",
         cli_path="grafana-util alert",
-        title="alert export, import, planning, apply, routing, and authoring workflows",
+        title="alert export, import, restore, planning, apply, routing, and authoring workflows",
         root_doc="alert.md",
         sub_docs=(
             "alert-export.md",
@@ -114,12 +118,13 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
         ),
         workflow_notes=(
             "The safest alert workflow is: author or update desired files, inspect the delta with alert plan, then execute only reviewed changes with alert apply.",
+            "alert restore previews by default. Writing with --yes requires --if-match from a fresh restore preview. Restore does not delete newly created resources or recover secrets Grafana withheld.",
         ),
     ),
     NamespaceSpec(
         stem="grafana-util-datasource",
         cli_path="grafana-util datasource",
-        title="datasource catalog, export, import, diff, browse, and mutation workflows",
+        title="datasource catalog, export, import, diff, plan, browse, and mutation workflows",
         root_doc="datasource.md",
         aliases=("grafana-util ds",),
         sub_docs=(
@@ -129,6 +134,7 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
             "datasource-export.md",
             "datasource-import.md",
             "datasource-diff.md",
+            "datasource-plan.md",
             "datasource-add.md",
             "datasource-modify.md",
             "datasource-delete.md",
@@ -154,6 +160,8 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
             "access-team.md",
             "access-service-account.md",
             "access-service-account-token.md",
+            "access-browse.md",
+            "access-plan.md",
         ),
         related_manpages=(
             "grafana-util",
@@ -241,7 +249,10 @@ def emit_example_entries(lines: list[str], entries: list[tuple[str, str]]) -> No
     lines.append(".SH EXAMPLES")
     for caption, example in entries:
         if caption:
-            lines.extend([".PP", roff_text(caption)])
+            # A paragraph break directly after .SH is redundant.
+            if lines[-1] != ".SH EXAMPLES":
+                lines.append(".PP")
+            lines.append(roff_text(caption))
         lines.extend([".EX", example, ".EE"])
 
 
@@ -282,8 +293,10 @@ def emit_line_section(lines: list[str], title: str, entries: tuple[str, ...]) ->
         for bullet in bullet_lines:
             lines.extend([".IP \\(bu 2", roff_text(bullet)])
         return
-    for entry in entries:
-        lines.extend([".PP", roff_text(entry)])
+    for index, entry in enumerate(entries):
+        if index:
+            lines.append(".PP")
+        lines.append(roff_text(entry))
 
 
 def emit_common_options(lines: list[str], key_flags: tuple[str, ...]) -> None:
@@ -435,10 +448,7 @@ def generate_namespace_manpage(
     emit_common_options(lines, root_page.key_flags)
     emit_line_section(lines, "SUCCESS CRITERIA", root_page.success_lines)
     emit_line_section(lines, "FAILURE CHECKS", root_page.failure_lines)
-    if spec.workflow_notes:
-        lines.append(".SH WORKFLOW NOTES")
-        for note in spec.workflow_notes:
-            lines.extend([".PP", roff_text(note)])
+    emit_line_section(lines, "WORKFLOW NOTES", spec.workflow_notes)
 
     emit_example_entries(lines, build_namespace_example_entries(spec.cli_path, root_page, subcommands)[:6])
     emit_see_also(lines, spec.related_manpages)
@@ -628,7 +638,6 @@ def generate_top_level_manpage(*, command_docs_dir: Path, version: str = VERSION
             "To render a checked-in manpage from the repo, run man ./docs/man/<name>.1 on BSD or macOS systems, or man -l docs/man/<name>.1 on GNU/Linux systems whose man implementation supports -l.",
             ".PP",
             "This repository provides generated top-level, namespace-level, and per-subcommand manpages sourced from docs/commands/en/.",
-            ".SH EXAMPLES",
         ]
     )
     emit_example_entries(
@@ -638,10 +647,13 @@ def generate_top_level_manpage(*, command_docs_dir: Path, version: str = VERSION
             ("Inspect the dashboard namespace help before choosing a live or file-based workflow.", "grafana-util dashboard --help"),
             ("Render staged or live estate state through a repo-local profile.", "grafana-util status live --profile prod --output yaml"),
             ("Render live estate state with direct Basic auth during bootstrap or break-glass work.", "grafana-util status live --url http://localhost:3000 --basic-user admin --prompt-password --output yaml"),
-            ("Summarize live Grafana inventory as JSON under the status overview namespace.", "grafana-util status overview live --url http://localhost:3000 --token $GRAFANA_API_TOKEN --output json"),
-            ("Export live dashboards into a local working tree for review or promotion.", "grafana-util dashboard export --url http://localhost:3000 --export-dir ./dashboards"),
+            ("Summarize live Grafana inventory as JSON under the status overview namespace.", "grafana-util status overview live --url http://localhost:3000 --output json"),
+            ("Export live dashboards into a local working tree for review or promotion.", "grafana-util dashboard export --profile dev --output-dir ./dashboards"),
+            ("Compare dashboard files with dev. Exit status 0 means they match, 1 means differences were found, and 2 means the comparison failed.", "grafana-util dashboard diff ./dashboards --profile dev"),
+            ("Preview dashboard replacements in dev. Without --dry-run, --overwrite writes new and existing dashboards without --yes.", "grafana-util dashboard import ./dashboards --profile dev --overwrite --dry-run"),
+            ("Preview restoring existing dashboards from a backup in dev. Restore writes only with --yes and skips missing UIDs.", "grafana-util dashboard restore ./before --profile dev"),
             ("Build a reviewable alert plan from desired-state files before apply.", "grafana-util alert plan --desired-dir ./alerts/desired --prune --output json"),
-            ("Export datasource inventory into a normalized local bundle.", "grafana-util datasource export --url http://localhost:3000 --export-dir ./datasources --overwrite"),
+            ("Export datasource inventory into a normalized local bundle.", "grafana-util datasource export --profile dev --output-dir ./datasources"),
         ],
     )
     emit_see_also(lines, tuple(spec.stem for spec in NAMESPACE_SPECS) + ("man",))

@@ -16,6 +16,7 @@
     "scenarios.md",
     "recipes.md",
     "reference.md",
+    "diff-json-contract.md",
     "troubleshooting.md"
   ],
   "nav_groups": [
@@ -67,6 +68,7 @@
         "scenarios.md",
         "recipes.md",
         "reference.md",
+        "diff-json-contract.md",
         "troubleshooting.md"
       ]
     }
@@ -88,6 +90,7 @@
       "scenarios": "Scenarios",
       "recipes": "Recipes",
       "reference": "Reference",
+      "diff-json-contract": "Shared Diff JSON Contract",
       "troubleshooting": "Troubleshooting"
     },
     "zh-TW": {
@@ -106,6 +109,7 @@
       "scenarios": "情境手冊",
       "recipes": "實戰錦囊",
       "reference": "技術參考",
+      "diff-json-contract": "共用 Diff JSON Contract",
       "troubleshooting": "疑難排解"
     }
   }

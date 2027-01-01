@@ -40,9 +40,11 @@ If you already know the work you need to finish, start here.
 
 ### Dashboard
 
-Browse, export, summarize, review, patch, publish, and capture dashboards.
+Back up dashboards, move them between environments, and restore existing dashboards from a backup. You can also browse, summarize, review, patch and publish them.
 
 - [Dashboard Management](../user-guide/en/dashboard.md)
+- [Move dashboards between environments](../user-guide/en/recipes.md#recipe-1-moving-dashboards-between-environments)
+- [Restore dashboards](../commands/en/dashboard-restore.md)
 - [Dashboard Command Reference](../commands/en/dashboard.md)
 
 ### Data source and alerting

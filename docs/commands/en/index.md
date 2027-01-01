@@ -4,13 +4,13 @@
 
 | Resource | Inspect | Export and compare | Write |
 | --- | --- | --- | --- |
-| [Dashboard](./dashboard.md) | list, get | export, diff | import, publish |
+| [Dashboard](./dashboard.md) | list, get | export, diff | import, publish, [restore](./dashboard-restore.md) |
 | [Datasource](./datasource.md) | list, types | export, diff | import, add, modify |
-| [Alert](./alert.md) | list for rules, list-contact-points and other lists by type | export, diff | import or plan then apply |
+| [Alert](./alert.md) | list for rules, list-contact-points and other lists by type | export, diff | import or plan then apply, [restore](./alert-restore.md) |
 | [Access](./access.md) | list under user, team or org | export and diff by subcommand | import or manage individual entries |
 | [App Platform](./resource.md) | kinds, list, get | summary for inventory comparisons only | [workspace import-resource](./workspace-import-resource.md) with a complete native file |
 
-Use `diff PATH` to compare or `import PATH` to preview the first three resource types. Imports and restores preview by default. Add `--yes` to write after review. On import, `--overwrite` writes immediately. Use `--overwrite --dry-run` to preview replacements. Alert overwrites also require `--if-match`. Use [workspace](./workspace.md) for batches across resource types.
+Use `diff PATH` to compare or `import PATH` to preview the first three resource types. Imports and restores preview by default. After review, `--yes` on import creates missing items only, and `--yes` on restore updates existing items. On import, `--overwrite` writes new and existing items immediately without `--yes`. Use `--overwrite --dry-run` to preview replacements. Alert overwrites and alert restore writes also require `--if-match` from a fresh preview. Two cases still need `--yes` with `--overwrite`: creating organizations with `--create-missing-orgs` on datasource or dashboard import, and removing access team memberships. Use [workspace](./workspace.md) for batches across resource types.
 
 ## Language
 

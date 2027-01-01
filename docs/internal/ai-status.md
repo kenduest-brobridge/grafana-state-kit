@@ -1,6 +1,7 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Docs only, no product behavior change: `diff-json-contract` is registered in the shared handbook navigation, and the root manual's workflow/examples were regenerated.
 - Compare datasource export identity with the verified review organization. Reject missing-org recovery before creation and confirm only consistent positive organization IDs in the journal.
 - Never follow write redirects. Verify the returned datasource UID before acknowledging creation. Preserve acknowledged writes in journal errors and record the actual Alert organization.
 - Keep the Status contract and staged builders independent of CLI parsing. Read datasource status through its domain exports. In package-test status, preserve explicit blockers and distinguish incomplete required counts from zero.

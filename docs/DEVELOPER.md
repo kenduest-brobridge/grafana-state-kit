@@ -62,7 +62,7 @@ rendering, check `rust/src/cli/help/routing.rs` and `grouped_specs.rs`.
 Compare `--help-flat` with each parent help page and parse the examples through
 `CliArgs::try_parse_from`. Dashboard help can render domain examples before
 the public parser runs. Verify dispatch in `rust/src/cli/dispatch.rs` too.
-See the [Rust architecture map](overview-rust.md) for the complete flow.
+See the [Rust architecture map](https://github.com/kenduest-brobridge/grafana-state-kit/blob/main/docs/overview-rust.md) for the complete flow.
 
 Rust imports and restores preview by default. `--yes` executes the default action,
 and `--overwrite` authorizes an import with updates unless `--dry-run` is set.
@@ -169,7 +169,7 @@ pins, review the version cases in `check_dashboard_share` and `check_resource_me
 The metadata check includes preferences v1. It expects a scoped list on 13.4.1
 and HTTP 404 on 12.0.10 and 12.4.18. A service account can return an empty
 list. Exercise named reads separately with a disposable user preference.
-The [resource roadmap](../todo/2026-12-26-resource-roadmap.md) records metadata
+The [resource roadmap](https://github.com/kenduest-brobridge/grafana-state-kit/blob/main/todo/2026-12-26-resource-roadmap.md) records metadata
 projection, API choices and the single-dashboard sharing contract.
 The Rust smoke uses the executable reported by its Cargo build, including when
 `CARGO_TARGET_DIR` is set. Both smoke scripts clean their temporary data and
@@ -313,4 +313,4 @@ When you make a meaningful architecture, contract, or workflow change:
   when the change is meaningful enough to trace
 
 For the current summary/spec/trace split, start with
-[`docs/internal/contract-doc-map.md`](docs/internal/contract-doc-map.md).
+[`docs/internal/contract-doc-map.md`](https://github.com/kenduest-brobridge/grafana-state-kit/blob/main/docs/internal/contract-doc-map.md).

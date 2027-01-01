@@ -6,12 +6,6 @@
 ## 何時使用
 要看表格或產生治理報告時，選擇 `summary`。需要 Mermaid 或 DOT 關聯圖時，使用 [dashboard dependencies](./dashboard-dependencies.md)。兩者均支援線上與離線來源。
 
-## 範例
-```bash
-# 從備份產生治理報告。
-grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json
-```
-
 ## 採用前後對照
 
 執行前選定組織或匯出目錄，完成後從報告找出需要進一步檢查的面板。
@@ -34,34 +28,35 @@ grafana-util dashboard summary --input-dir ./dashboards/raw --output-format gove
 - `queries-json`：給查詢層分析或外部工具接手
 - `interactive`：來源已經確認正確，想現場往下鑽時再開
 
-## 範例（由淺到深）
+## 範例
 
 ```bash
-# 先用 repo 既有 profile 盤點 live Grafana。
+# 從備份產生治理報告。
+grafana-util dashboard summary --input-dir ./dashboards/raw --output-format governance-json
+```
+
+```bash
+# 用 repo 既有 profile 盤點 live Grafana。
 grafana-util dashboard summary --profile prod --output-format governance
 ```
 
 ```bash
-# 直接連到 live Grafana，先用 interactive 模式現場看內容。
-grafana-util dashboard summary --url http://localhost:3000 --basic-user admin --basic-password admin --interactive
-```
-
-```bash
-# 產生可重用的治理輸出，留給後續 policy / impact / CI。
-grafana-util dashboard summary --url http://localhost:3000 --token "$GRAFANA_API_TOKEN" --output-format governance
+# 直接連到 live Grafana，用 interactive 模式現場查看結果。
+grafana-util dashboard summary --url http://localhost:3000 --basic-user admin --prompt-password --interactive
 ```
 
 ## 成功判準
 
 - 你能在不先匯出的情況下，看出 live 環境有哪些 dashboard 與查詢結構
-- 產物格式足以直接接到下一步，而不是還要重新抓一次資料
-- 同一份輸出可以支撐 review、治理或影響分析，而不是每一步都重跑不同命令
+- 治理或查詢輸出夠穩定，可直接交給 policy、impact、CI 或其他維運人員
+- 結果反映所選的 live 組織或本機匯出目錄
 
 ## 失敗時先檢查
 
-- 如果結果看起來比 UI 少，先檢查 org、權限與憑證，不要先懷疑 renderer
-- 如果要給下一步工具吃，先確認你選的是 `governance-json` 或 `queries-json`，而不是只有人看得懂的格式
-- 如果 interactive 能看到、JSON 卻不對，先比對 `--output-format` 與 top-level shape
+- 如果結果看起來比 UI 少，先檢查 org 範圍、憑證與資料夾權限
+- 如果下一步指令無法讀取輸出，先確認你選的是 `governance-json`、`queries-json`，還是只給人看的表格
+- 如果 interactive 能看到、JSON 卻不對，先比對 `--output-format` 與頂層結構
+- 若要可重現的離線報告，保留匯出目錄並使用 `dashboard summary --input-dir ./dashboards/raw`
 
 ## 相關指令
 - [dashboard dependencies](./dashboard-dependencies.md)

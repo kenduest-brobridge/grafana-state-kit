@@ -11,11 +11,11 @@
   "top_level_commands": [
     {
       "command": "dashboard",
-      "summary": "Dashboard workflows: browse, export, import, review, diff, edit, publish, and capture."
+      "summary": "Dashboard workflows: browse, export, import, restore, review, diff, edit, and publish."
     },
     {
       "command": "alert",
-      "summary": "Alerting workflows: export, import, diff, plan, apply, delete, list, and author alert resources."
+      "summary": "Alerting workflows: export, import, restore, diff, plan, apply, delete, list, and author alert resources."
     },
     {
       "command": "datasource",

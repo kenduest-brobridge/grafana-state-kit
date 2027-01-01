@@ -9,11 +9,14 @@
 
 ---
 
-這份手冊是 `grafana-util` 的閱讀路線圖。先讀脈絡，再讀流程，最後才進到精確語法。如果你已經知道要找哪個 command family 或哪個 flag，就直接切到指令參考，不要讓手冊代替語法表。
-
-你可以把這本手冊當成一本維運工作書來讀，而不是一份 API 索引。它先回答「我現在站在哪個工作現場」，再回答「我應該先看現況、審查本地輸入，還是準備套用變更」。真正需要輸入命令時，再從章節連到指令參考。
-
-如果你是第一次進來，不需要從頭背到尾。先找到自己的角色，再找到眼前任務：是要確認 Grafana 能不能連、要把 dashboard 帶出來 review、要讓 CI 檢查 workspace，還是要管理 org、team、service account。每個章節都應該幫你做這個判斷，而不是只列出工具有什麼功能。
+| 任務 | 從這裡開始 |
+| :--- | :--- |
+| 安裝、連線並確認 Grafana 可連線 | [開始使用](getting-started.md) |
+| 備份 dashboard | [可靠的備份](scenarios.md) |
+| 參考實用的命令步驟 | [實戰錦囊與最佳實踐](recipes.md) |
+| 從備份還原既有 dashboard | [dashboard restore](../../commands/zh-TW/dashboard-restore.md) |
+| 套用前審查本地 workspace | [Workspace 審查與狀態](status-workspace.md) |
+| 排查失敗的命令 | [疑難排解與名詞解釋](troubleshooting.md) |
 
 ## 採用前後對照
 
@@ -79,7 +82,7 @@
 - SRE / 維運人員：先看 [SRE / 維運角色導讀](role-sre-ops.md)，再看 [Workspace 審查與狀態](status-workspace.md)、[Dashboard 管理](dashboard.md)、[Data source 管理](datasource.md)、[疑難排解與名詞解釋](troubleshooting.md)。
 - 身份 / 權限管理者：先看 [Access 管理](access.md)，再看 [技術參考手冊](reference.md)，最後切到 [指令參考](../../commands/zh-TW/index.md)。
 - 自動化 / CI 維護者：先看 [自動化 / CI 角色導讀](role-automation-ci.md)，再看 [技術參考手冊](reference.md)，需要精確終端機語法時再看 [指令參考](../../commands/zh-TW/index.md)。
-- 維護者 / 架構師：先看 [系統架構與設計原則](architecture.md)，再看 [開發者指南](../../DEVELOPER.md) 與 [docs/internal/README.md](../../internal/README.md)。
+- 維護者 / 架構師：先看 [系統架構與設計原則](architecture.md)，再看 [開發者指南](../../DEVELOPER.md) 與 [docs/internal/README.md](https://github.com/kenduest-brobridge/grafana-state-kit/blob/main/docs/internal/README.md)。
 
 ## 閱讀提示
 

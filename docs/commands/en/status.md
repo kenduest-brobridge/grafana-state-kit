@@ -24,8 +24,8 @@ Description: `status` is the user-facing read-only entrypoint. Use `live` for cu
 
 ## Command groups
 
-- Live Read-Only: `live`, `capabilities`, `overview`, `resource`, `snapshot`
-- Staged Review: `staged`, `overview`
+- Live Read-Only: `live`, `capabilities`, `overview`, `resource`, `snapshot export`
+- Staged Review: `staged`, `overview`, `snapshot review`
 
 Open this page when you know the task is read-only but you still need to decide whether the next step is a direct health check, a generic resource lookup, a project-wide overview, or a snapshot export for later review.
 

@@ -40,9 +40,11 @@
 
 ### Dashboard
 
-處理 browse、export、summary、review、patch 與 publish。
+備份面板、在不同環境之間搬移，並可從備份還原既有面板。也能瀏覽、摘要、審查、修補與發布面板。
 
 - [Dashboard 管理](../user-guide/zh-TW/dashboard.md)
+- [跨環境搬移面板](../user-guide/zh-TW/recipes.md#錦囊-1跨環境搬移面板)
+- [還原面板](../commands/zh-TW/dashboard-restore.md)
 - [Dashboard 指令參考](../commands/zh-TW/dashboard.md)
 
 ### Data source 與 alert

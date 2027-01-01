@@ -35,9 +35,9 @@ grafana-util access plan --profile prod --input-dir ./access-users --resource us
 ```bash
 # Plan org, team, or service-account bundles with the same review contract.
 grafana-util access plan --profile prod --input-dir ./access-orgs --resource org --output-format table
-# Run this example command.
+# Plan a team bundle.
 grafana-util access plan --profile prod --input-dir ./access-teams --resource team --output-format table
-# Run this example command.
+# Plan a service-account bundle as JSON.
 grafana-util access plan --profile prod --input-dir ./access-service-accounts --resource service-account --output-format json
 ```
 
@@ -50,7 +50,7 @@ grafana-util access plan --profile prod --input-dir ./access --resource all --ou
 
 - **Before**: access export, import, and diff flows were split by resource type, so bundle review could still require manual reasoning before mutation.
 - **After**: `access plan` emits a single review document with stable action rows for user, org, team, and service-account reconciliation, including aggregate `--resource all` review.
-- JSON output is structured for CI and future TUI review. Rows include stable `actionId`, status, changed fields, target details, blocked reason, and review hints.
+- JSON output is structured for CI review. Rows include stable `actionId`, status, changed fields, target details, blocked reason, and review hints.
 
 ## What success looks like
 

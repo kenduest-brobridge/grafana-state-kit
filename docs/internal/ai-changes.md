@@ -1,6 +1,7 @@
 # ai-changes.md
 
 Current AI change log only.
+- Docs only, no product behavior change: registered `diff-json-contract` in the shared handbook navigation and regenerated the root manual's workflow/examples.
 - Shared organization creation ID checks and strict Dashboard preflight parsing. Datasource previews check missing-org recovery and report planned creates or skips. Extracted Alert and Datasource preview rendering.
 - Rejected redirected writes and unrelated datasource create responses. Kept import progress on receipt failures and resolved the Alert organization before creation. Routed datasource previews now share one organization inventory per plan.
 - Grouped Status modules under their owner and shared the current-org reader. Separated Alert import planning from preview and execution. Incomplete required package-test counts now produce partial status when no blocker is known.

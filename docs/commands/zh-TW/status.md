@@ -8,7 +8,7 @@
 
 `status live` 預設檢查 Dashboard、Datasource、Alert 和 Access。指定 `--sync-summary-file` 或 `--package-test-file` 時加入 Sync。指定 `--promotion-summary-file`、`--mapping-file` 或 `--availability-file` 時加入 Promotion。檔案必須是可讀的 JSON 物件。流程資料不完整時仍可能顯示 partial。
 
-CI 升級時請留意，即時報告有四到六個領域。先用 `domains[].id` 確認必要流程都在報告內，再判斷 `overall.status`。ready 只涵蓋本次檢查範圍。staged 報告維持原有範圍。
+CI 升級時請留意，即時報告有四到六個領域。先用 `domains[].id` 確認必要流程都在報告內，再判斷 `overall.status`。ready 只涵蓋本次檢查範圍。`status staged` 報告維持原有範圍。
 
 本機 Dashboard 報告會提示多資料來源及掃描範圍內未引用的項目。`orphaned-datasources` 只表示這次沒掃到引用，其他面板或告警仍可能用到這些來源。
 
@@ -16,32 +16,45 @@ CI 升級時請留意，即時報告有四到六個領域。先用 `domains[].id
 
 即時與本機檢查均允許未設定靜音時段、通知範本或預設資料來源。多個預設資料來源仍會提示。CI 若有特定要求，請直接檢查清單中的對應項目。
 
-說明：用單一 status surface 讀取 live 與 staged 的 Grafana 狀態。
+說明：用同一組指令查看線上 Grafana 與本機檔案的狀態。
 
-適用時機：當你想看 readiness、overview、snapshot，或直接讀 live 資料，但還不想進 mutation 流程時。
+適用時機：想檢查是否可繼續、看整體摘要、匯出離線檢閱資料，或直接查詢線上資源，但還不打算修改 Grafana 時。
 
-說明：`status` 是給使用者看的唯讀入口。`live` 用來做即時 gate，`staged` 用來看本機 artifact，`overview` 用來看全域摘要，`snapshot` 用來看 bundle 風格的 review，`resource` 則用來直接讀 live resource。
+說明：`status` 是唯讀入口。`live` 檢查線上 Grafana 目前是否可繼續，`staged` 檢查本機檔案，`overview` 看整個專案的摘要，`snapshot` 匯出 Dashboard、資料來源與存取清單供離線檢閱，`resource` 則在還不需要完整領域流程時直接查詢線上資源。
 
 範例：
 
 ```bash
-# 執行這個範例指令。
+# 檢查線上 Grafana 是否可連線及其健康狀態。
 grafana-util status live --profile prod --output-format yaml
-# 執行這個範例指令。
-grafana-util status staged --desired-file ./desired.json --output-format json
-# 執行這個範例指令。
-grafana-util status overview --dashboard-export-dir ./dashboards/raw --alert-export-dir ./alerts --output-format table
-# 執行這個範例指令。
+# 以互動介面開啟線上概覽。
 grafana-util status overview live --url http://localhost:3000 --basic-user admin --basic-password admin --output-format interactive
 ```
 
 相關指令：`grafana-util export`、`grafana-util workspace`、`grafana-util config profile`。
 
+## 指令分組
+
+- 線上唯讀：`live`、`capabilities`、`overview`、`resource`、`snapshot export`
+- 本機檢閱：`staged`、`overview`、`snapshot review`
+
+## 成功判斷
+
+- 開啟更深入的指令頁面前，就能確定下一步要用哪種讀取方式
+- 線上檢查、本機檢閱與 snapshot 檢閱都在同一個可預期的命名空間下
+- 不必完整匯出或進入特定領域流程，也能直接查詢通用資源
+
+## 失敗檢查
+
+- 線上指令回傳的資料比預期少時，先確認認證範圍及組織可見度
+- 本機概覽看起來不完整時，先核對輸入目錄與檔案路徑，再懷疑解析有問題
+- 若後續有自動化程式讀取輸出，請在子指令明確指定 `--output-format`
+
 ## `live`
 
 告警規則 API 回傳 404 時，狀態為 `partial`，原因是 `live-api-unavailable`。只有成功讀到空清單才能判斷沒有規則。Access 只在組織使用者 API 回傳 404 時改查全域使用者，此時人數涵蓋整台伺服器。
 
-說明：從 Grafana live read surface 產生 readiness 視圖。
+說明：讀取線上 Grafana，產生是否可繼續的檢查結果。
 
 JSON/YAML 輸出會包含共用 project status contract：`kind`、`schemaVersion`、
 `toolVersion`、`scope`、`overall`、`domains`、`topBlockers`、`nextActions`。
@@ -85,7 +98,16 @@ health 讀取失敗時：
 
 automation 如果需要 Grafana build 資訊，讀
 `discovery.instance.health.version` 與 `discovery.instance.health.commit`。
-readiness gate 仍應讀 `overall` 與 `domains`。
+判斷是否可繼續時，仍應讀 `overall` 與 `domains`。
+
+## `staged`
+
+說明：檢查本機檔案，判斷是否可繼續。
+
+```bash
+# 在 preview 或 apply 前檢查本機的 desired-state 檔案。
+grafana-util status staged --desired-file ./desired.json --output-format json
+```
 
 ## `capabilities`
 
@@ -127,3 +149,30 @@ JSON/YAML 包含 `kind: grafana-dashboard-api-capabilities`、`schemaVersion: 1`
 路由及清單語意參照官方
 [Dashboard API](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/dashboard/)
 與 [Classic search API](https://grafana.com/docs/grafana/latest/developer-resources/api-reference/http-api/api-legacy/folder_dashboard_search/)。
+
+## `overview`
+
+說明：摘要本機檔案，或開啟線上概覽。
+
+```bash
+# 摘要本機匯出的 dashboard 與告警目錄。
+grafana-util status overview --dashboard-export-dir ./dashboards/raw --alert-export-dir ./alerts --output-format table
+```
+
+## `snapshot`
+
+說明：匯出 Dashboard、資料來源與存取清單供離線檢閱，或檢閱已匯出的內容。
+
+```bash
+# 匯出 snapshot bundle，供之後離線檢閱。
+grafana-util status snapshot export --profile prod --output-dir ./snapshot
+```
+
+## `resource`
+
+說明：透過通用的唯讀查詢，查詢支援的線上 Grafana 資源。
+
+```bash
+# 列出通用資源查詢支援的 selector。
+grafana-util status resource describe dashboards --output-format json
+```

@@ -10,7 +10,7 @@
 
 ## 步驟 1：安裝
 
-選擇一種安裝方式即可。[正式版下載頁](https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest) 提供壓縮檔、x86-64 RPM 和 SHA256SUMS。
+選擇一種安裝方式即可。[正式版下載頁](https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest) 列出可下載的壓縮檔。標記版本的 CI 建置只發布 `tar.gz` 壓縮檔；只有在正式版同時發布 x86-64 RPM 和 SHA256SUMS 時，才能下載這兩個檔案。
 
 ### Linux x86-64 / macOS Apple Silicon
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-ki
 
 ### Rocky Linux 9 x86-64 (RPM)
 
-從同一個版本下載 RPM 和 SHA256SUMS，將範例檔名換成實際下載的檔名。RPM 會接管 `/usr/local/bin/grafana-util`，移除套件時也會刪除該路徑的執行檔。
+只有在該版本同時提供 RPM 和 SHA256SUMS 時才使用此方式。請從同一個版本下載這兩個檔案，並將範例檔名換成實際下載的檔名。RPM 會接管 `/usr/local/bin/grafana-util`，移除套件時也會刪除該路徑的執行檔。
 
 ```bash
 # 核對檢查碼，成功後才安裝。
@@ -54,7 +54,7 @@ grep -F " $rpm_file" SHA256SUMS | sha256sum -c - &&
 
 ## 採用前後對照
 
-使用匯入範例前，先執行 `grafana-util --version` 與 `grafana-util dashboard import --help`。v0.14.0 預覽時務必加 `--dry-run`。本分支預設預覽，並支援 `dashboard restore`。在本分支使用 `dashboard import --overwrite` 會直接寫入。
+使用匯入範例前，先執行 `grafana-util --version` 與 `grafana-util dashboard import --help`。v0.14.0 預覽時務必加 `--dry-run`。本分支（預計納入 v0.15.0，尚未發布）預設預覽，新增面板須加 `--yes`，並支援 [`dashboard restore`](../../commands/zh-TW/dashboard-restore.md)。在本分支使用 `dashboard import --overwrite` 會直接寫入，預覽覆寫請加 `--dry-run`。
 
 ## 成功判準
 
@@ -144,16 +144,18 @@ grafana-util status overview live \
 
 第一次使用時，建議照這個順序：
 
-1. 先用一個直接的唯讀命令確認 Grafana 真的連得到
-2. 確認自己正在用哪一種驗證方式
-3. 之後再把重複的 URL、帳號與 secret 來源整理進 config profile
+1. 先用 `--url` 搭配 Basic auth 或 token，執行一個直接的唯讀命令
+2. 連線成功後，再把重複的 URL、帳號與 secret 來源整理進 profile
+3. 日常工作持續使用 `config profile`
 
 
 ### 1. 選一種建立 profile 的方式
 ```bash
 # 先在目前 checkout 建立 profile 設定檔。
-grafana-util config profile init --overwrite
+grafana-util config profile init
 ```
+
+只有確定要取代既有的 `grafana-util.yaml` 時，才加上 `--overwrite`。
 
 ```bash
 # 建立一個本機 dev profile，密碼由終端機互動輸入。
@@ -263,7 +265,7 @@ Options:
       --profile <PROFILE>
           Load connection defaults from the selected repo-local profile in grafana-util.yaml.
       --url <URL>
-          Grafana base URL. Required unless supplied by --profile 或 GRAFANA_URL。
+          Grafana base URL. Required unless supplied by --profile or GRAFANA_URL.
 ```
 `status live` 會直接查詢 Grafana，而且現在統一用 `--output-format` 來指定輸出格式。
 

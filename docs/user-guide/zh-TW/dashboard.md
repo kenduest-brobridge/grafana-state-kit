@@ -96,12 +96,12 @@ grafana-util dashboard edit-live --profile prod --dashboard-uid cpu-main --outpu
 
 - [dashboard history](../../commands/zh-TW/dashboard-history.md)
 - `dashboard history list`：列出單一 dashboard UID 的最近版本歷史。
-- `grafana-util dashboard restore ./before --profile dev` 會預覽本地備份的更新。核對後續編輯後再加 `--yes`。目標缺少的面板會略過。
+- [dashboard restore](../../commands/zh-TW/dashboard-restore.md)：`grafana-util dashboard restore ./before --profile dev` 會預覽本地備份的更新。核對後續編輯後再加 `--yes`。目標缺少的面板會略過。
 - 匯入和還原會在覆寫前自動備份面板，可用 `--backup-dir ./before` 指定新位置。匯入時用 `--overwrite --dry-run --json > preview.json` 將預覽存到輸入目錄外，核對後換成 `--overwrite --if-match @preview.json` 寫入。還原時用 `--json > preview.json` 預覽，核對後換成 `--yes --if-match @preview.json`。
 - `dashboard history restore` 會將歷史版本複製成新的最新版本。完整連線選項請看 `grafana-util dashboard history restore --help-full`。
 - `dashboard history export`：把版本歷史匯出成可重用的成品，方便審查或 CI。
 
-還原不是破壞性覆蓋。您選到的舊版本會繼續保留在 history 裡，而還原出來的副本會變成新的最新版本。
+歷史版本還原（history restore）不是破壞性覆蓋。您選到的舊版本會繼續保留在 history 裡，而還原出來的副本會變成新的最新版本。
 
 > **維運優先設計**：本工具把 Dashboard 視為版本控制資產。目標是讓搬移、比對與審查流程更安全，並在變更碰到即時環境前先看清楚差異與影響。
 
@@ -120,10 +120,9 @@ Dashboard 相關功能主要是為了處理大規模維運而設計：
 
 如果你的目標不是匯入或匯出，而是先看清楚 dashboard 目前長什麼樣、依賴哪些 data source、變數怎麼帶入，這一組指令應該先看。
 
-- `dashboard summary（即時）`：直接分析 live dashboard 的結構、查詢與依賴。
-- `dashboard summary（本地）`：離線分析已匯出的 dashboard 樹。
+- `dashboard summary`：分析線上 Grafana 或本機匯出的 dashboard 結構、查詢與 data source 使用情況。
 - `dashboard variables`：確認變數、data source 選項與 URL 帶入值。
-- `dashboard dependencies`：快速掌握 dashboard 與上游依賴之間的關係。
+- `dashboard dependencies`：從線上 Grafana 或本機匯出追查 dashboard、變數、data source 與告警之間的關係，也能匯出 Mermaid 或 DOT 關係圖。
 
 常見情境：
 
@@ -143,7 +142,7 @@ grafana-util dashboard export --profile dev --output-dir ./dashboards
 grafana-util dashboard export --profile dev --dashboard-uid cpu --model classic --share-externally --output-dir ./out
 ```
 
-搬移到不同組織時，可在單一目標組織的匯入中指定固定 UID 對應，加上 `--interactive` 即可在終端機檢視映射後的面板。下例以 Classic 匯入，依索引還原資料夾。確認結果後，保留 `--overwrite` 並移除 `--dry-run` 即可寫入。若目標由佈建檔或 Git Sync 管理，請修改原始來源。
+匯入單一組織時，請明確指定固定資料來源 UID 的對應，加上 `--interactive` 即可在終端機檢視映射後的面板。下例以 Classic 匯入，依索引還原資料夾。確認結果後，保留 `--overwrite` 並移除 `--dry-run` 即可寫入。若目標由佈建檔或 Git Sync 管理，請修改原始來源。
 
 ```bash
 # 取代面板前預覽資料夾位置與 UID 對應。
