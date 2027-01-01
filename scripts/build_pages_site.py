@@ -108,6 +108,41 @@ def has_modern_docs_source(source_root: Path) -> bool:
     return all(path.exists() for path in required_paths)
 
 
+ARCHIVED_HTML_REQUIRED = (
+    "index.html",
+    "handbook/en/index.html",
+    "handbook/zh-TW/index.html",
+    "commands/en/index.html",
+    "commands/zh-TW/index.html",
+    "man/index.html",
+)
+
+
+def load_archived_html_outputs(source_root: Path, output_prefix: str) -> dict[str, str] | None:
+    """Return a tag's prebuilt docs/html pages under output_prefix, or None if unusable.
+
+    Older release tags ship self-contained HTML in docs/html. The files are only
+    read as data; no code from the tag is executed.
+    """
+    docs_root = source_root / "docs"
+    html_root = docs_root / "html"
+    if docs_root.is_symlink() or html_root.is_symlink() or not html_root.is_dir():
+        return None
+    resolved_root = html_root.resolve()
+    outputs: dict[str, str] = {}
+    for path in sorted(html_root.rglob("*")):
+        if path.is_symlink():
+            return None
+        rel = path.relative_to(html_root)
+        if ".." in rel.parts or not path.resolve().is_relative_to(resolved_root):
+            return None
+        if path.is_file() and path.suffix == ".html":
+            outputs[f"{output_prefix}/{rel.as_posix()}"] = path.read_text(encoding="utf-8")
+    if not all(f"{output_prefix}/{required}" in outputs for required in ARCHIVED_HTML_REQUIRED):
+        return None
+    return outputs
+
+
 def build_version_links(version_lanes: list[str], *, include_dev: bool = False) -> tuple[VersionLink, ...]:
     links = [
         VersionLink("Version portal", "index.html"),
@@ -175,6 +210,7 @@ def assemble_site(output_dir: Path, *, include_dev: bool = False) -> None:
     release_tags = select_latest_tags_per_minor(list_release_tags())
     outputs: dict[str, str] = {".nojekyll": ""}
     supported_release_tags: list[SemverTag] = []
+    archived_release_tags: set[str] = set()
     dev_ref = resolve_ref(["origin/dev", "dev"]) if include_dev else None
 
     with tempfile.TemporaryDirectory(prefix="grafana-util-pages-") as tmp_root_text:
@@ -195,9 +231,21 @@ def assemble_site(output_dir: Path, *, include_dev: bool = False) -> None:
                     )
                 )
             except FileNotFoundError as exc:
-                print(f"Skipping {tag.raw}: {exc}")
-                continue
+                archived = load_archived_html_outputs(source_root, tag.minor_label)
+                if archived is None:
+                    print(f"Skipping {tag.raw}: {exc}")
+                    continue
+                print(f"Using archived docs/html for {tag.raw}: {exc}")
+                outputs.update(archived)
+                archived_release_tags.add(tag.raw)
             supported_release_tags.append(tag)
+
+        if release_tags and not supported_release_tags:
+            raise SystemExit(
+                "error: no publishable release docs found in tags "
+                + ", ".join(tag.raw for tag in release_tags)
+                + f"; leaving {output_dir} untouched"
+            )
 
         latest_lane = supported_release_tags[0].minor_label if supported_release_tags else None
         version_lanes = [tag.minor_label for tag in supported_release_tags if tag.minor_label != latest_lane]
@@ -205,6 +253,8 @@ def assemble_site(output_dir: Path, *, include_dev: bool = False) -> None:
 
         for tag in supported_release_tags:
             source_root = tmp_root / tag.raw
+            if tag.raw in archived_release_tags:
+                continue
             outputs.update(
                 generate_outputs(
                     lane_config(
@@ -216,7 +266,16 @@ def assemble_site(output_dir: Path, *, include_dev: bool = False) -> None:
                 )
             )
 
-        if supported_release_tags:
+        if supported_release_tags and supported_release_tags[0].raw in archived_release_tags:
+            archived_prefix = f"{supported_release_tags[0].minor_label}/"
+            outputs.update(
+                {
+                    f"latest/{path[len(archived_prefix):]}": text
+                    for path, text in outputs.items()
+                    if path.startswith(archived_prefix)
+                }
+            )
+        elif supported_release_tags:
             latest_source_root = tmp_root / "latest"
             export_ref_tree(supported_release_tags[0].raw, latest_source_root)
             outputs.update(

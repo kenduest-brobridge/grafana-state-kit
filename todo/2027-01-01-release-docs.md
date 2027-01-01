@@ -10,7 +10,14 @@ The initial documentation pass shipped on main. The follow-up prepares 0.15.0 on
 
 The shared handbook navigation now publishes the diff JSON contract in both languages. The root manual has one examples section and the access manual keeps its token example. The local 0.15.0 binary parsed 520 distinct argument lists with help enabled. This check does not execute writes. Python discovery ran 1,214 tests with two skips.
 
-Push main for CI and Pages acceptance. Hold the tag and publication until Ken confirms.
+## Published portal acceptance
+
+The main push deployed an empty version selector. Reproduced with the local tags. The current command list references pages absent from older releases, including dashboard restore in v0.14.0.
+
+- [x] Preserve the HTML bundled with older tags when the current renderer cannot build their manuals. Stop before replacing the site if no release tag is usable.
+- [x] All 15 portal tests passed. The seven historical versions built locally. Both languages have ten working portal destinations. The latest directory matches the v0.14 directory.
+
+Verify the public homepage after deployment. Hold the v0.15.0 tag and release until Ken confirms.
 
 ## Initial review
 
