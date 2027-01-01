@@ -52,12 +52,29 @@ pub(super) fn review(
     client: &crate::http::JsonHttpClient,
     args: &DatasourceImportArgs,
 ) -> Result<Review> {
+    let input_dir = args
+        .input_dir
+        .as_ref()
+        .ok_or_else(|| message("Datasource import requires --input-dir or --local."))?;
+    let (metadata, records) = load_import_records(input_dir, args.input_format)?;
+    review_records(client, args, metadata, records)
+}
+
+pub(super) fn review_records(
+    client: &crate::http::JsonHttpClient,
+    args: &DatasourceImportArgs,
+    metadata: super::datasource_import_export_support::DatasourceExportMetadata,
+    mut records: Vec<DatasourceImportRecord>,
+) -> Result<Review> {
     let replace_existing = args.replace_existing || args.update_existing_only;
     let input_dir = args
         .input_dir
         .as_ref()
         .ok_or_else(|| message("Datasource import requires --input-dir or --local."))?;
-    let (metadata, mut records) = load_import_records(input_dir, args.input_format)?;
+    let secret_visibility =
+        super::datasource_import_secret_visibility::build_import_secret_visibility_entries(
+            &records,
+        );
     let live = DatasourceResourceClient::new(client).list_datasources()?;
     let target_org = fetch_current_org(client)?;
     let id = target_org
@@ -187,7 +204,6 @@ pub(super) fn review(
         if_match: Some(digest),
         mode: mode.to_string(),
         input_dir: input_dir.clone(),
-        input_format: args.input_format,
         source_org_id: records
             .iter()
             .find(|item| !item.org_id.is_empty())
@@ -200,6 +216,7 @@ pub(super) fn review(
         would_update: updated,
         would_skip: skipped,
         would_block: blocked,
+        secret_visibility,
     };
     Ok(Review {
         report,

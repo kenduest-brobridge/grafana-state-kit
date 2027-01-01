@@ -30,6 +30,8 @@ mod datasource_import_payload;
 mod datasource_import_plan;
 #[path = "import/dry_run_secret_visibility.rs"]
 mod datasource_import_secret_visibility;
+#[cfg(test)]
+pub(crate) use datasource_import_secret_visibility::build_import_secret_visibility_entries;
 #[path = "import/recovery.rs"]
 mod recovery;
 
@@ -143,51 +145,45 @@ fn execute(
             .or_else(|| request.payload["name"].as_str())
             .unwrap_or_default();
         progress.start(index, id);
-        if request.method == reqwest::Method::PUT {
-            datasource_import_plan::fetch_update_target(client, id, id)
-                .and_then(|full| reviewed.check_target(id, &full))
-                .inspect_err(|_| {
-                    progress.report("Datasource");
-                })?;
-        }
-        if request.method == reqwest::Method::POST {
-            let key = crate::grafana_api::datasource_uid(&request.payload["uid"])
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("row:{}", index + 1));
-            crate::common::begin_creation("datasource", &reviewed.report.target_org_id, &key)
-                .inspect_err(|_| {
-                    progress.report("Datasource");
-                })?;
-        }
-        let response = client
-            .request_json(
+        (|| -> Result<()> {
+            if request.method == reqwest::Method::PUT {
+                datasource_import_plan::fetch_update_target(client, id, id)
+                    .and_then(|full| reviewed.check_target(id, &full))?;
+            }
+            if request.method == reqwest::Method::POST {
+                let key = crate::grafana_api::datasource_uid(&request.payload["uid"])
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| format!("row:{}", index + 1));
+                crate::common::begin_creation("datasource", &reviewed.report.target_org_id, &key)?;
+            }
+            let response = client.request_json(
                 request.method.clone(),
                 &request.path,
                 &[],
                 Some(&request.payload),
-            )
-            .inspect_err(|_| {
-                progress.report("Datasource");
-            })?;
-        if request.method == reqwest::Method::POST {
-            let created = crate::grafana_api::created_datasource_id(
-                &response.unwrap_or_default(),
-                request
-                    .payload
-                    .as_object()
-                    .ok_or_else(|| message("Datasource import payload must be an object."))?,
-            )
-            .inspect_err(|_| {
-                progress.report("Datasource");
-            })?;
-            progress.acknowledge();
-            crate::common::record_created("datasource", &reviewed.report.target_org_id, &created)
-                .inspect_err(|_| {
-                progress.report("Datasource");
-            })?;
-        } else {
-            progress.acknowledge();
-        }
+            )?;
+            if request.method == reqwest::Method::POST {
+                let created = crate::grafana_api::created_datasource_id(
+                    &response.unwrap_or_default(),
+                    request
+                        .payload
+                        .as_object()
+                        .ok_or_else(|| message("Datasource import payload must be an object."))?,
+                )?;
+                progress.acknowledge();
+                crate::common::record_created(
+                    "datasource",
+                    &reviewed.report.target_org_id,
+                    &created,
+                )?;
+            } else {
+                progress.acknowledge();
+            }
+            Ok(())
+        })()
+        .inspect_err(|_| {
+            progress.report("Datasource");
+        })?;
     }
     println!(
         "Imported {} datasource(s) from {}; updated {}, skipped {}, blocked {}",
@@ -269,10 +265,12 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
     let mut routing = args.clone();
     routing.dry_run = true;
     let mut pending = Vec::new();
+    let mut sources = std::collections::BTreeMap::new();
     let mut new_org_rows = std::collections::BTreeMap::new();
     for scope in scopes {
         let plan = resolve_export_org_target_plan_with_orgs(admin_client, &routing, &scope, &orgs)?;
-        let (metadata, records) = load_import_records(&scope.input_dir, args.input_format)?;
+        let metadata = &scope.metadata;
+        let records = &scope.records;
         if plan.target_org_id.is_none() && (args.create_missing_orgs || !args.dry_run) {
             if !args.create_missing_orgs || scope.source_org_name.trim().is_empty() {
                 return Err(message(format!(
@@ -292,7 +290,7 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
                     args.secret_values_file.as_deref(),
                 )?;
                 prepare_datasource_import_plan_with_target_resolver(
-                    &records,
+                    records,
                     &[],
                     args.replace_existing,
                     args.update_existing_only,
@@ -301,7 +299,7 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
                 )?;
             } else if !args.update_existing_only {
                 let mut needs_secrets = false;
-                for record in &records {
+                for record in records {
                     if record.secure_json_data_placeholders.is_some() {
                         crate::datasource_secret::build_secret_placeholder_plan(
                             &record.to_inventory_record(),
@@ -321,7 +319,7 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
                 new_org_rows.insert(
                     scope.source_org_id,
                     datasource_import_export_routed::new_org_preview_rows(
-                        &records,
+                        records,
                         &metadata.datasources_file,
                         args.update_existing_only,
                     ),
@@ -329,23 +327,18 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
             }
         }
         let datasource_count = records.len();
+        sources.insert(scope.source_org_id, (scope.metadata, scope.records));
         plans.push((plan, datasource_count));
     }
-    if args.dry_run && args.json {
-        println!(
-            "{}",
-            build_routed_datasource_import_dry_run_json(args, &admin_api, &plans, new_org_rows)?
-        );
-        return Ok(0);
-    }
-    if args.dry_run && args.table {
+    if args.dry_run && args.table && !args.json {
         print_routed_preview_table(args, &plans)?;
     }
     let mut prepared = Vec::new();
     let mut tokens = Vec::new();
+    let mut reports = std::collections::BTreeMap::new();
     let scope_count = plans.len() + pending.len();
-    for (plan, _) in plans {
-        if args.dry_run && !args.table {
+    for (plan, _) in &plans {
+        if args.dry_run && !args.table && !args.json {
             println!(
                 "{}",
                 format_routed_datasource_scope_summary_fields(
@@ -360,20 +353,42 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
         let Some(id) = plan.target_org_id else {
             continue;
         };
-        let scoped = scoped_args(args, id, plan.input_dir);
+        let scoped = scoped_args(args, id, plan.input_dir.clone());
         let client = build_http_client_for_org_from_api(&admin_api, id)?;
-        let reviewed = review(&client, &scoped)?;
+        let (metadata, records) = sources
+            .remove(&plan.source_org_id)
+            .ok_or_else(|| message("Missing routed datasource source."))?;
+        let reviewed =
+            datasource_import_dry_run::review_records(&client, &scoped, metadata, records)?;
         if let Some(token) = &reviewed.report.if_match {
             tokens.push(token.clone());
         }
         if args.dry_run {
-            print_datasource_import_dry_run_report(&reviewed.report, args)?;
+            if args.json {
+                reports.insert(plan.source_org_id, reviewed.report);
+            } else {
+                print_datasource_import_dry_run_report(&reviewed.report, args)?;
+            }
         } else {
             let writes = prepare(&scoped, &reviewed)?;
             prepared.push((client, reviewed, writes));
         }
     }
-    if let Some(token) = recovery::routed_digest(args, &tokens, scope_count)? {
+    let token = recovery::routed_digest(args, &tokens, scope_count)?;
+    if args.dry_run && args.json {
+        println!(
+            "{}",
+            build_routed_datasource_import_dry_run_json(
+                args,
+                &plans,
+                &reports,
+                new_org_rows,
+                token
+            )?
+        );
+        return Ok(0);
+    }
+    if let Some(token) = token {
         if args.dry_run {
             println!("ifMatch: {token}");
         }
@@ -401,7 +416,12 @@ pub(crate) fn import_datasources_by_export_org(args: &DatasourceImportArgs) -> R
             .ok_or_else(|| message("Missing new destination org ID."))?;
         let scoped = scoped_args(args, id, plan.input_dir);
         let client = build_http_client_for_org_from_api(&admin_api, id)?;
-        let reviewed = review(&client, &scoped)?;
+        let reviewed = datasource_import_dry_run::review_records(
+            &client,
+            &scoped,
+            scope.metadata,
+            scope.records,
+        )?;
         if !reviewed.targets.is_empty() {
             return Err(message(
                 "Unexpected existing datasource in newly created organization. Preview again.",

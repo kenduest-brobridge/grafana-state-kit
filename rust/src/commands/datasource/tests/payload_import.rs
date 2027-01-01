@@ -237,7 +237,6 @@ fn build_datasource_import_dry_run_json_value_includes_secret_visibility() {
         if_match: None,
         mode: "create-or-update".to_string(),
         input_dir: input_dir.clone(),
-        input_format: DatasourceImportInputFormat::Inventory,
         source_org_id: "1".to_string(),
         target_org_id: "7".to_string(),
         rows: vec![vec![
@@ -259,8 +258,18 @@ fn build_datasource_import_dry_run_json_value_includes_secret_visibility() {
         would_update: 0,
         would_skip: 0,
         would_block: 0,
+        secret_visibility:
+            crate::datasource::datasource_import_export::build_import_secret_visibility_entries(
+                &crate::datasource::load_import_records(
+                    &input_dir,
+                    DatasourceImportInputFormat::Inventory,
+                )
+                .unwrap()
+                .1,
+            ),
     };
 
+    std::fs::remove_file(input_dir.join("datasources.json")).unwrap();
     let value =
         crate::datasource::datasource_import_export::build_datasource_import_dry_run_json_value(
             &report,

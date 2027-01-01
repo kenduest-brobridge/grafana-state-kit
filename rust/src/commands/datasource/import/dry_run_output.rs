@@ -6,7 +6,6 @@ use crate::common::{render_json_value, tool_version, Result};
 
 use super::datasource_import_dry_run_review::build_datasource_import_dry_run_review_envelope;
 use super::datasource_import_export_support::DatasourceImportDryRunReport;
-use super::datasource_import_secret_visibility::build_import_secret_visibility_entries;
 use super::{render_import_table, DatasourceImportArgs};
 use crate::datasource::DryRunOutputFormat;
 
@@ -39,8 +38,7 @@ fn optional_bool_value(value: &str) -> Value {
 pub(crate) fn build_datasource_import_dry_run_json_value(
     report: &DatasourceImportDryRunReport,
 ) -> Value {
-    let secret_visibility =
-        build_import_secret_visibility_entries(&report.input_dir, report.input_format);
+    let secret_visibility = &report.secret_visibility;
     Value::Object(Map::from_iter(vec![
         (
             "kind".to_string(),
@@ -119,7 +117,7 @@ pub(crate) fn build_datasource_import_dry_run_json_value(
         ),
         (
             "secretVisibility".to_string(),
-            Value::Array(secret_visibility),
+            Value::Array(secret_visibility.clone()),
         ),
     ]))
 }
@@ -153,12 +151,11 @@ pub(crate) fn print_datasource_import_dry_run_report(
             report.datasource_count,
             report.input_dir.display()
         );
-        let secret_visibility =
-            build_import_secret_visibility_entries(&report.input_dir, report.input_format);
+        let secret_visibility = &report.secret_visibility;
         if !secret_visibility.is_empty() {
             println!(
                 "Secret placeholder visibility: {}",
-                Value::Array(secret_visibility)
+                Value::Array(secret_visibility.clone())
             );
         }
     } else {
@@ -171,12 +168,11 @@ pub(crate) fn print_datasource_import_dry_run_report(
             report.datasource_count,
             report.input_dir.display()
         );
-        let secret_visibility =
-            build_import_secret_visibility_entries(&report.input_dir, report.input_format);
+        let secret_visibility = &report.secret_visibility;
         if !secret_visibility.is_empty() {
             println!(
                 "Secret placeholder visibility: {}",
-                Value::Array(secret_visibility)
+                Value::Array(secret_visibility.clone())
             );
         }
     }

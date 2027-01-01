@@ -239,7 +239,7 @@ pub(crate) fn build_datasource_import_dry_run_review_envelope(
 mod tests {
     use super::*;
     use crate::datasource::datasource_import_export::datasource_import_dry_run_output;
-    use crate::datasource::{DatasourceImportDryRunReport, DatasourceImportInputFormat};
+    use crate::datasource::DatasourceImportDryRunReport;
     use crate::review_contract::{
         build_review_mutation_summary_rows, REVIEW_ACTION_BLOCKED_READ_ONLY,
         REVIEW_ACTION_WOULD_UPDATE, REVIEW_REASON_TARGET_READ_ONLY, REVIEW_STATUS_BLOCKED,
@@ -254,7 +254,6 @@ mod tests {
             if_match: None,
             mode: "create-or-update".to_string(),
             input_dir: PathBuf::from("/tmp/datasources"),
-            input_format: DatasourceImportInputFormat::Inventory,
             source_org_id: "1".to_string(),
             target_org_id: "7".to_string(),
             rows: vec![
@@ -292,6 +291,7 @@ mod tests {
             would_update: 1,
             would_skip: 0,
             would_block: 1,
+            secret_visibility: vec![],
         };
 
         let projection = build_datasource_import_dry_run_review_projection(&report);
@@ -384,7 +384,6 @@ mod tests {
             if_match: None,
             mode: "create-or-update".to_string(),
             input_dir: PathBuf::from("/tmp/datasources"),
-            input_format: DatasourceImportInputFormat::Inventory,
             source_org_id: "1".to_string(),
             target_org_id: "7".to_string(),
             rows: vec![vec![
@@ -406,6 +405,7 @@ mod tests {
             would_update: 1,
             would_skip: 0,
             would_block: 0,
+            secret_visibility: vec![],
         };
         let public_json_before =
             datasource_import_dry_run_output::build_datasource_import_dry_run_json_value(&report);

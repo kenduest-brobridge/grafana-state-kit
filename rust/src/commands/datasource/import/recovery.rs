@@ -184,7 +184,7 @@ mod tests {
     use super::*;
     use crate::datasource::{
         discover_export_org_import_scopes, load_import_records, DatasourceCliArgs,
-        DatasourceGroupCommand, DatasourceImportDryRunReport, DatasourceImportInputFormat,
+        DatasourceGroupCommand, DatasourceImportDryRunReport,
     };
 
     fn sample(id: &str) -> Review {
@@ -200,7 +200,6 @@ mod tests {
                 if_match: None,
                 mode: "create-or-update".into(),
                 input_dir: PathBuf::new(),
-                input_format: DatasourceImportInputFormat::Inventory,
                 target_org_id: id.into(),
                 source_org_id: id.into(),
                 rows: vec![],
@@ -209,6 +208,7 @@ mod tests {
                 would_update: 1,
                 would_skip: 0,
                 would_block: 0,
+                secret_visibility: vec![],
             },
             records: vec![],
             live: vec![],

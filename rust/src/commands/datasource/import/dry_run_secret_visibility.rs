@@ -1,22 +1,17 @@
 //! Datasource import dry-run secret placeholder visibility helpers.
 
 use serde_json::{Map, Value};
-use std::path::Path;
 
 use crate::datasource_secret::{
     build_secret_placeholder_plan, inline_secret_provider_contract,
     summarize_secret_placeholder_plan, summarize_secret_provider_contract,
 };
 
-use super::{load_import_records, DatasourceImportInputFormat};
+use super::DatasourceImportRecord;
 
 pub(crate) fn build_import_secret_visibility_entries(
-    input_dir: &Path,
-    input_format: DatasourceImportInputFormat,
+    records: &[DatasourceImportRecord],
 ) -> Vec<Value> {
-    let Ok((_, records)) = load_import_records(input_dir, input_format) else {
-        return Vec::new();
-    };
     let mut entries = Vec::new();
     for record in records {
         let Some(placeholders) = &record.secure_json_data_placeholders else {

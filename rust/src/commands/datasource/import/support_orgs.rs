@@ -30,7 +30,7 @@ fn parse_export_org_scope(
     scope_dir: &Path,
     input_format: DatasourceImportInputFormat,
 ) -> Result<DatasourceExportOrgScope> {
-    let (_, records) = load_import_records(scope_dir, input_format)?;
+    let (metadata, records) = load_import_records(scope_dir, input_format)?;
     let export_org_ids = collect_source_org_ids(&records);
     let (source_org_id, source_org_name_from_dir) = if export_org_ids.is_empty() {
         // Older or minimized exports may omit org metadata inside the payloads.
@@ -107,6 +107,8 @@ fn parse_export_org_scope(
         source_org_id,
         source_org_name,
         input_dir: scope_dir.to_path_buf(),
+        metadata,
+        records,
     })
 }
 

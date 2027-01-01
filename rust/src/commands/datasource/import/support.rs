@@ -304,6 +304,8 @@ pub(crate) struct DatasourceExportOrgScope {
     pub(crate) source_org_id: i64,
     pub(crate) source_org_name: String,
     pub(crate) input_dir: PathBuf,
+    pub(crate) metadata: DatasourceExportMetadata,
+    pub(crate) records: Vec<DatasourceImportRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -320,7 +322,6 @@ pub(crate) struct DatasourceImportDryRunReport {
     pub(crate) if_match: Option<String>,
     pub(crate) mode: String,
     pub(crate) input_dir: PathBuf,
-    pub(crate) input_format: DatasourceImportInputFormat,
     pub(crate) source_org_id: String,
     pub(crate) target_org_id: String,
     pub(crate) rows: Vec<Vec<String>>,
@@ -329,6 +330,7 @@ pub(crate) struct DatasourceImportDryRunReport {
     pub(crate) would_update: usize,
     pub(crate) would_skip: usize,
     pub(crate) would_block: usize,
+    pub(crate) secret_visibility: Vec<Value>,
 }
 
 pub(crate) fn fetch_current_org(client: &JsonHttpClient) -> Result<Map<String, Value>> {

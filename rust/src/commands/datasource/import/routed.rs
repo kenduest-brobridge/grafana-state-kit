@@ -4,14 +4,13 @@ use serde_json::{json, Map, Value};
 use std::path::Path;
 
 use crate::common::{message, render_json_value, tool_version, Result};
-use crate::grafana_api::{created_org_id, GrafanaApiClient};
+use crate::grafana_api::created_org_id;
 use crate::http::JsonHttpClient;
 
 use super::{
-    build_datasource_import_dry_run_json_value, build_http_client_for_org_from_api,
-    collect_datasource_import_dry_run_report, create_org, describe_datasource_import_mode,
+    build_datasource_import_dry_run_json_value, create_org, describe_datasource_import_mode,
     list_orgs, org_id_string_from_value, DatasourceExportOrgScope, DatasourceExportOrgTargetPlan,
-    DatasourceImportArgs,
+    DatasourceImportArgs, DatasourceImportDryRunReport,
 };
 
 pub(crate) fn resolve_export_org_target_plan(
@@ -218,13 +217,13 @@ pub(super) fn new_org_preview_rows(
 
 pub(crate) fn build_routed_datasource_import_dry_run_json(
     args: &DatasourceImportArgs,
-    admin_api: &GrafanaApiClient,
     plans: &[(DatasourceExportOrgTargetPlan, usize)],
+    reports: &std::collections::BTreeMap<i64, DatasourceImportDryRunReport>,
     mut new_org_rows: std::collections::BTreeMap<i64, Vec<Value>>,
+    token: Option<String>,
 ) -> Result<String> {
     let mut orgs = Vec::new();
     let mut imports = Vec::new();
-    let mut tokens = Vec::new();
     for (plan, datasource_count) in plans {
         orgs.push(json!({
             "sourceOrgId": plan.source_org_id,
@@ -234,14 +233,11 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
             "datasourceCount": *datasource_count,
             "importDir": plan.input_dir.display().to_string(),
         }));
-        let preview = if let Some(target_org_id) = plan.target_org_id {
-            let scoped_args = super::scoped_args(args, target_org_id, plan.input_dir.clone());
-            let scoped_client = build_http_client_for_org_from_api(admin_api, target_org_id)?;
-            let report = collect_datasource_import_dry_run_report(&scoped_client, &scoped_args)?;
-            if let Some(token) = &report.if_match {
-                tokens.push(token.clone());
-            }
-            build_datasource_import_dry_run_json_value(&report)
+        let preview = if plan.target_org_id.is_some() {
+            let report = reports
+                .get(&plan.source_org_id)
+                .ok_or_else(|| message("Missing routed datasource review."))?;
+            build_datasource_import_dry_run_json_value(report)
         } else {
             let rows = new_org_rows.remove(&plan.source_org_id).unwrap_or_default();
             let planned = rows.len();
@@ -285,7 +281,6 @@ pub(crate) fn build_routed_datasource_import_dry_run_json(
         "wouldCreateOrgCount": plans.iter().filter(|(plan, _)| plan.org_action == "would-create").count(),
         "datasourceCount": plans.iter().map(|(_, count)| count).sum::<usize>(),
     });
-    let token = super::recovery::routed_digest(args, &tokens, imports.len())?;
     render_json_value(&json!({
         "ifMatch": token,
         "kind": "grafana-util-datasource-import-dry-run-routed",
