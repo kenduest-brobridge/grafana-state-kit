@@ -16,10 +16,9 @@ use serde_json::{Map, Value};
 use super::super::blocked_reasons::{
     collect_blocking_reasons, format_blocking_rejection_message, BlockingReasonSource,
 };
+use super::super::bundle_preflight::require_sync_bundle_preflight_summary;
 use super::super::bundle_preflight::SYNC_BUNDLE_PREFLIGHT_KIND;
-use super::super::bundle_preflight::{
-    alert_artifact_assessment_summary_or_default, require_sync_bundle_preflight_summary,
-};
+use super::super::bundle_preflight_assessments::alert_artifact_assessment_summary;
 use super::super::json::require_json_object;
 use super::super::preflight::{require_sync_preflight_summary, SYNC_PREFLIGHT_KIND};
 use super::{deterministic_stage_marker, normalize_optional_text, require_trace_id};
@@ -117,15 +116,35 @@ pub(crate) fn validate_apply_bundle_preflight(document: &Value) -> Result<Value>
     let summary = require_sync_bundle_preflight_summary(document)?;
     let alert_artifact_summary = object
         .get("alertArtifactAssessment")
-        .map(alert_artifact_assessment_summary_or_default)
+        .map(alert_artifact_assessment_summary)
+        .transpose()?
         .unwrap_or_default();
+    if object.get("alertArtifactAssessment").is_some()
+        && object
+            .get("summary")
+            .and_then(Value::as_object)
+            .is_some_and(|summary| summary.contains_key("alertArtifactBlockedCount"))
+        && summary.alert_artifact_blocked_count != alert_artifact_summary.blocked_count
+    {
+        return Err(message(
+            "Sync bundle preflight alert blocked counts disagree.",
+        ));
+    }
     // Bundle preflight already aggregates several staged assessments. Re-bridge
     // that result into one apply-facing summary instead of embedding the full
     // source documents into the apply intent.
-    let blocking_count = summary.sync_blocking_count
-        + summary.provider_blocking_count
-        + summary.secret_placeholder_blocking_count
-        + alert_artifact_summary.blocked_count;
+    let alert_blocked_count = summary
+        .alert_artifact_blocked_count
+        .max(alert_artifact_summary.blocked_count);
+    let blocking_count = [
+        summary.sync_blocking_count,
+        summary.provider_blocking_count,
+        summary.secret_placeholder_blocking_count,
+        alert_blocked_count,
+    ]
+    .into_iter()
+    .try_fold(0_i64, i64::checked_add)
+    .ok_or_else(|| message("Sync bundle preflight blocking count overflow."))?;
     if blocking_count > 0 {
         let reasons = collect_blocking_reasons(document, BUNDLE_PREFLIGHT_REASON_SOURCES);
         return Err(message(format_blocking_rejection_message(
@@ -143,9 +162,9 @@ pub(crate) fn validate_apply_bundle_preflight(document: &Value) -> Result<Value>
         "syncBlockingCount": summary.sync_blocking_count,
         "providerBlockingCount": summary.provider_blocking_count,
         "secretPlaceholderBlockingCount": summary.secret_placeholder_blocking_count,
-        "alertArtifactBlockingCount": alert_artifact_summary.blocked_count,
-        "alertArtifactPlanOnlyCount": alert_artifact_summary.plan_only_count,
-        "alertArtifactCount": alert_artifact_summary.resource_count,
+        "alertArtifactBlockingCount": alert_blocked_count,
+        "alertArtifactPlanOnlyCount": summary.alert_artifact_plan_only_count.max(alert_artifact_summary.plan_only_count),
+        "alertArtifactCount": summary.alert_artifact_count.max(alert_artifact_summary.resource_count),
     }))
 }
 

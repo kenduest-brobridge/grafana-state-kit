@@ -323,11 +323,18 @@ pub(crate) fn build_sync_promotion_preflight_document(
     let missing_mapping_count = checks.iter().filter(|item| item.blocking).count() as i64;
     let check_summary = summarize_promotion_checks(&checks);
     let bundle_summary = require_sync_bundle_preflight_summary(&bundle_preflight)?;
-    let bundle_blocking_count = bundle_summary.sync_blocking_count
-        + bundle_summary.provider_blocking_count
-        + bundle_summary.secret_placeholder_blocking_count
-        + bundle_summary.alert_artifact_blocked_count;
-    let blocking_count = bundle_blocking_count + missing_mapping_count;
+    let bundle_blocking_count = [
+        bundle_summary.sync_blocking_count,
+        bundle_summary.provider_blocking_count,
+        bundle_summary.secret_placeholder_blocking_count,
+        bundle_summary.alert_artifact_blocked_count,
+    ]
+    .into_iter()
+    .try_fold(0_i64, i64::checked_add)
+    .ok_or_else(|| message("Sync promotion bundle blocking count overflow."))?;
+    let blocking_count = bundle_blocking_count
+        .checked_add(missing_mapping_count)
+        .ok_or_else(|| message("Sync promotion blocking count overflow."))?;
     let continuation_summary =
         summarize_promotion_continuation(check_summary.resolved_count, blocking_count);
     let resource_count = source_bundle

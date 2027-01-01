@@ -1,4 +1,6 @@
-use super::json::{require_json_array, require_json_object, require_json_object_field};
+use super::json::{
+    require_json_array, require_json_object, require_json_object_field, summary_count,
+};
 use crate::common::{message, string_field, Result};
 use crate::datasource_provider::{
     build_provider_plan, iter_provider_names, summarize_provider_plan,
@@ -50,10 +52,11 @@ pub(crate) fn alert_artifact_assessment_summary(
         "summary",
         "Sync alert artifact assessment document",
     )?;
-    serde_json::from_value(Value::Object(summary.clone())).map_err(|error| {
-        message(format!(
-            "Sync alert artifact assessment summary is invalid: {error}"
-        ))
+    let label = "Sync alert artifact assessment summary";
+    Ok(AlertArtifactAssessmentSummary {
+        resource_count: summary_count(summary, "resourceCount", label, true)?,
+        blocked_count: summary_count(summary, "blockedCount", label, false)?,
+        plan_only_count: summary_count(summary, "planOnlyCount", label, true)?,
     })
 }
 
@@ -71,12 +74,6 @@ pub(crate) fn secret_placeholder_assessment_summary(
             "Sync secret placeholder assessment summary is invalid: {error}"
         ))
     })
-}
-
-pub(crate) fn alert_artifact_assessment_summary_or_default(
-    document: &Value,
-) -> AlertArtifactAssessmentSummary {
-    alert_artifact_assessment_summary(document).unwrap_or_default()
 }
 
 fn normalize_text(value: Option<&Value>) -> String {

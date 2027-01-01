@@ -6,6 +6,22 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub(crate) fn summary_count(
+    summary: &Map<String, Value>,
+    key: &str,
+    label: &str,
+    optional: bool,
+) -> Result<i64> {
+    match summary.get(key) {
+        None if optional => Ok(0),
+        Some(value) => value
+            .as_i64()
+            .filter(|count| *count >= 0)
+            .ok_or_else(|| message(format!("{label} {key} must be a non-negative integer."))),
+        None => Err(message(format!("{label} is missing {key}."))),
+    }
+}
+
 pub(crate) fn load_json_value(path: &Path, label: &str) -> Result<Value> {
     let raw = fs::read_to_string(path)?;
     serde_json::from_str(&raw).map_err(|error| {

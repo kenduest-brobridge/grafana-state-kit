@@ -5,13 +5,14 @@
 //!   into one reviewable bundle document.
 //! - Keep Rust-side bundle planning pure and import-safe before any CLI wiring.
 
-pub(crate) use super::bundle_preflight_assessments::alert_artifact_assessment_summary_or_default;
 use super::bundle_preflight_assessments::{
     alert_artifact_assessment_summary, build_alert_artifact_assessment, build_provider_assessment,
     build_secret_placeholder_assessment, collect_alert_specs, provider_assessment_summary,
     secret_placeholder_assessment_summary,
 };
-use super::json::{require_json_array, require_json_object, require_json_object_field};
+use super::json::{
+    require_json_array, require_json_object, require_json_object_field, summary_count,
+};
 use super::preflight::{build_sync_preflight_document, SyncPreflightSummary};
 use crate::common::{message, Result};
 use serde::{Deserialize, Serialize};
@@ -49,11 +50,7 @@ struct SyncBundlePreflightDocument {
 
 impl SyncBundlePreflightSummary {
     pub(crate) fn from_document(document: &Value) -> Result<Self> {
-        let object = require_json_object(document, "Sync bundle preflight document")?;
-        let summary =
-            require_json_object_field(object, "summary", "Sync bundle preflight document")?;
-        serde_json::from_value(Value::Object(summary.clone()))
-            .map_err(|error| message(format!("Sync bundle preflight summary is invalid: {error}")))
+        require_sync_bundle_preflight_summary(document)
     }
 }
 
@@ -62,32 +59,30 @@ pub(crate) fn require_sync_bundle_preflight_summary(
 ) -> Result<SyncBundlePreflightSummary> {
     let document = require_json_object(document, "Sync bundle preflight document")?;
     let summary = require_json_object_field(document, "summary", "Sync bundle preflight document")?;
-    let resource_count = summary
-        .get("resourceCount")
-        .and_then(Value::as_i64)
-        .ok_or_else(|| message("Sync bundle preflight summary is missing resourceCount."))?;
-    let sync_blocking_count = summary
-        .get("syncBlockingCount")
-        .and_then(Value::as_i64)
-        .ok_or_else(|| message("Sync bundle preflight summary is missing syncBlockingCount."))?;
-    let provider_blocking_count = summary
-        .get("providerBlockingCount")
-        .and_then(Value::as_i64)
-        .ok_or_else(|| {
-            message("Sync bundle preflight summary is missing providerBlockingCount.")
-        })?;
-    let secret_placeholder_blocking_count = summary
-        .get("secretPlaceholderBlockingCount")
-        .and_then(Value::as_i64)
-        .unwrap_or(0);
+    let label = "Sync bundle preflight summary";
+    let resource_count = summary_count(summary, "resourceCount", label, false)?;
+    let sync_blocking_count = summary_count(summary, "syncBlockingCount", label, false)?;
+    let provider_blocking_count = summary_count(summary, "providerBlockingCount", label, false)?;
+    let secret_placeholder_blocking_count =
+        summary_count(summary, "secretPlaceholderBlockingCount", label, true)?;
     Ok(SyncBundlePreflightSummary {
         resource_count,
         sync_blocking_count,
         provider_blocking_count,
         secret_placeholder_blocking_count,
-        alert_artifact_count: 0,
-        alert_artifact_blocked_count: 0,
-        alert_artifact_plan_only_count: 0,
+        alert_artifact_count: summary_count(summary, "alertArtifactCount", label, true)?,
+        alert_artifact_blocked_count: summary_count(
+            summary,
+            "alertArtifactBlockedCount",
+            label,
+            true,
+        )?,
+        alert_artifact_plan_only_count: summary_count(
+            summary,
+            "alertArtifactPlanOnlyCount",
+            label,
+            true,
+        )?,
     })
 }
 

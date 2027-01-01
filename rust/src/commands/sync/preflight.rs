@@ -5,7 +5,7 @@
 //! Keep staged dependency and alert live-apply policy checks isolated from
 //! Rust CLI and Grafana transport wiring.
 
-use super::json::{require_json_object, require_json_object_field};
+use super::json::{require_json_object, require_json_object_field, summary_count};
 use super::workbench::{normalize_resource_specs, SyncResourceSpec};
 use crate::common::{message, tool_version, Result};
 use serde::{Deserialize, Serialize};
@@ -60,28 +60,31 @@ pub struct SyncPreflightSummary {
 
 impl SyncPreflightSummary {
     pub(crate) fn from_document(document: &Value) -> Result<Self> {
-        let object = require_json_object(document, "Sync preflight document")?;
-        let summary = require_json_object_field(object, "summary", "Sync preflight document")?;
-        serde_json::from_value(Value::Object(summary.clone()))
-            .map_err(|error| message(format!("Sync preflight summary is invalid: {error}")))
+        require_sync_preflight_summary(document)
     }
 }
 
 pub(crate) fn require_sync_preflight_summary(document: &Value) -> Result<SyncPreflightSummary> {
     let document = require_json_object(document, "Sync preflight document")?;
     let summary = require_json_object_field(document, "summary", "Sync preflight document")?;
-    let check_count = summary
-        .get(summary_key::CHECK_COUNT)
-        .and_then(Value::as_i64)
-        .ok_or_else(|| message("Sync preflight summary is missing checkCount."))?;
-    let ok_count = summary
-        .get(summary_key::OK_COUNT)
-        .and_then(Value::as_i64)
-        .ok_or_else(|| message("Sync preflight summary is missing okCount."))?;
-    let blocking_count = summary
-        .get(summary_key::BLOCKING_COUNT)
-        .and_then(Value::as_i64)
-        .ok_or_else(|| message("Sync preflight summary is missing blockingCount."))?;
+    let check_count = summary_count(
+        summary,
+        summary_key::CHECK_COUNT,
+        "Sync preflight summary",
+        false,
+    )?;
+    let ok_count = summary_count(
+        summary,
+        summary_key::OK_COUNT,
+        "Sync preflight summary",
+        false,
+    )?;
+    let blocking_count = summary_count(
+        summary,
+        summary_key::BLOCKING_COUNT,
+        "Sync preflight summary",
+        false,
+    )?;
     Ok(SyncPreflightSummary {
         check_count,
         ok_count,

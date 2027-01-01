@@ -14,6 +14,86 @@ use crate::common::TOOL_VERSION;
 use serde_json::json;
 
 #[test]
+fn input_preflight_rejects_invalid_counts_in_apply_and_render() {
+    let mut document = json!({"kind": SYNC_PREFLIGHT_KIND,
+        "summary": {"checkCount": 1, "okCount": 1, "blockingCount": 0}});
+    for key in ["checkCount", "okCount", "blockingCount"] {
+        document["summary"][key] = json!(-1);
+        assert!(super::validate_apply_preflight(&document).is_err(), "{key}");
+        assert!(render_sync_preflight_text(&document).is_err(), "{key}");
+        document["summary"][key] = json!(0);
+    }
+    document["summary"]
+        .as_object_mut()
+        .unwrap()
+        .remove("blockingCount");
+    assert!(super::validate_apply_preflight(&document).is_err());
+    assert!(render_sync_preflight_text(&document).is_err());
+}
+
+#[test]
+fn package_preflight_rejects_invalid_counts_overflow_and_conflicting_alerts() {
+    use super::bundle_preflight::{render_sync_bundle_preflight_text, SYNC_BUNDLE_PREFLIGHT_KIND};
+    let mut document = json!({"kind": SYNC_BUNDLE_PREFLIGHT_KIND,
+        "summary": {"resourceCount": 1, "syncBlockingCount": 0, "providerBlockingCount": 0}});
+    assert!(super::validate_apply_bundle_preflight(&document).is_ok());
+    document["summary"]["alertArtifactCount"] = json!(2);
+    document["summary"]["alertArtifactPlanOnlyCount"] = json!(2);
+    let intent_summary = super::validate_apply_bundle_preflight(&document).unwrap();
+    assert_eq!(intent_summary["alertArtifactCount"], 2);
+    assert_eq!(intent_summary["alertArtifactPlanOnlyCount"], 2);
+    for key in [
+        "resourceCount",
+        "syncBlockingCount",
+        "providerBlockingCount",
+        "secretPlaceholderBlockingCount",
+        "alertArtifactCount",
+        "alertArtifactBlockedCount",
+        "alertArtifactPlanOnlyCount",
+    ] {
+        let previous = document["summary"]
+            .as_object_mut()
+            .unwrap()
+            .insert(key.to_string(), json!(-1));
+        assert!(
+            super::validate_apply_bundle_preflight(&document).is_err(),
+            "{key}"
+        );
+        assert!(
+            render_sync_bundle_preflight_text(&document).is_err(),
+            "{key}"
+        );
+        match previous {
+            Some(value) => {
+                document["summary"][key] = value;
+            }
+            None => {
+                document["summary"].as_object_mut().unwrap().remove(key);
+            }
+        }
+    }
+    document["summary"]["syncBlockingCount"] = json!(i64::MAX);
+    document["summary"]["providerBlockingCount"] = json!(1);
+    assert!(super::validate_apply_bundle_preflight(&document)
+        .unwrap_err()
+        .to_string()
+        .contains("overflow"));
+    document["summary"]["syncBlockingCount"] = json!(0);
+    document["summary"]["providerBlockingCount"] = json!(0);
+    document["summary"]["alertArtifactBlockedCount"] = json!(1);
+    assert!(super::validate_apply_bundle_preflight(&document).is_err());
+    document["alertArtifactAssessment"] = json!({"summary": {"blockedCount": 0}});
+    assert!(super::validate_apply_bundle_preflight(&document)
+        .unwrap_err()
+        .to_string()
+        .contains("disagree"));
+    document["alertArtifactAssessment"]["summary"]["blockedCount"] = json!(-1);
+    assert!(super::validate_apply_bundle_preflight(&document).is_err());
+    document["alertArtifactAssessment"]["summary"]["blockedCount"] = json!("invalid");
+    assert!(super::validate_apply_bundle_preflight(&document).is_err());
+}
+
+#[test]
 fn normalize_resource_spec_requires_alert_managed_fields() {
     let error = normalize_resource_spec(&json!({
         "kind": "alert",
