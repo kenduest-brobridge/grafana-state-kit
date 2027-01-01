@@ -1,122 +1,62 @@
-# Getting Started
+# Getting started
 
-This guide is for the first time you need to install `grafana-util`, prove that it can reach Grafana, and decide whether a direct command, env-backed auth, or a repo-local `config profile` is the cleanest starting point.
-
-## Who It Is For
-
-- Someone installing `grafana-util` for the first time.
-- An operator validating connectivity before any live mutation.
-- A teammate deciding whether direct flags, environment variables, or a profile should be the cleanest default.
-
-## Primary Goals
-
-- Install the binary and confirm where it lands.
-- Prove one safe live read against Grafana.
-- Move repeated connection details into a profile only after the direct path works.
-
-The most important design rule to understand up front is that the CLI supports several connection patterns. You can:
-
-- pass the Grafana URL and auth flags directly on a command
-- prompt for a password or token without echoing it
-- let environment variables supply the auth values
-  - store repeatable defaults in a repo-local profile and reuse them with `config profile`
-
-Profiles are there to simplify repeated work. They are not the only way to start, and they should not block a first connectivity check.
-
-## Before / After
-
-- Before: every command line had to repeat the Grafana URL and auth flags.
-- After: you can prove the connection directly once, then move the repeatable parts into a `config profile`.
-
-## What success looks like
-
-- The binary is installed and reachable from your shell.
-- One direct live read succeeds.
-- You know whether the next step should be `config profile`, env-backed auth, or a one-off bootstrap command.
-
-## Failure checks
-
-- If the binary is not on `PATH`, fix the install step before trying to use profiles.
-- If a direct live read fails, do not move on to mutation workflows yet.
-- If the profile does not resolve the fields you expect, inspect the profile file and the env-backed secret source first.
-
-## What success looks like in the first 10 minutes
-
-By the end of this chapter, a first successful run should look like this:
-
-- the binary is on `PATH`
-- one direct live read succeeds
-- you know whether you are using Basic auth, token auth, env-backed auth, or `--profile`
-- one repo-local profile works for the same target
-- you know whether the next stop is dashboards, alerts, access, or automation
-
-If you cannot reach that state yet, stop at the first failing read-only command and use [Troubleshooting](troubleshooting.md) before moving into mutation workflows.
-
-For the exact flags behind this chapter, keep [config](../../commands/en/config.md), [config profile](../../commands/en/profile.md), [status live](../../commands/en/status.md), and [status overview](../../commands/en/status.md) open beside it.
-
-## Pick the first path
-
-| If your job is... | Start here | Why |
-| :--- | :--- | :--- |
-| check a saved connection | `config profile validate --profile dev --live` | validates the profile and calls `/api/health`. Use `status live` to check resource access separately |
-| understand a live estate | `status overview live --output-format interactive` | it gives a browsable summary before you drill into one resource type |
-| migrate dashboards or datasources | `export`, then `diff`, then dry-run `import` | it keeps review before replay |
-| automate a local package | `workspace scan`, then `workspace preview`, then `workspace test` | it turns staged files into a reviewable plan before apply |
-
----
+Install `grafana-util`, check the server and list the dashboards your account can read. For repeat use, save the URL and token variable name in a [profile](../../commands/en/profile.md).
 
 ## Step 1: Installation
 
-### Download and Install
-```bash
-# Install the latest release.
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | sh
-```
+Choose one installation method. The [release page](https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest) lists available archives, the x86-64 RPM and SHA256SUMS.
 
-To install the binary and refresh shell completion in one GitHub install step, opt in explicitly:
+### Linux x86-64 / macOS Apple Silicon
 
 ```bash
-# Install the latest release and write completion for the current shell.
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | INSTALL_COMPLETION=auto sh
+# Download the installer into the current directory.
+curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh -o install-grafana-util.sh
+# Inspect the options before installing.
+sh install-grafana-util.sh --help
+# Install the latest published release.
+sh install-grafana-util.sh
 ```
 
-If you prefer prompts, run the installer interactively. This asks for the install directory, whether to install shell completion, and where to write the completion file:
+The installer chooses `/usr/local/bin` if writable, otherwise `$HOME/.local/bin`. Follow its PATH instructions. To change the last command, choose one of these options.
+
+| Goal | Command |
+| --- | --- |
+| Choose the directory and completion interactively | `sh install-grafana-util.sh --interactive` |
+| Install for this user | `BIN_DIR="$HOME/.local/bin" sh install-grafana-util.sh` |
+| Enable [Bash or Zsh completion](../../commands/en/completion.md) | `INSTALL_COMPLETION=auto sh install-grafana-util.sh` |
+
+### Pin a release
+
+Use the same version for the script and archive. This example deliberately installs v0.14.0.
 
 ```bash
-# Ask before choosing install and completion locations.
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | sh -s -- --interactive
+# Pin both downloads to v0.14.0.
+curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/v0.14.0/scripts/install.sh -o install-v0.14.0.sh &&
+  VERSION=0.14.0 sh install-v0.14.0.sh
 ```
 
-If you want one fixed release or one explicit install directory, the same script also supports:
+### Rocky Linux 9 x86-64 (RPM)
+
+Download the RPM and SHA256SUMS from the same release. Replace the example filename with the file you downloaded. The package owns `/usr/local/bin/grafana-util`. Removing it also removes any binary it replaced at that path.
 
 ```bash
-# Install one pinned release into one explicit binary directory.
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/v0.14.0/scripts/install.sh | VERSION=0.14.0 BIN_DIR="$HOME/.local/bin" sh
+# Install only if the checksum matches.
+rpm_file=grafana-util-0.14.0-1.x86_64.rpm
+grep -F " $rpm_file" SHA256SUMS | sha256sum -c - &&
+  sudo dnf install "./$rpm_file"
 ```
 
-The installer uses `BIN_DIR` when you set it. Otherwise it tries `/usr/local/bin` when that directory is writable, then falls back to `$HOME/.local/bin`.
+## Before / After
 
-`VERSION=latest` resolves through the repository's latest published GitHub release, not just the newest tag. If you want the installer copy and the downloaded asset to stay on one exact release, fetch `scripts/install.sh` from that same `vX.Y.Z` tag path and keep `VERSION` on that tag.
+Run `grafana-util --version` and `grafana-util dashboard import --help` before following import examples. In v0.14.0, always use `--dry-run` for a preview. This checkout previews by default and supports `dashboard restore`. On this checkout, `dashboard import --overwrite` writes immediately.
 
-If the chosen install directory is not already on `PATH`, the installer prints the exact shell snippet to add it for `zsh` or `bash`. `INSTALL_COMPLETION=auto` detects `bash` or `zsh` from `SHELL`; use `INSTALL_COMPLETION=bash` or `INSTALL_COMPLETION=zsh` when you want to choose explicitly. In interactive mode, any value you already pass through `BIN_DIR`, `INSTALL_COMPLETION`, or `COMPLETION_DIR` is treated as already chosen and is not asked again. You can also inspect the contract first with:
+## What success looks like
 
-```bash
-# Show install script options, BIN_DIR behavior, completion, and PATH setup notes.
-sh ./scripts/install.sh --help
-```
+The shell finds `grafana-util` and prints the expected version. After connecting, `grafana-util dashboard list --profile dev` lists accessible dashboards.
 
-### Verify Version
-```bash
-# Confirm the installed binary and version.
-grafana-util --version
-```
-**Expected Output:**
-```text
-grafana-util 0.14.0
-```
-This confirms that the binary is on your `PATH` and that you are running the version you expect.
+## Failure checks
 
----
+Use `command -v grafana-util` to check which installation is active. If the server responds but dashboard reads fail, check the organization and token permissions. See [Troubleshooting](troubleshooting.md).
 
 ## Step 2: Connection Patterns And Profile Files
 

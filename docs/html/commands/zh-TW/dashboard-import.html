@@ -949,6 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>先確認安裝版本。v0.14.0 預覽時務必加上 <code>--dry-run</code>。以下範例使用新版 CLI。</p>
 <p>匯入預設只預覽。只新增時加上 <code>--yes</code>。<strong><code>--overwrite</code> 會直接新增或更新面板，無須 <code>--yes</code>。</strong> 若要預覽覆寫，請用 <code>--overwrite --dry-run</code>。</p>
 <p>要從備份復原現有面板，請看 <a href="dashboard-restore.html">dashboard restore</a>。</p>
 <p>若只要補回缺少的面板，先用 <code>grafana-util dashboard import ./before --profile dev --missing-only</code> 預覽，核對後再加 <code>--yes</code>。既有 UID 會略過。Classic 需提供 UID，原生 v2 需提供 <code>metadata.name</code>。請使用既有組織，並移除覆寫、互動及資料夾路徑比對選項。</p>

@@ -1,5 +1,7 @@
 # dashboard import
 
+Check your installed version first. On v0.14.0, always pass `--dry-run` to preview. The following examples use the newer CLI.
+
 Import previews by default. To create dashboards without updating existing UIDs, add `--yes`. **`--overwrite` writes new and existing dashboards without `--yes`.** Use `--overwrite --dry-run` to preview those changes.
 
 To recover existing dashboards from a backup, see [dashboard restore](./dashboard-restore.md).

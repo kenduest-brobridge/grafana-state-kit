@@ -1,5 +1,7 @@
 # dashboard import
 
+先確認安裝版本。v0.14.0 預覽時務必加上 `--dry-run`。以下範例使用新版 CLI。
+
 匯入預設只預覽。只新增時加上 `--yes`。**`--overwrite` 會直接新增或更新面板，無須 `--yes`。** 若要預覽覆寫，請用 `--overwrite --dry-run`。
 
 要從備份復原現有面板，請看 [dashboard restore](./dashboard-restore.md)。

@@ -949,6 +949,7 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 </div>
 </div>
 </section>
+<p>Check your installed version first. On v0.14.0, always pass <code>--dry-run</code> to preview. The following examples use the newer CLI.</p>
 <p>Import previews by default. To create dashboards without updating existing UIDs, add <code>--yes</code>. <strong><code>--overwrite</code> writes new and existing dashboards without <code>--yes</code>.</strong> Use <code>--overwrite --dry-run</code> to preview those changes.</p>
 <p>To recover existing dashboards from a backup, see <a href="dashboard-restore.html">dashboard restore</a>.</p>
 <p>To create only missing dashboards, preview <code>grafana-util dashboard import ./before --profile dev --missing-only</code>. Review the selection before adding <code>--yes</code>. Existing UIDs are skipped. Supply a Classic UID or a native v2 <code>metadata.name</code>. Use existing organizations and omit overwrite, interactive and folder-path matching options.</p>

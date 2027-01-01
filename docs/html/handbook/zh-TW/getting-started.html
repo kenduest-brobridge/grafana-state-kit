@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>開始使用 (Getting Started) · Grafana Documentation</title>
+  <title>開始使用 · Grafana Documentation</title>
   <style>:root {
   color-scheme: light dark;
   --font-scale: 1;
@@ -932,53 +932,37 @@ code[class*="language-"],pre[class*="language-"]{color:#ccc;background:none;font
 <article class="article">
 <div class="breadcrumbs"><a href="../../index.html">Home</a> / 手冊 / 開始使用</div>
 
-<div class="hero-eyebrow">第 1 部 · 起步</div><h1><span class="hero-title-main">開始使用</span></h1><p class="hero-subtitle">開始使用 (Getting Started)</p>
+<div class="hero-eyebrow">第 1 部 · 起步</div><h1><span class="hero-title-main">開始使用</span></h1>
 
-<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#適用對象">適用對象</a></li><li><a href="#主要目標">主要目標</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#前-10-分鐘完成後應該長什麼樣">前 10 分鐘完成後，應該長什麼樣</a></li><li><a href="#先選第一條路">先選第一條路</a></li><li><a href="#步驟-1安裝">步驟 1：安裝</a></li><li><a href="#步驟-2連線方式與-profile-設定檔">步驟 2：連線方式與 Profile 設定檔</a></li><li><a href="#步驟-3初步唯讀檢查">步驟 3：初步唯讀檢查</a></li><li><a href="#互動模式-tui">互動模式 (TUI)</a></li></ul></section><p>本章說明 <code>grafana-util</code> 目前的首次使用流程。</p>
-<h2 id="適用對象">適用對象</h2>
-<ul><li>第一次接觸這個工具的人</li><li>還在確認連線、profile 與驗證方式的人</li><li>想先跑安全唯讀檢查，再進入深一點章節的人</li></ul>
-<h2 id="主要目標">主要目標</h2>
-<ul><li>先把安裝、連線與 profile 建起來</li><li>先確認即時讀取 (live read) 能穩定成功</li><li>再決定要走 Dashboard、Alert、Access 或 CI 路線</li></ul>
-<p>先講最重要的設計：<code>grafana-util</code> 支援不只一種連線方式。你可以：</p>
-<ul><li>每次執行時直接帶 <code>--url</code> 與驗證旗標</li><li>用 <code>--prompt-password</code> 或 <code>--prompt-token</code> 互動輸入</li><li>讓環境變數提供帳號、密碼或 token</li><li>把常用預設整理進專案本地的 profile，再用 <code>--profile</code> 重複使用</li></ul>
-<p>profile 的重點是讓日常操作少重打重複參數，不是代表一開始只能用 profile。</p>
-<h2 id="採用前後對照">採用前後對照</h2>
-<ul><li>以前：每條命令都要重打 Grafana 位址與驗證旗標。</li><li>現在：你可以先用直接旗標證明連線沒問題，再把重複設定整理進 profile。</li></ul>
-<h2 id="成功判準">成功判準</h2>
-<ul><li>binary 已經安裝好，而且 shell 找得到。</li><li>至少一條直接的 live 唯讀命令成功。</li><li>你知道下一步是 <code>--profile</code>、環境變數，還是一次性的 bootstrap。</li></ul>
-<h2 id="失敗時先檢查">失敗時先檢查</h2>
-<ul><li>如果 binary 不在 <code>PATH</code>，先修安裝，不要先跳到 profile。</li><li>如果 direct live read 失敗，先停在這一步，不要繼續變更流程。</li><li>如果 profile 沒有解析成你預期的欄位，先檢查 profile 檔與環境變數來源。</li></ul>
-<h2 id="前-10-分鐘完成後應該長什麼樣">前 10 分鐘完成後，應該長什麼樣</h2>
-<p>讀完這一章後，理想狀態應該是：</p>
-<ul><li>binary 已經能從你的 shell 直接執行</li><li>至少一條直接的 live 唯讀命令成功</li><li>你知道自己現在是用 Basic auth、token、環境變數，還是 <code>--profile</code></li><li>你已經為同一個目標 Grafana 建好一個可重複使用的 profile</li><li>你知道下一步該去看 dashboard、alert、access，還是自動化路線</li></ul>
-<p>如果你還做不到這些，先停在第一個失敗的唯讀命令，搭配 <a href="troubleshooting.html">疑難排解與名詞解釋</a> 找原因，不要急著往變更或匯入流程走。</p>
-<p>若要對照本章提到的旗標，請一併參考 <a href="../../commands/zh-TW/profile.html">config profile</a> 與 <a href="../../commands/zh-TW/index.html">指令參考</a>。</p>
-<h2 id="先選第一條路">先選第一條路</h2>
-<table><thead><tr><th>你現在要做的是...</th><th>從這裡開始</th><th>原因</th></tr></thead><tbody><tr><td>檢查已儲存的連線</td><td><code>config profile validate --profile dev --live</code></td><td>驗證設定並查詢 <code>/api/health</code>。如需確認資源讀取權限，再跑 <code>status live</code></td></tr><tr><td>快速理解 live Grafana 現況</td><td><code>status overview live --output-format interactive</code></td><td>先看可瀏覽總覽，再決定要鑽 dashboard、datasource、alert 或 access</td></tr><tr><td>搬移 dashboard 或 datasource</td><td><code>export</code>，再 <code>diff</code>，最後 dry-run <code>import</code></td><td>保持先 review、再 replay</td></tr><tr><td>自動化一包本地變更</td><td><code>workspace scan</code>，再 <code>workspace preview</code>，再 <code>workspace test</code></td><td>先把 staged files 變成可審查 plan，再進 apply</td></tr></tbody></table>
+<section class="section-index"><h2>章節索引</h2><p class="section-index-summary">先從這裡跳到你要看的段落。</p><ul class="section-index-list layout-list"><li><a href="#步驟-1安裝">步驟 1：安裝</a></li><li><a href="#採用前後對照">採用前後對照</a></li><li><a href="#成功判準">成功判準</a></li><li><a href="#失敗時先檢查">失敗時先檢查</a></li><li><a href="#步驟-2連線方式與-profile-設定檔">步驟 2：連線方式與 Profile 設定檔</a></li><li><a href="#步驟-3初步唯讀檢查">步驟 3：初步唯讀檢查</a></li><li><a href="#互動模式-tui">互動模式 (TUI)</a></li></ul></section><p>安裝 <code>grafana-util</code> 後，先確認伺服器連線並列出帳號可讀取的面板。經常使用同一台伺服器時，可將網址和權杖變數名稱存入<a href="../../commands/zh-TW/profile.html">連線設定</a>。</p>
 <h2 id="步驟-1安裝">步驟 1：安裝</h2>
-<h3 id="下載並安裝">下載並安裝</h3>
-<pre><code># 安裝最新 release。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | sh</code></pre>
-<p>若要從 GitHub 安裝 binary 時順手更新 shell completion，請明確 opt in：</p>
-<pre><code># 安裝最新 release，並替目前 shell 寫入 completion。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | INSTALL_COMPLETION=auto sh</code></pre>
-<p>若想由 installer 逐步詢問，請使用互動安裝。它會問安裝目錄、是否安裝 shell completion，以及 completion file 要寫到哪裡：</p>
-<pre><code># 先詢問，再決定 binary 與 completion 的安裝位置。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | sh -s -- --interactive</code></pre>
-<p>若您想固定版本，或想指定安裝到哪個 binary 目錄，也可以直接這樣裝：</p>
-<pre><code># 把固定版本安裝到指定的 binary 目錄。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/v0.14.0/scripts/install.sh | VERSION=0.14.0 BIN_DIR=&quot;$HOME/.local/bin&quot; sh</code></pre>
-<p>安裝腳本會優先使用您指定的 <code>BIN_DIR</code>。若沒有設定，會先嘗試可寫入的 <code>/usr/local/bin</code>，再退回 <code>$HOME/.local/bin</code>。</p>
-<p><code>VERSION=latest</code> 會跟著 repository 當下最新 published 的 GitHub release，不是只看最新 tag。如果您希望 installer 本身和下載下來的 asset 固定在同一個版本，請直接抓對應 <code>vX.Y.Z</code> tag 路徑下的 <code>scripts/install.sh</code>，並讓 <code>VERSION</code> 也維持同一個 tag。</p>
-<p>如果最後選到的安裝目錄尚未加入 <code>PATH</code>，安裝腳本會直接印出對應 <code>zsh</code> 或 <code>bash</code> 可貼上的設定方式。<code>INSTALL_COMPLETION=auto</code> 會從 <code>SHELL</code> 偵測 <code>bash</code> 或 <code>zsh</code>；若想明確指定，請用 <code>INSTALL_COMPLETION=bash</code> 或 <code>INSTALL_COMPLETION=zsh</code>。互動模式下，若您已經用 <code>BIN_DIR</code>、<code>INSTALL_COMPLETION</code> 或 <code>COMPLETION_DIR</code> 傳入值，installer 會視為已選好，不再重複詢問。若想先看完整安裝說明，也可以先執行：</p>
-<pre><code># 查看安裝腳本支援的參數、BIN_DIR 行為、completion 與 PATH 設定提醒。
-sh ./scripts/install.sh --help</code></pre>
-<h3 id="檢查版本">檢查版本</h3>
-<pre><code># 確認目前 shell 找得到 binary，且版本正確。
-grafana-util --version</code></pre>
-<p><strong>預期輸出：</strong></p>
-<pre><code>grafana-util 0.14.0</code></pre>
-<p>這代表執行檔已在 <code>PATH</code> 上，而且版本與目前檢出的發行版一致。</p>
+<p>選擇一種安裝方式即可。<a href="https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest">正式版下載頁</a> 提供壓縮檔、x86-64 RPM 和 SHA256SUMS。</p>
+<h3 id="linux-x86-64-macos-apple-silicon">Linux x86-64 / macOS Apple Silicon</h3>
+<pre><code># 將安裝程式下載到目前目錄。
+curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh -o install-grafana-util.sh
+# 先查看安裝選項。
+sh install-grafana-util.sh --help
+# 安裝最新正式版。
+sh install-grafana-util.sh</code></pre>
+<p>安裝程式優先使用可寫入的 <code>/usr/local/bin</code>，否則改用 <code>$HOME/.local/bin</code>。請依提示設定 PATH。需要調整時，可將最後一行換成下列其中一種方式。</p>
+<table><thead><tr><th>需求</th><th>指令</th></tr></thead><tbody><tr><td>互動選擇目錄和指令補全</td><td><code>sh install-grafana-util.sh --interactive</code></td></tr><tr><td>安裝到個人目錄</td><td><code>BIN_DIR=&quot;$HOME/.local/bin&quot; sh install-grafana-util.sh</code></td></tr><tr><td>啟用 <a href="../../commands/zh-TW/completion.html">Bash 或 Zsh 指令補全</a></td><td><code>INSTALL_COMPLETION=auto sh install-grafana-util.sh</code></td></tr></tbody></table>
+<h3 id="指定版本">指定版本</h3>
+<p>安裝腳本和壓縮檔要使用相同版本。以下示範固定安裝 v0.14.0。</p>
+<pre><code># 將安裝腳本和執行檔都固定在 v0.14.0。
+curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/v0.14.0/scripts/install.sh -o install-v0.14.0.sh &amp;&amp;
+  VERSION=0.14.0 sh install-v0.14.0.sh</code></pre>
+<h3 id="rocky-linux-9-x86-64-rpm">Rocky Linux 9 x86-64 (RPM)</h3>
+<p>從同一個版本下載 RPM 和 SHA256SUMS，將範例檔名換成實際下載的檔名。RPM 會接管 <code>/usr/local/bin/grafana-util</code>，移除套件時也會刪除該路徑的執行檔。</p>
+<pre><code># 核對檢查碼，成功後才安裝。
+rpm_file=grafana-util-0.14.0-1.x86_64.rpm
+grep -F &quot; $rpm_file&quot; SHA256SUMS | sha256sum -c - &amp;&amp;
+  sudo dnf install &quot;./$rpm_file&quot;</code></pre>
+<h2 id="採用前後對照">採用前後對照</h2>
+<p>使用匯入範例前，先執行 <code>grafana-util --version</code> 與 <code>grafana-util dashboard import --help</code>。v0.14.0 預覽時務必加 <code>--dry-run</code>。本分支預設預覽，並支援 <code>dashboard restore</code>。在本分支使用 <code>dashboard import --overwrite</code> 會直接寫入。</p>
+<h2 id="成功判準">成功判準</h2>
+<p>終端機可以執行 <code>grafana-util</code> 並顯示預期版本。設定連線後，<code>grafana-util dashboard list --profile dev</code> 能列出可讀取的面板。</p>
+<h2 id="失敗時先檢查">失敗時先檢查</h2>
+<p>執行 <code>command -v grafana-util</code> 確認目前使用哪個執行檔。若能連線卻讀不到面板，請檢查組織與權杖權限，詳見<a href="troubleshooting.html">疑難排解</a>。</p>
 <h2 id="步驟-2連線方式與-profile-設定檔">步驟 2：連線方式與 Profile 設定檔</h2>
 <p>Profile 這套流程是以「專案本地設定」為中心。<code>grafana-util config profile</code> 預設會讀寫目前工作目錄中的 <code>grafana-util.yaml</code>，若有設定 <code>GRAFANA_UTIL_CONFIG</code>，則會優先讀取該路徑。</p>
 <p>同一個 profile 檔也可以管理匯出 artifact。若希望 dashboard、snapshot、datasource 與 access export 都落在固定 workspace，而不是每次重複指定 <code>--output-dir</code>，可以在 <code>profiles:</code> 同層加入 <code>artifact_root: .grafana-util/artifacts</code>。</p>
@@ -1123,7 +1107,7 @@ grafana-util status overview live --url http://localhost:3000 --output-format ya
 <aside class="sidebar">
   <button class="sidebar-toggle sidebar-toggle-right" type="button" aria-expanded="true" aria-label="Toggle page sidebar">▶</button>
   <div class="sidebar-content">
-    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#適用對象"><span class="toc-label">適用對象</span></a></li><li class="toc-level-2"><a href="#主要目標"><span class="toc-label">主要目標</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#前-10-分鐘完成後應該長什麼樣"><span class="toc-label">前 10 分鐘完成後，應該長什麼樣</span></a></li><li class="toc-level-2"><a href="#先選第一條路"><span class="toc-label">先選第一條路</span></a></li><li class="toc-level-2"><a href="#步驟-1安裝"><span class="toc-label">步驟 1：安裝</span></a></li><li class="toc-level-3"><a href="#下載並安裝"><span class="toc-label">下載並安裝</span></a></li><li class="toc-level-3"><a href="#檢查版本"><span class="toc-label">檢查版本</span></a></li><li class="toc-level-2"><a href="#步驟-2連線方式與-profile-設定檔"><span class="toc-label">步驟 2：連線方式與 Profile 設定檔</span></a></li><li class="toc-level-3"><a href="#身分驗證模式概覽"><span class="toc-label">身分驗證模式概覽</span></a></li><li class="toc-level-3"><a href="#建議的學習順序"><span class="toc-label">建議的學習順序</span></a></li><li class="toc-level-3"><a href="#1-選一種建立-profile-的方式"><span class="toc-label">1. 選一種建立 profile 的方式</span></a></li><li class="toc-level-3"><a href="#2-列出設定檔中的-profile"><span class="toc-label">2. 列出設定檔中的 profile</span></a></li><li class="toc-level-3"><a href="#3-查看已解析的-profile"><span class="toc-label">3. 查看已解析的 profile</span></a></li><li class="toc-level-2"><a href="#步驟-3初步唯讀檢查"><span class="toc-label">步驟 3：初步唯讀檢查</span></a></li><li class="toc-level-3"><a href="#1-status-live-入口"><span class="toc-label">1. `status live` 入口</span></a></li><li class="toc-level-3"><a href="#2-status-overview-入口"><span class="toc-label">2. `status overview` 入口</span></a></li><li class="toc-level-3"><a href="#3-用兩種常見驗證方式跑同一個唯讀檢查"><span class="toc-label">3. 用兩種常見驗證方式跑同一個唯讀檢查</span></a></li><li class="toc-level-3"><a href="#4-先知道-token-的常見限制"><span class="toc-label">4. 先知道 token 的常見限制</span></a></li><li class="toc-level-2"><a href="#互動模式-tui"><span class="toc-label">互動模式 (TUI)</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/getting-started.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
+    <section class="sidebar-section"><h2>本頁內容</h2><ul class="toc-list"><li class="toc-level-2"><a href="#步驟-1安裝"><span class="toc-label">步驟 1：安裝</span></a></li><li class="toc-level-3"><a href="#linux-x86-64-macos-apple-silicon"><span class="toc-label">Linux x86-64 / macOS Apple Silicon</span></a></li><li class="toc-level-3"><a href="#指定版本"><span class="toc-label">指定版本</span></a></li><li class="toc-level-3"><a href="#rocky-linux-9-x86-64-rpm"><span class="toc-label">Rocky Linux 9 x86-64 (RPM)</span></a></li><li class="toc-level-2"><a href="#採用前後對照"><span class="toc-label">採用前後對照</span></a></li><li class="toc-level-2"><a href="#成功判準"><span class="toc-label">成功判準</span></a></li><li class="toc-level-2"><a href="#失敗時先檢查"><span class="toc-label">失敗時先檢查</span></a></li><li class="toc-level-2"><a href="#步驟-2連線方式與-profile-設定檔"><span class="toc-label">步驟 2：連線方式與 Profile 設定檔</span></a></li><li class="toc-level-3"><a href="#身分驗證模式概覽"><span class="toc-label">身分驗證模式概覽</span></a></li><li class="toc-level-3"><a href="#建議的學習順序"><span class="toc-label">建議的學習順序</span></a></li><li class="toc-level-3"><a href="#1-選一種建立-profile-的方式"><span class="toc-label">1. 選一種建立 profile 的方式</span></a></li><li class="toc-level-3"><a href="#2-列出設定檔中的-profile"><span class="toc-label">2. 列出設定檔中的 profile</span></a></li><li class="toc-level-3"><a href="#3-查看已解析的-profile"><span class="toc-label">3. 查看已解析的 profile</span></a></li><li class="toc-level-2"><a href="#步驟-3初步唯讀檢查"><span class="toc-label">步驟 3：初步唯讀檢查</span></a></li><li class="toc-level-3"><a href="#1-status-live-入口"><span class="toc-label">1. `status live` 入口</span></a></li><li class="toc-level-3"><a href="#2-status-overview-入口"><span class="toc-label">2. `status overview` 入口</span></a></li><li class="toc-level-3"><a href="#3-用兩種常見驗證方式跑同一個唯讀檢查"><span class="toc-label">3. 用兩種常見驗證方式跑同一個唯讀檢查</span></a></li><li class="toc-level-3"><a href="#4-先知道-token-的常見限制"><span class="toc-label">4. 先知道 token 的常見限制</span></a></li><li class="toc-level-2"><a href="#互動模式-tui"><span class="toc-label">互動模式 (TUI)</span></a></li></ul></section><section class="sidebar-section"><h2>版本</h2><p class="sidebar-meta-text">Current checkout</p></section><section class="sidebar-section"><h2>語言</h2><ul class="sidebar-meta-list"><li><a href="#" class="sidebar-meta-link sidebar-meta-current">Current: 繁體中文</a></li><li><a href="../en/getting-started.html" class="sidebar-meta-link">Switch to English</a></li></ul></section>
   </div>
 </aside>
 

@@ -1,122 +1,62 @@
-# 開始使用 (Getting Started)
+# 開始使用
 
-本章說明 `grafana-util` 目前的首次使用流程。
-
-## 適用對象
-
-- 第一次接觸這個工具的人
-- 還在確認連線、profile 與驗證方式的人
-- 想先跑安全唯讀檢查，再進入深一點章節的人
-
-## 主要目標
-
-- 先把安裝、連線與 profile 建起來
-- 先確認即時讀取 (live read) 能穩定成功
-- 再決定要走 Dashboard、Alert、Access 或 CI 路線
-
-先講最重要的設計：`grafana-util` 支援不只一種連線方式。你可以：
-
-- 每次執行時直接帶 `--url` 與驗證旗標
-- 用 `--prompt-password` 或 `--prompt-token` 互動輸入
-- 讓環境變數提供帳號、密碼或 token
-- 把常用預設整理進專案本地的 profile，再用 `--profile` 重複使用
-
-profile 的重點是讓日常操作少重打重複參數，不是代表一開始只能用 profile。
-
-## 採用前後對照
-
-- 以前：每條命令都要重打 Grafana 位址與驗證旗標。
-- 現在：你可以先用直接旗標證明連線沒問題，再把重複設定整理進 profile。
-
-## 成功判準
-
-- binary 已經安裝好，而且 shell 找得到。
-- 至少一條直接的 live 唯讀命令成功。
-- 你知道下一步是 `--profile`、環境變數，還是一次性的 bootstrap。
-
-## 失敗時先檢查
-
-- 如果 binary 不在 `PATH`，先修安裝，不要先跳到 profile。
-- 如果 direct live read 失敗，先停在這一步，不要繼續變更流程。
-- 如果 profile 沒有解析成你預期的欄位，先檢查 profile 檔與環境變數來源。
-
-## 前 10 分鐘完成後，應該長什麼樣
-
-讀完這一章後，理想狀態應該是：
-
-- binary 已經能從你的 shell 直接執行
-- 至少一條直接的 live 唯讀命令成功
-- 你知道自己現在是用 Basic auth、token、環境變數，還是 `--profile`
-- 你已經為同一個目標 Grafana 建好一個可重複使用的 profile
-- 你知道下一步該去看 dashboard、alert、access，還是自動化路線
-
-如果你還做不到這些，先停在第一個失敗的唯讀命令，搭配 [疑難排解與名詞解釋](troubleshooting.md) 找原因，不要急著往變更或匯入流程走。
-
-若要對照本章提到的旗標，請一併參考 [config profile](../../commands/zh-TW/profile.md) 與 [指令參考](../../commands/zh-TW/index.md)。
-
-## 先選第一條路
-
-| 你現在要做的是... | 從這裡開始 | 原因 |
-| :--- | :--- | :--- |
-| 檢查已儲存的連線 | `config profile validate --profile dev --live` | 驗證設定並查詢 `/api/health`。如需確認資源讀取權限，再跑 `status live` |
-| 快速理解 live Grafana 現況 | `status overview live --output-format interactive` | 先看可瀏覽總覽，再決定要鑽 dashboard、datasource、alert 或 access |
-| 搬移 dashboard 或 datasource | `export`，再 `diff`，最後 dry-run `import` | 保持先 review、再 replay |
-| 自動化一包本地變更 | `workspace scan`，再 `workspace preview`，再 `workspace test` | 先把 staged files 變成可審查 plan，再進 apply |
-
----
+安裝 `grafana-util` 後，先確認伺服器連線並列出帳號可讀取的面板。經常使用同一台伺服器時，可將網址和權杖變數名稱存入[連線設定](../../commands/zh-TW/profile.md)。
 
 ## 步驟 1：安裝
 
-### 下載並安裝
-```bash
-# 安裝最新 release。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | sh
-```
+選擇一種安裝方式即可。[正式版下載頁](https://github.com/kenduest-brobridge/grafana-state-kit/releases/latest) 提供壓縮檔、x86-64 RPM 和 SHA256SUMS。
 
-若要從 GitHub 安裝 binary 時順手更新 shell completion，請明確 opt in：
+### Linux x86-64 / macOS Apple Silicon
 
 ```bash
-# 安裝最新 release，並替目前 shell 寫入 completion。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | INSTALL_COMPLETION=auto sh
+# 將安裝程式下載到目前目錄。
+curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh -o install-grafana-util.sh
+# 先查看安裝選項。
+sh install-grafana-util.sh --help
+# 安裝最新正式版。
+sh install-grafana-util.sh
 ```
 
-若想由 installer 逐步詢問，請使用互動安裝。它會問安裝目錄、是否安裝 shell completion，以及 completion file 要寫到哪裡：
+安裝程式優先使用可寫入的 `/usr/local/bin`，否則改用 `$HOME/.local/bin`。請依提示設定 PATH。需要調整時，可將最後一行換成下列其中一種方式。
+
+| 需求 | 指令 |
+| --- | --- |
+| 互動選擇目錄和指令補全 | `sh install-grafana-util.sh --interactive` |
+| 安裝到個人目錄 | `BIN_DIR="$HOME/.local/bin" sh install-grafana-util.sh` |
+| 啟用 [Bash 或 Zsh 指令補全](../../commands/zh-TW/completion.md) | `INSTALL_COMPLETION=auto sh install-grafana-util.sh` |
+
+### 指定版本
+
+安裝腳本和壓縮檔要使用相同版本。以下示範固定安裝 v0.14.0。
 
 ```bash
-# 先詢問，再決定 binary 與 completion 的安裝位置。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/main/scripts/install.sh | sh -s -- --interactive
+# 將安裝腳本和執行檔都固定在 v0.14.0。
+curl -fsSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/v0.14.0/scripts/install.sh -o install-v0.14.0.sh &&
+  VERSION=0.14.0 sh install-v0.14.0.sh
 ```
 
-若您想固定版本，或想指定安裝到哪個 binary 目錄，也可以直接這樣裝：
+### Rocky Linux 9 x86-64 (RPM)
+
+從同一個版本下載 RPM 和 SHA256SUMS，將範例檔名換成實際下載的檔名。RPM 會接管 `/usr/local/bin/grafana-util`，移除套件時也會刪除該路徑的執行檔。
 
 ```bash
-# 把固定版本安裝到指定的 binary 目錄。
-curl -sSL https://raw.githubusercontent.com/kenduest-brobridge/grafana-state-kit/v0.14.0/scripts/install.sh | VERSION=0.14.0 BIN_DIR="$HOME/.local/bin" sh
+# 核對檢查碼，成功後才安裝。
+rpm_file=grafana-util-0.14.0-1.x86_64.rpm
+grep -F " $rpm_file" SHA256SUMS | sha256sum -c - &&
+  sudo dnf install "./$rpm_file"
 ```
 
-安裝腳本會優先使用您指定的 `BIN_DIR`。若沒有設定，會先嘗試可寫入的 `/usr/local/bin`，再退回 `$HOME/.local/bin`。
+## 採用前後對照
 
-`VERSION=latest` 會跟著 repository 當下最新 published 的 GitHub release，不是只看最新 tag。如果您希望 installer 本身和下載下來的 asset 固定在同一個版本，請直接抓對應 `vX.Y.Z` tag 路徑下的 `scripts/install.sh`，並讓 `VERSION` 也維持同一個 tag。
+使用匯入範例前，先執行 `grafana-util --version` 與 `grafana-util dashboard import --help`。v0.14.0 預覽時務必加 `--dry-run`。本分支預設預覽，並支援 `dashboard restore`。在本分支使用 `dashboard import --overwrite` 會直接寫入。
 
-如果最後選到的安裝目錄尚未加入 `PATH`，安裝腳本會直接印出對應 `zsh` 或 `bash` 可貼上的設定方式。`INSTALL_COMPLETION=auto` 會從 `SHELL` 偵測 `bash` 或 `zsh`；若想明確指定，請用 `INSTALL_COMPLETION=bash` 或 `INSTALL_COMPLETION=zsh`。互動模式下，若您已經用 `BIN_DIR`、`INSTALL_COMPLETION` 或 `COMPLETION_DIR` 傳入值，installer 會視為已選好，不再重複詢問。若想先看完整安裝說明，也可以先執行：
+## 成功判準
 
-```bash
-# 查看安裝腳本支援的參數、BIN_DIR 行為、completion 與 PATH 設定提醒。
-sh ./scripts/install.sh --help
-```
+終端機可以執行 `grafana-util` 並顯示預期版本。設定連線後，`grafana-util dashboard list --profile dev` 能列出可讀取的面板。
 
-### 檢查版本
-```bash
-# 確認目前 shell 找得到 binary，且版本正確。
-grafana-util --version
-```
-**預期輸出：**
-```text
-grafana-util 0.14.0
-```
-這代表執行檔已在 `PATH` 上，而且版本與目前檢出的發行版一致。
+## 失敗時先檢查
 
----
+執行 `command -v grafana-util` 確認目前使用哪個執行檔。若能連線卻讀不到面板，請檢查組織與權杖權限，詳見[疑難排解](troubleshooting.md)。
 
 ## 步驟 2：連線方式與 Profile 設定檔
 
