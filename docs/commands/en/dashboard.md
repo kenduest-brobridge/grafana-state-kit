@@ -1,7 +1,7 @@
 # dashboard
 
 ## Purpose
-`grafana-util dashboard` is the namespace for dashboard workflows. It keeps dashboard commands flat for fast terminal use, but groups the help and docs by task: browse and inspect, export and import, review and diff, and edit and publish. The same namespace is also available as `grafana-util db`.
+Use `grafana-util dashboard` to browse, back up, compare, restore and publish dashboards. The reference groups commands by task. Run each command directly, for example `grafana-util dashboard list`.
 
 ## When to use
 Use this namespace when you need to inspect dashboards, pull one live dashboard into a local draft, compare local files with Grafana, normalize dashboard JSON for UI upload, or publish a prepared dashboard back to Grafana.

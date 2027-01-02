@@ -45,7 +45,6 @@ NAMESPACE_SPECS: tuple[NamespaceSpec, ...] = (
         cli_path="grafana-util dashboard",
         title="dashboard browse, export, import, restore, diff, summary, dependencies, and policy workflows",
         root_doc="dashboard.md",
-        aliases=("grafana-util db",),
         sub_docs=(
             "dashboard-browse.md",
             "dashboard-get.md",

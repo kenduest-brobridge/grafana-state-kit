@@ -71,6 +71,8 @@ class GenerateManpagesTests(unittest.TestCase):
         generated = module.generate_manpages()
         dashboard_manpage = generated["grafana-util-dashboard.1"]
 
+        self.assertIn(".B grafana-util dashboard ", dashboard_manpage)
+        self.assertNotIn("grafana-util db ", dashboard_manpage.replace(r"\-", "-"))
         self.assertIn(".SH COMMAND GROUPS", dashboard_manpage)
         self.assertIn(
             "Browse & Inspect: find, read, or inspect dashboards", dashboard_manpage

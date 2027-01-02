@@ -13,7 +13,7 @@
 
 ## 這個入口是做什麼的
 
-`grafana-util dashboard` 把 dashboard 相關工作收在同一個入口：從瀏覽、草稿、匯出、匯入、比對，到相依性、影響面與政策。它也可用 `grafana-util db` 呼叫。命令本身維持扁平，help 和文件用分組降低閱讀壓力。
+用 `grafana-util dashboard` 瀏覽、備份、比對、還原及發布面板。下方依工作類型整理指令，執行時直接接上子指令即可，例如 `grafana-util dashboard list`。
 
 這組頁面採用扁平 command path，例如 `grafana-util dashboard list`、`grafana-util dashboard summary`、`grafana-util dashboard publish`，不再另外包一層 author / migrate / summary namespace。
 

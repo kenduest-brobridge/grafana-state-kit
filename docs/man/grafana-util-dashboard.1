@@ -4,10 +4,8 @@
 grafana\-util\-dashboard \- dashboard browse, export, import, restore, diff, summary, dependencies, and policy workflows
 .SH SYNOPSIS
 .B grafana-util dashboard [\fISUBCOMMAND\fR] [\fIOPTIONS\fR]
-.PP
-.B grafana-util db [\fISUBCOMMAND\fR] [\fIOPTIONS\fR]
 .SH DESCRIPTION
-grafana\-util dashboard is the namespace for dashboard workflows. It keeps dashboard commands flat for fast terminal use, but groups the help and docs by task: browse and inspect, export and import, review and diff, and edit and publish. The same namespace is also available as grafana\-util db.
+Use grafana\-util dashboard to browse, back up, compare, restore and publish dashboards. The reference groups commands by task. Run each command directly, for example grafana\-util dashboard list.
 .PP
 Use this namespace when you need to inspect dashboards, pull one live dashboard into a local draft, compare local files with Grafana, normalize dashboard JSON for UI upload, or publish a prepared dashboard back to Grafana.
 .SH COMMAND GROUPS
@@ -152,7 +150,7 @@ browse reads either live Grafana state or local exports. Local export browse sta
 .PP
 restore previews updates to existing dashboards by default and writes only with \-\-yes. Save the JSON preview outside the input, review it, and pass it with \-\-if\-match before writing.
 .SH EXAMPLES
-grafana\-util dashboard is the namespace for dashboard workflows. It keeps dashboard commands flat for fast terminal use, but groups the help and docs by task: browse and inspect, export and import, review and diff, and edit and publish. The same namespace is also available as grafana\-util db.
+Use grafana\-util dashboard to browse, back up, compare, restore and publish dashboards. The reference groups commands by task. Run each command directly, for example grafana\-util dashboard list.
 .EX
 grafana-util dashboard --help
 .EE
