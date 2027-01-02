@@ -1,6 +1,7 @@
 # ai-status.md
 
 Current AI-maintained status only.
+- Follow the Dashboard import trace in `docs/overview-rust.md` for dispatch, format selection, write guards and recovery. The operator handbook covers the same decisions from the CLI.
 - Docs only, no product behavior change: `diff-json-contract` is registered in the shared handbook navigation, and the root manual's workflow/examples were regenerated.
 - Compare datasource export identity with the verified review organization. Reject missing-org recovery before creation and confirm only consistent positive organization IDs in the journal.
 - Never follow write redirects. Verify the returned datasource UID before acknowledging creation. Preserve acknowledged writes in journal errors and record the actual Alert organization.

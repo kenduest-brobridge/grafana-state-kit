@@ -17,7 +17,14 @@ The main push deployed an empty version selector. Reproduced with the local tags
 - [x] Preserve the HTML bundled with older tags when the current renderer cannot build their manuals. Stop before replacing the site if no release tag is usable.
 - [x] All 15 portal tests passed. The seven historical versions built locally. Both languages have ten working portal destinations. The latest directory matches the v0.14 directory.
 
-Verify the public homepage after deployment. Hold the v0.15.0 tag and release until Ken confirms.
+Eight published pages matched the local assembly after deployment. Hold the v0.15.0 tag and release until Ken confirms.
+
+## 2027-01-02 editorial review
+
+- [x] AGY revised both introductions, the operator guides, developer guide and Rust architecture map.
+- [x] Checked both languages, source paths and generated links. Corrected service account token handling and added a regression test for the unsupported `db` command in the manual. The Rust help shortcut still accepts `db --help` even though the parser rejects `db list`.
+
+Acceptance order: commit the reviewed changes, test the committed tree locally, then push main and check CI and Pages. Keep v0.15.0 untagged.
 
 ## Initial review
 

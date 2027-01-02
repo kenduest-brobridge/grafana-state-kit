@@ -8,9 +8,9 @@
 
 **把 Grafana 面板從測試環境搬到正式環境，不必逐張修改資料來源。**
 
-面板在測試環境跑得好好的，正式環境卻用另一組 Prometheus，還有人剛改過線上的圖表。用 **`grafana-util`** 指定一次資料來源對應，就能預覽整批面板會改到哪些內容，覆寫前也會自動備份原有面板。
+**`grafana-util`** 是用來備份、搬移與還原 Grafana 面板的 Rust 命令列工具，支援 Grafana **12.0+**。測試環境和正式環境使用不同的 Prometheus 時，只要指定一次資料來源對應，就能預覽整批面板在正式環境會有哪些變動。本分支的面板匯入指令會在覆寫前自動備份原有面板。
 
-這套 Rust 命令列工具支援 Grafana **12.0+**。可以只處理一張面板，也可以跨組織備份。若團隊需要先審查再執行（review-first），可透過 [workspace 預覽](docs/commands/zh-TW/workspace-preview.md) 儲存計畫，再用 [workspace 套用](docs/commands/zh-TW/workspace-apply.md) 執行。
+你可以只處理一張面板，也能跨組織備份。若批次作業需要先審查再執行（review-first），可用 [workspace 預覽](docs/commands/zh-TW/workspace-preview.md) 儲存變更計畫，確認內容後再用 [workspace 套用](docs/commands/zh-TW/workspace-apply.md) 執行。
 
 [安裝](#安裝) · [第一次備份](#備份與比對面板) · [版本差異](#版本差異) · [操作手冊](docs/user-guide/zh-TW/index.md)
 

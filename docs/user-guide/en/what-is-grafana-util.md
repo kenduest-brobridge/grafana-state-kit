@@ -1,174 +1,98 @@
 # What grafana-util is for
 
-`grafana-util` is a Rust CLI for reviewing Grafana changes before applying them. It helps operators inspect live state, compare it with local config, preview changes, and apply reviewed updates. It is not just a thin wrapper around the Grafana HTTP API, and it is not only a backup/export tool. Its job is to connect day-to-day operator workflows around status checks, exports, local workspace preview, and safe apply into one consistent command surface.
+`grafana-util` is a Rust CLI for backing up, comparing, migrating, and restoring Grafana **12.0+** resources. Start with direct commands (`dashboard`, `datasource`, `alert`, `access`) using a [config profile](../../commands/en/profile.md) or direct credentials; [workspace](../../commands/en/workspace.md) is optional for multi-resource batches.
 
-If you regularly hit problems like these, this is the tool solving them:
+**Check your version before writing.** The installer tracks published **v0.14.0**; this checkout describes unreleased **v0.15.0** behavior. Run `grafana-util --version` and `grafana-util dashboard import --help` to confirm flags on your binary.
 
-- you need a fast picture of what exists across a Grafana estate, not just one UI screen at a time
-- you want to work from a local Grafana workspace or package instead of doing everything by hand in the UI
-- you want to know what a workspace will do before you apply it
-- you want to keep exports in Git, CI/CD, or review workflows without dumping secrets into plain files
-- you want repeatable operator workflows instead of rebuilding command lines from scratch every time
+## Who It Is For
 
----
+Engineers who back up Grafana, move dashboards or datasources across environments or orgs, share single dashboards, or recover from bad overwrites without hand-editing JSON or curl scripts.
 
 ## Before / After
 
-| Before | After with `grafana-util` |
-| :--- | :--- |
-| "What changed?" means opening several Grafana screens or hand-rolling API calls. | Start with `status live`, `status overview`, or `workspace scan` and get one review surface first. |
-| Export/import is a fragile action with little context. | Export, inspect, dry-run, and replay in an explicit sequence. |
-| Alerting or access changes are hard to explain in review. | Plans, summaries, and structured output make the intended workspace visible before apply. |
-| Secrets and auth defaults get repeated across shell history and scripts. | Profiles and secret modes make repeated workflows cleaner and safer. |
+| Task | Manual UI or ad hoc scripts | With `grafana-util` |
+| :--- | :--- | :--- |
+| Back up dashboards | Download JSON files one by one; track folders separately. | [Export dashboards](../../commands/en/dashboard-export.md) with `index.json`, `folders.json`, optional `--include-history`, and `--all-orgs`. |
+| Move across environments | Hand-edit datasource UIDs in panel JSON. | Remap fixed UIDs in memory with `--map-datasource OLD=NEW` on [dashboard diff](../../commands/en/dashboard-diff.md) and [dashboard import](../../commands/en/dashboard-import.md). |
+| Keep folder placement | Recreate folders manually or land in General. | Keep the Classic tree intact and pass `--ensure-folders` (or `--import-folder-uid`) on [dashboard import](../../commands/en/dashboard-import.md). |
+| Handle datasource secrets | Risk committing secrets or losing masked fields. | [Export datasources](../../commands/en/datasource-export.md) with masked placeholders; supply secrets separately on [datasource import](../../commands/en/datasource-import.md). |
+| Undo dashboard overwrites | Hunt for old copies and diff JSON by hand. | `dashboard import` saves replaced dashboards to `before-*`; preview recovery with [dashboard restore](../../commands/en/dashboard-restore.md) or copy a past version forward with [dashboard history](../../commands/en/dashboard-history.md). |
+| Reuse auth settings | Paste URLs and tokens into shell history. | Save defaults in [config profile](../../commands/en/profile.md) (`--token-env`, `--password-env`, `encrypted-file`, or `os`). |
 
-This is the main design difference: the tool is trying to improve the operating path, not just shorten one command.
+## Core tasks and direct commands
+
+Pick the resource command that fits your task; single-resource work needs no workspace.
+
+| Area | Commands | Practical use |
+| :--- | :--- | :--- |
+| Connection & checks | [`config profile`](../../commands/en/profile.md), [`status`](../../commands/en/status.md) (`live`, `overview live`, `capabilities`) | Save auth defaults, check `/api/health`, inspect live domains, or probe Classic/v1/v2 APIs. |
+| Dashboards | [`dashboard`](../../commands/en/dashboard.md) (`browse`, `list`, `export`, `diff`, `import`, `restore`, `history`, `dependencies`) | Back up, share one file (`share/`), diff, remap datasources, restore backups, or inspect history. |
+| Datasources | [`datasource`](../../commands/en/datasource.md) (`list`, `types`, `export`, `diff`, `import`, `plan`, `add`, `modify`) | Inventory, export masked `datasources.json`, supply secrets on import, and diff across orgs. |
+| Alerts | [`alert`](../../commands/en/alert.md) (`export`, `diff`, `import`, `restore`, `plan`, `apply`) | Export, diff, and restore rules, contact points, mute timings, templates, and policy trees. |
+| Access | [`access`](../../commands/en/access.md) (`browse`, `user`, `team`, `org`, `service-account`) | Inventory, diff, and import organizations, users, teams and service accounts. Create or delete service account tokens separately. |
+| Multi-resource batch | [`workspace`](../../commands/en/workspace.md) (`preview`, `apply`, optional `scan`, `test`, `package`, `ci`) | Optional combined batch preview and live apply across dashboards, alerts, and datasources. |
+
+## Practical workflow example
+
+These v0.15.0 examples assume profiles named `dev` and `stage`. The preview does not create a backup. Run the last example only if you already have a backup, replacing `./before` with its actual path.
+
+```bash
+# Back up dashboards from dev into a fresh directory.
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+# Compare Classic raw dashboards against stage with a fixed datasource mapping.
+grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version
+# Preview folder placement and replacements in stage.
+grafana-util dashboard import ./dashboards/raw --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --overwrite --dry-run
+# Preview restoring existing dashboards from a pre-overwrite backup.
+grafana-util dashboard restore ./before --profile stage
+```
+
+- **Folders & mapping**: keep `raw/`, `index.json`, and `folders.json` together (`--ensure-folders` avoids General; `--import-folder-uid` targets one folder). `--map-datasource OLD=NEW` remaps fixed UIDs once in memory without changing variables (`$ds`, `[[ds]]`, `${source}`) or backup files (not with `--use-export-org`).
+- **Single-dashboard sharing**: `dashboard export --dashboard-uid <UID> --model classic|v2` writes under `share/`; add `--share-externally` for Grafana UI datasource selection.
+
+## Previews, write consequences, and release differences
+
+The table covers dashboard import and restore. Check the command reference for other resource types.
+
+| Action | Published v0.14.0 | Unreleased checkout (planned for v0.15.0) |
+| :--- | :--- | :--- |
+| Preview import | Always pass `--dry-run` | Previews by default |
+| Create missing items only | Omit `--dry-run` | Pass `--yes` after preview |
+| Preview replacements | `--replace-existing --dry-run` | `--overwrite --dry-run` |
+| Write creates and updates | `--replace-existing` | `--overwrite` writes immediately without `--yes` |
+| Restore existing dashboards | Preview an import from the backup | `grafana-util dashboard restore ./before --profile dev` (add `--yes` to write) |
+
+Key rules on unreleased **v0.15.0**:
+
+- **`--overwrite` writes immediately** on resource imports unless `--dry-run` is also passed. Creating orgs (`--create-missing-orgs`) and removing team memberships (`access team` / `access user`) still require `--yes`; alert overwrites/restores also require `--if-match @preview.json`.
+- **Pre-write `before-*` backup & restore**: when `dashboard import` replaces existing dashboards (including `dashboard restore`), it saves matching live dashboards to a private `before-*` directory beside the input (or `--backup-dir NEW`) before the first write. Local `dashboard restore` updates existing dashboards only and skips missing UIDs (recreate deleted ones with `dashboard import --missing-only`); live `dashboard history restore` creates a new latest revision. Neither restores permissions.
+- **Source-owned targets**: Git Sync and file-provisioned dashboards (and read-only provisioned datasources) are blocked from direct API overwrites; edit their owning source instead.
+
+## What it is not for
+
+- One quick edit or lookup in the Grafana UI.
+- Dashboards managed by Grafana Git Sync or file provisioning (edit the source repository instead).
 
 ## What success looks like
 
-- You can point to one operational pain point this tool removes.
-- You can name the workflow lane you would use first: status, export, workspace review, or apply.
-- You know whether this repository should help you more than a one-off shell script or Grafana UI click path.
+- You can run a direct read, backup, or diff without setting up a workspace.
+- You verified whether your binary is **v0.14.0** or unreleased **v0.15.0** before using write flags.
+- You preview changes, verify folder/datasource handling, and know how to recover before overwriting live state.
 
 ## Failure checks
 
-- If the problem is a one-off UI edit, this tool is probably not the first thing you need.
-- If you cannot say which workflow lane you need, start from the role path pages before opening command docs.
-- If you only want exact syntax, switch to the command reference instead of expecting this page to be a command manual.
+- Flags differ from examples: run `grafana-util --version` and `grafana-util dashboard import --help`.
+- Missing dashboards or orgs: check your profile, active org scope, and whether Basic auth is needed (especially for `--all-orgs`).
+- Blocked by provisioning or Git Sync: update the source repository or provisioning files instead of retrying API import.
+- Need exact flags or recovery steps: see [Troubleshooting](troubleshooting.md) or the [Command Reference](../../commands/en/index.md).
 
----
+## Next steps
 
-## What it is
-
-`grafana-util` is best understood as a Grafana operations workflow tool, not a single-purpose CLI.
-
-It is a personal long-term tool, not a complete platform and not an attempt to cover every Grafana API surface. The point is to make the high-friction operator paths easier to review, repeat, and automate without losing context.
-
-It breaks the work into a few clear surfaces:
-
-- **Status and observation**: start with `status`
-- **Asset operations**: use `dashboard`, `datasource`, `alert`, and `access`
-- **Workspace review**: use `workspace` to scan, test, preview, package, and apply through one task-first lane
-- **Connection and credentials**: use `config profile` to keep URLs, auth defaults, and secret sources repeatable
-
-The goal is not to memorize every command first. The goal is to know what kind of work you are doing.
-
-## Design orientation in context
-
-If you already know tools such as `grafanactl` or `grizzly`, it is more accurate to think in terms of design orientation than competition:
-
-- `grafanactl` is closer to a general resource and API-oriented Grafana CLI.
-- `grizzly` is closer to declarative Grafana-as-code management.
-- `grafana-util` is more focused on reviewable operations, inspection/governance flows, and safer migration or replay paths.
-
-These tools can overlap. The useful question is which working style you need first.
-
----
-
-## Feature overview table
-
-| Area | Main command | What you use it for |
-| :--- | :--- | :--- |
-| Readiness and health checks | `status live` / `status staged` | Check whether live or staged state is healthy enough to move forward |
-| Estate-wide overview | `status overview` | Get a fast picture of the Grafana estate and decide where to drill in next |
-| Dashboard operations | `dashboard` | Browse, list, export/import, diff, review, patch, summary, dependencies, policy, and raw-to-prompt conversion |
-| Data source operations | `datasource` | Inventory, export, import, diff, mutation, and recovery for data sources |
-| Alert governance | `alert` | Alert rules, notification routing, contact points, and plan/apply workflows |
-| Identity and access | `access` | Manage orgs, users, teams, service accounts, and tokens |
-| Workspace review | `workspace` | Scan, test, preview, package, and apply a local Grafana workspace |
-| Connection and credentials | `config profile` | Keep URLs, auth defaults, and secret sources repeatable |
-
-If all you need is “where do I start?”, use this table first, then move into the matching handbook chapter.
-
-## What to surface where
-
-Keep the README and handbook home pages short. Show the lanes people reach for first, then leave the deeper command tree in the docs index.
-
-- Show on the README/home page: `status live`, `status overview`, `export dashboard|alert|datasource`, `workspace scan/test/preview/apply`, `config profile`, `dashboard browse/list/export/import/diff/review/patch/summary/dependencies/policy`, `alert`, `datasource`, and `access`.
-- Keep in the docs index and per-command pages: `dashboard get/clone/serve/edit-live/delete/history/variables/impact/convert raw-to-prompt`, `datasource browse/types/list/add/modify/delete`, `snapshot`, `resource`, and the compatibility alias pages.
-
----
-
-## Where it helps most
-
-### 1. Daily operations and checks
-
-You want quick answers to questions like:
-
-- what dashboards, alerts, and data sources exist right now?
-- does live state look healthy?
-- where does the estate already look like it is drifting?
-
-This usually starts with `status live` or `status overview`.
-
-### 2. Export, migration, and replay
-
-You want to move dashboards or data sources between environments, or keep a replayable export tree. That usually means you need more than just one export command:
-
-- export into the right lane
-- inspect, diff, or dry-run first
-- then decide whether to import or replay
-
-### 3. Review before mutation
-
-You do not want to apply changes blind. You want answers to:
-
-- what will this actually change?
-- is the staged input complete?
-- are routes, secrets, dependencies, and permissions in a sane state?
-
-That is where `workspace scan`, `workspace test`, `workspace preview`, and `alert plan` matter.
-
-### 4. Automation and CI/CD
-
-You want Grafana operations to fit into scripts, pipelines, or scheduled jobs instead of depending on manual UI work.
-
-That usually means:
-
-- using `config profile` or env-backed auth cleanly
-- choosing stable output formats
-- keeping gates and review steps before mutation
-
----
-
-## What a first successful path looks like
-
-If the tool is a good fit, a first successful session usually looks like this:
-
-1. confirm the binary and one safe live read
-2. export one reviewable asset tree
-3. scan that workspace before test
-4. preview a workspace before apply
-
-That path proves the core value faster than reading every command page first.
-
----
-
-## What it is not trying to replace
-
-There are cases where `grafana-util` is not the first thing you need:
-
-- you are making one tiny change in the Grafana UI
-- you only need to inspect one value on one screen
-- you do not need review, export, migration, replay, or automation
-
-If the work does not need a repeatable or reviewable trail, the Grafana UI may still be the faster path.
-
----
-
-## A good way to start
-
-If this is your first time, do not start by reading every command page. A better sequence is:
-
-1. understand the supported connection and auth patterns
-2. run one safe read-only command
-3. choose the path that fits you: new user, SRE/operator, or automation
-4. open command docs only when you need exact syntax and flags
-
-If you are starting now, read these next:
-
-- [Getting Started](getting-started.md)
-- [New User Path](role-new-user.md)
-- [Command Reference](../../commands/en/index.md)
+- [Getting Started](getting-started.md) — install, configure a profile, and run first checks
+- [Architecture & Design Principles](architecture.md) — read/write boundaries, export formats, and raw/v2 routing
+- [New User Path](role-new-user.md) — auth choices and safe first commands
+- [Best Practices & Recipes](recipes.md) — environment migration and interrupted-import recovery
+- [Command Reference](../../commands/en/index.md) — per-command flags and examples
 
 ---
 [⬅️ Back to handbook home](index.md) | [➡️ Next: Getting Started](getting-started.md)

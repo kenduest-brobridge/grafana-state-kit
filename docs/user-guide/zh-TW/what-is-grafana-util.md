@@ -1,186 +1,98 @@
 # 這個工具是做什麼的
 
-`grafana-util` 是給 Grafana 維運使用的 Rust CLI，用來在套用變更前完成審查。它把線上盤點、匯出匯入、差異比對、變更預覽與安全套用整合在同一套流程裡。它不是單純把 Grafana HTTP API 包成一堆指令，也不是只有備份匯出工具。它的重點是把日常維運會碰到的狀態檢查、匯出、本地工作區預覽與安全套用接起來，讓你有一套一致的做法。
+`grafana-util` 是用來備份、比對、搬移與還原 Grafana **12.0+** 資源的 Rust 命令列工具。日常作業直接使用各資源指令（`dashboard`、`datasource`、`alert`、`access`），搭配已儲存的 [config profile](../../commands/zh-TW/profile.md) 或直接帶網址與憑證即可；[workspace](../../commands/zh-TW/workspace.md) 留到跨資源批次套用時再選用。
+
+**寫入前先確認版本。** 安裝腳本預設下載已發布的 **v0.14.0**；本分支文件說明尚未發布的 **v0.15.0** 行為。請先執行 `grafana-util --version` 與 `grafana-util dashboard import --help` 核對旗標。
 
 ## 適用對象
 
-- 想先知道這工具到底在解什麼問題的人
-- 已經在用 Grafana UI，但想把部分流程變成可重複 CLI 的人
-- 想判斷這工具適不適合自己工作流的人
-
-如果你曾經遇過下面這些痛點，這個工具就是為了解這些事：
-
-- 想先看整個 Grafana 環境目前長什麼樣，但 UI 很難快速盤點多 org 或大量資產
-- 想先在本地 Grafana workspace 或 package 上工作，而不是只靠手動點 UI
-- 想先知道 workspace 會影響什麼，再決定要不要套用
-- 想把匯出結果放進 Git、CI/CD 或 review 流程，但又不想把秘密資料直接寫進檔案
-- 想做可重複的維運流程，而不是每次都重新拼湊參數與操作步驟
-
----
+需要備份 Grafana、跨環境或跨組織搬移面板與資料來源、分享單張面板，或在誤覆寫後快速復原，不想手改 JSON 或反覆寫 API 腳本的工程師。
 
 ## 採用前後對照
 
-| 原本常見情況 | 改用 `grafana-util` 後 |
-| :--- | :--- |
-| 想知道現在 Grafana 環境長什麼樣，只能一直切 UI 或查 API。 | 先用 `status live`、`status overview` 或 `workspace scan` 建立第一個審查面。 |
-| 匯出/匯入像一次性的動作，缺少中間檢查點。 | 先匯出、再 scan / test、再 preview，最後才決定要不要 apply。 |
-| 告警或權限變更很難在套用前說清楚。 | 先看 summary、preview 與結構化輸出，再進入 apply。 |
-| 認證與 secret 容易散落在命令列與腳本裡。 | 用 profile 與 secret 模式把重複設定收起來。 |
+| 工作情境 | 手動操作或臨時腳本 | 使用 `grafana-util` |
+| :--- | :--- | :--- |
+| 備份面板 | 逐張下載 JSON，另行記錄資料夾。 | [匯出面板](../../commands/zh-TW/dashboard-export.md)一併保存 `index.json`、`folders.json`，可加 `--include-history` 與 `--all-orgs`。 |
+| 跨環境搬移面板 | 手動搜尋並修改面板 JSON 的資料來源 UID。 | 在 [dashboard diff](../../commands/zh-TW/dashboard-diff.md) 與 [dashboard import](../../commands/zh-TW/dashboard-import.md) 用 `--map-datasource OLD=NEW` 於記憶體替換固定 UID。 |
+| 保留資料夾位置 | 手動重建資料夾，或讓面板落入 General。 | 保留完整 Classic 目錄，於 [dashboard import](../../commands/zh-TW/dashboard-import.md) 加 `--ensure-folders`（或 `--import-folder-uid`）。 |
+| 處理資料來源機密 | 容易把機密提交進 Git 或遺漏遮蔽欄位。 | [匯出資料來源](../../commands/zh-TW/datasource-export.md)保留遮蔽佔位符；機密另由 [datasource import](../../commands/zh-TW/datasource-import.md) 提供。 |
+| 復原誤覆寫面板 | 翻找舊檔並手動比對 JSON。 | `dashboard import` 取代既有面板前會先備份至 `before-*`；可用 [dashboard restore](../../commands/zh-TW/dashboard-restore.md) 預覽還原，或用 [dashboard history](../../commands/zh-TW/dashboard-history.md) 複製歷史版本為新版。 |
+| 重用連線設定 | 把網址與權杖留在終端機指令紀錄。 | 用 [config profile](../../commands/zh-TW/profile.md) 存預設值（`--token-env`、`--password-env`、`encrypted-file` 或 `os`）。 |
 
-這個工具真正改變的是維運順序，不只是把某一條命令縮短。
+## 常見工作與直接指令
+
+依需求直接呼叫對應資源指令，單一資源操作不需要建立工作區。
+
+| 領域 | 指令 | 實際用途 |
+| :--- | :--- | :--- |
+| 連線與檢查 | [`config profile`](../../commands/zh-TW/profile.md)、[`status`](../../commands/zh-TW/status.md)（`live`、`overview live`、`capabilities`） | 儲存連線預設、檢查 `/api/health`、查看線上狀態，或探測 Classic/v1/v2 API。 |
+| 面板 | [`dashboard`](../../commands/zh-TW/dashboard.md)（`browse`、`list`、`export`、`diff`、`import`、`restore`、`history`、`dependencies`） | 備份、單張分享（`share/`）、比對、對應資料來源、從備份還原或查閱版本歷史。 |
+| 資料來源 | [`datasource`](../../commands/zh-TW/datasource.md)（`list`、`types`、`export`、`diff`、`import`、`plan`、`add`、`modify`） | 盤點、匯出遮蔽後的 `datasources.json`、匯入時補齊機密，以及跨組織比對。 |
+| 告警 | [`alert`](../../commands/zh-TW/alert.md)（`export`、`diff`、`import`、`restore`、`plan`、`apply`） | 匯出、比對與還原規則、聯絡點、靜音時段、範本與通知策略樹。 |
+| 存取權限 | [`access`](../../commands/zh-TW/access.md)（`browse`、`user`、`team`、`org`、`service-account`） | 盤點、比對與匯入組織、使用者、團隊與服務帳號。服務帳號權杖需另行建立或刪除。 |
+| 跨資源批次 | [`workspace`](../../commands/zh-TW/workspace.md)（`preview`、`apply`，選用 `scan`、`test`、`package`、`ci`） | 選用功能，需將面板、告警與資料來源合併預覽與套用時才使用。 |
+
+## 實務操作範例
+
+以下範例使用 v0.15.0，假設已建立 `dev` 和 `stage` 連線設定檔。預覽不會產生備份。已有覆寫前的備份時，才執行最後一行，並將 `./before` 換成實際備份路徑。
+
+```bash
+# 將 dev 環境的面板備份到新的目錄。
+grafana-util dashboard export --profile dev --output-dir ./dashboards
+# 套用固定資料來源 UID 對應，比對 Classic raw 備份與 stage 的差異。
+grafana-util dashboard diff ./dashboards/raw --profile stage --map-datasource prom-dev=prom-stage --ignore-version
+# 預覽 stage 的資料夾位置與覆寫結果。
+grafana-util dashboard import ./dashboards/raw --profile stage --ensure-folders --map-datasource prom-dev=prom-stage --overwrite --dry-run
+# 從覆寫前備份預覽要還原的既有面板。
+grafana-util dashboard restore ./before --profile stage
+```
+
+- **資料夾與資料來源對應**：完整保留 `raw/`、`index.json` 與 `folders.json`（新增時加 `--ensure-folders` 避免落入 General；指定單一目標用 `--import-folder-uid`）。`--map-datasource OLD=NEW` 只在記憶體替換固定 UID 一次，不改動變數（`$ds`、`[[ds]]`、`${source}`）與原始備份（不可搭配 `--use-export-org`）。
+- **單張分享**：`dashboard export --dashboard-uid <UID> --model classic|v2` 輸出單檔至 `share/`；加 `--share-externally` 可讓接收者在 Grafana 介面重選資料來源。
+
+## 預覽、寫入影響與版本差異
+
+下表說明面板匯入與還原。其他資源的寫入條件請查閱各自的指令參考。
+
+| 操作 | 已發布的 v0.14.0 | 本分支（預計納入 v0.15.0，尚未發布） |
+| :--- | :--- | :--- |
+| 預覽匯入 | 務必加上 `--dry-run` | 預設預覽 |
+| 只建立缺少項目 | 省略 `--dry-run` | 預覽後加上 `--yes` |
+| 預覽覆寫更新 | `--replace-existing --dry-run` | `--overwrite --dry-run` |
+| 寫入新增與更新 | `--replace-existing` | `--overwrite` 不需 `--yes` 即直接寫入 |
+| 還原既有面板 | 以備份目錄預覽匯入 | `grafana-util dashboard restore ./before --profile dev`（核對後加 `--yes` 寫入） |
+
+尚未發布的 **v0.15.0** 重點規則：
+
+- **資源匯入加 `--overwrite` 會直接寫入**，除非同時帶 `--dry-run`。建立組織（`--create-missing-orgs`）與移除團隊成員（`access team` / `access user`）仍須 `--yes`；告警覆寫與還原另須 `--if-match @preview.json`。
+- **覆寫前 `before-*` 備份與還原差異**：當 `dashboard import` 取代既有面板時（包含 `dashboard restore`），會在寫入前先把符合的線上面板備份至輸入路徑旁的私人 `before-*` 目錄（或 `--backup-dir NEW`）。本機 `dashboard restore` 只更新既有面板並略過缺少的 UID（補回已刪除面板請用 `dashboard import --missing-only`）；線上 `dashboard history restore` 則會建立新的最新版本。兩者都不會復原權限。
+- **來源託管資源**：由 Git Sync 或檔案佈建管理的面板（與唯讀的佈建資料來源）會被擋下不可直接透過 API 覆寫，請改回原始來源。
+
+## 什麼情況不需要先用這個工具
+
+- 只是要在 Grafana 介面臨時改一個小設定或查單一數值。
+- 面板由 Grafana Git Sync 或檔案佈建管理，應直接修改原始儲存庫。
 
 ## 成功判準
 
-- 你可以直接指出這個工具要解掉哪一類維運痛點。
-- 你知道自己第一步應該走哪條工作流：狀態、匯出、workspace 審查，還是套用。
-- 你能判斷這個 repo 是否比單次 shell script 或純 UI 點選更適合你的情境。
+- 不用先建立工作區，就能直接對目標連線設定檔完成唯讀檢查、備份或比對。
+- 寫入前已確認安裝版本，並依該版本的說明預覽變更。
+- 覆寫前會先預覽變更、確認資料夾與資料來源處理方式，並掌握還原路徑。
 
 ## 失敗時先檢查
 
-- 如果只是一次性的 UI 小改，這個工具不一定是第一選擇。
-- 如果你還說不出自己需要哪條工作流，先回到角色路線頁，不要直接往指令頁鑽。
-- 如果你要的是精確語法，直接切到指令參考，不要把這頁當成命令手冊。
+- 旗標行為與範例不符：先執行 `grafana-util --version` 與 `grafana-util dashboard import --help`。
+- 面板或組織數量少於預期：檢查連線設定檔、目前組織範圍，以及是否需改用基本驗證（特別是 `--all-orgs`）。
+- 被檔案佈建或 Git Sync 擋下：請修改原始儲存庫或佈建檔，不要重試 API 匯入。
+- 需要精確語法或復原步驟：查看[疑難排解與名詞解釋](troubleshooting.md)或[指令參考](../../commands/zh-TW/index.md)。
 
----
+## 下一步
 
-## 它的定位
-
-`grafana-util` 比較接近一套 Grafana 維運工作流工具，而不是單一功能的 CLI。
-
-它是我長期維護的個人工具，不是完整平台，也不是要把 Grafana 的所有 API 面都包起來。重點比較放在那些高摩擦、容易出錯的維運路徑，讓它們更容易審查、重複執行，或接進自動化流程。
-
-它把常見需求拆成幾個面向：
-
-- **狀態與觀察**：用 `status` 先看目前狀態
-- **資產操作**：用 `dashboard`、`datasource`、`alert`、`access` 管理不同類型的 Grafana 資產
-- **Workspace 審查**：用 `workspace` 走 `scan`、`test`、`preview`、`package`、`apply` 這條 task-first 路徑
-- **連線與憑證**：用 `config profile` 把 URL、驗證方式與 secret 來源整理起來
-
-重點不是記住每個 command，而是先知道自己在做哪一種工作。
-
-## 放到工具脈絡裡看
-
-如果你也知道 `grafanactl` 或 `grizzly`，比較適合把差異理解成設計取向，而不是輸贏比較：
-
-- `grafanactl` 比較接近通用的 Grafana 資源/API 操作 CLI。
-- `grizzly` 比較接近宣告式的 Grafana-as-code 管理方式。
-- `grafana-util` 比較偏向可審查操作、inspection/governance 流程，以及較安全的搬移或回放路徑。
-
-它們會有重疊，但真正有用的判斷方式，是你現在需要哪一種工作形狀。
-
-## 哪些放首頁，哪些放目錄
-
-README 和手冊首頁要短，先露出大家最常用的工作流；更細的 command 樹放在 docs index 和各自的指令頁。
-
-- 放在 README / 首頁：`status live`、`status overview`、`export dashboard|alert|datasource`、`workspace scan/test/preview/apply`、`config profile`、`dashboard browse/list/export/import/diff/review/patch/summary/dependencies/policy`、`alert`、`datasource`、`access`。
-- 放在 docs index 和逐指令頁：`dashboard get/clone/serve/edit-live/delete/history/variables/impact/convert raw-to-prompt`、`datasource browse/types/list/add/modify/delete`、`snapshot`、`resource`、以及相容別名頁面。
-
-## 主要目標
-
-- 先讓你一眼看懂這工具在解什麼問題
-- 幫你判斷它適不適合你的 Grafana 維運工作
-- 讓你知道應該從哪個 chapter 或 command 面向開始
-
----
-
-## 功能總覽表
-
-| 功能面向 | 主要 command | 你會用它來做什麼 |
-| :--- | :--- | :--- |
-| 環境狀態檢查 | `status live` / `status staged` | 看 live 或 staged 狀態是否健康、是否適合往下做 |
-| 全域總覽 | `status overview` | 快速盤點整體 Grafana 環境、先決定下一步要往哪裡鑽 |
-| Dashboard 維運 | `dashboard` | 瀏覽、列表、匯出/匯入、diff、審查、修補、摘要、依賴關係、政策與截圖 |
-| Data source 維運 | `datasource` | data source 盤點、匯出、匯入、diff、修改與恢復 |
-| 告警治理 | `alert` | 告警規則、通知路由、contact point、plan / apply |
-| 身分與存取 | `access` | org、user、team、service account 與 token 管理 |
-| Workspace 審查 | `workspace` | 先 scan、test、preview，再決定要不要 apply |
-| 連線與憑證設定 | `config profile` | 把 URL、驗證方式與 secret 來源整理成可重複使用的設定 |
-
-如果你只想知道「現在該從哪裡開始」，可以先用這個表判斷自己遇到的是哪一類問題，再往對應章節走。
-
----
-
-## 這個工具特別適合哪些情境
-
-### 1. 日常維運與巡檢
-
-你想先回答：
-
-- 目前有哪些 dashboard、alert、data source？
-- live 狀態是否正常？
-- 哪些地方看起來已經漂移或快要出問題？
-
-這時通常會先從 `status live` 或 `status overview` 開始。
-
-### 2. 匯出、搬移與回放
-
-你想把 dashboard 或 data source 從一個環境搬到另一個環境，或保留一份可重播的匯出樹。這時你需要的不只是「匯出」本身，而是：
-
-- 匯出成適合的資料路徑
-- 先做 diff / scan / test / dry-run
-- 再決定要不要匯入或回放
-
-### 3. 變更前先做審查
-
-你不想直接套用變更，而是先回答：
-
-- 這次到底會改到哪些東西？
-- staged 輸入是不是完整？
-- 權限、secret、路由、依賴是否合理？
-
-這時 `workspace scan`、`workspace test`、`workspace preview`、`alert plan` 這些流程就很重要。
-
-### 4. 自動化與 CI/CD
-
-你想把 Grafana 維運流程接進腳本、pipeline 或例行工作，而不是只靠人手動操作。
-
-這時重點通常是：
-
-- 用 `config profile` 或 env 把連線整理好
-- 讓輸出格式穩定可讀
-- 讓變更流程有 review 與 gate
-
----
-
-## 第一條成功路徑通常長什麼樣
-
-如果這個工具真的適合你，第一次順利上手通常會長這樣：
-
-1. 先確認 binary 與第一個唯讀 live 檢查正常
-2. 匯出一份可審查的資產樹
-3. 在 apply 前先 scan / test 這份 workspace
-4. 在 apply 前先 preview 這次 workspace
-
-這條路徑比先看完所有 command，更能快速感受到這個工具到底在幫什麼忙。
-
----
-
-## 它不特別想解的事
-
-有些情況其實不一定要先用 `grafana-util`：
-
-- 你只是臨時在 Grafana UI 改一個小設定
-- 你只想查單一畫面上的某個值
-- 你不需要匯出、審查、搬移、回放或自動化
-
-如果工作本身不需要留下可重複、可審查的操作脈絡，直接用 Grafana UI 可能更快。
-
----
-
-## 建議怎麼開始
-
-第一次接觸時，不用先把所有 command 看完。比較自然的順序是：
-
-1. 先看這個工具支援哪些連線與驗證方式
-2. 先跑一次安全的唯讀檢查
-3. 再決定要走新手、安全、SRE 或自動化路線
-4. 需要精確語法時，再去看指令參考
-
-如果你現在就是第一次使用，下一步建議接著看：
-
-- [開始使用](getting-started.md)
-- [新手快速入門](role-new-user.md)
-- [指令參考](../../commands/zh-TW/index.md)
+- [開始使用](getting-started.md) — 安裝、建立連線設定檔與首次檢查
+- [系統架構與設計原則](architecture.md) — 讀寫邊界、匯出格式與 raw/v2 選擇規則
+- [新手快速入門](role-new-user.md) — 驗證模式選擇與安全起手指令
+- [實戰錦囊與最佳實踐](recipes.md) — 跨環境搬移與中斷匯入的復原步驟
+- [指令參考](../../commands/zh-TW/index.md) — 各指令完整旗標與範例
 
 ---
 [⬅️ 回手冊首頁](index.md) | [➡️ 下一章：開始使用](getting-started.md)

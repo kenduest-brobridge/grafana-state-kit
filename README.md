@@ -8,9 +8,9 @@ English | [繁體中文](./README.zh-TW.md)
 
 **Move Grafana dashboards between environments without editing every panel.**
 
-Your dashboard works in staging. Production uses a different Prometheus datasource, and someone just edited the live dashboard. **`grafana-util`** lets you map the datasource once, see what would change in production and save the current dashboards before replacing them.
+**`grafana-util`** is a Rust CLI for backing up, moving and restoring dashboards on Grafana **12.0+**. If staging and production use different Prometheus datasources, map the references once and preview what would change in production. On this branch, dashboard import automatically backs up existing dashboards before overwriting them.
 
-Use the Rust CLI for one dashboard or back up dashboards across organizations on Grafana **12.0+**. For a review-first batch, [workspace preview](docs/commands/en/workspace-preview.md) saves a plan for [workspace apply](docs/commands/en/workspace-apply.md).
+Use it on a single dashboard or back up dashboards across organizations. For a review-first batch, use [workspace preview](docs/commands/en/workspace-preview.md) to save a plan, inspect it, then run [workspace apply](docs/commands/en/workspace-apply.md).
 
 [Install](#install) · [First backup](#back-up-and-compare-dashboards) · [Release differences](#release-differences) · [Handbook](docs/user-guide/en/index.md)
 
